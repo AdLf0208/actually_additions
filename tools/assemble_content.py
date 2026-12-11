@@ -55,6 +55,40 @@ CARRY = ROOT / "ports/_shared/carry-work/actuallyadditions/carry"
 OUT = ROOT / "ports/actuallyadditions"
 
 BLOCKS = ("coal_generator", "crusher")
+# Slice 15 (0.2.16): the Double Crusher (`BlockCrusher(true)` / `TileEntityCrusherDouble`).
+# Its six-slot block entity and 150-tick timers are the code half; here only its carried
+# block/item assets, loot table and declaration come over. The jar's crafting recipe keys
+# on `actuallyadditions:advanced_coil` (an Empowerer-chain item this package does not ship),
+# so the recipe and its advancement are deliberately NOT carried: a recipe that can never
+# craft is dead data, and `check_recipe_keys.py` would refuse the unresolved key. The in-game
+# rig gives the block, exactly as it gives the miner/killer/disenchanting lenses.
+DOUBLE_CRUSHER = "crusher_double"
+# Slice 16 (0.2.17): the Powered Furnace (`BlockPoweredFurnace` / `TileEntityPoweredFurnace`).
+# Its four slots, 30,000 FE buffer and two 80-tick smelt tracks read the **vanilla** smelting
+# table, so unlike the crusher it needs no custom recipe type. Its own crafting recipe keys on
+# `actuallyadditions:enori_crystal` (an Empowerer-chain item this package does not ship), so it
+# is deliberately NOT carried, exactly as for the Double Crusher's `advanced_coil` recipe.
+POWERED_FURNACE = "powered_furnace"
+# Slice 17 (0.2.18): the Canola Press (`BlockCanolaPress` / `TileEntityCanolaPress`). Its one
+# pressing recipe (`recipe/pressing/canola.json`) turns the `actuallyadditions:canola` item into
+# 80 mB of canola oil; both the block and the recipe input item are carried so the ingredient
+# resolves and the in-game rig can feed it. The canola crop block and its worldgen are not carried
+# (the recipe only needs the item). The press's own crafting recipe keys on `advanced_coil` and
+# `enori_crystal` (Empowerer-chain items this package does not ship), so it is deliberately not
+# carried, exactly as for the Powered Furnace's and Double Crusher's own recipes.
+CANOLA_PRESS = "canola_press"
+CANOLA = "canola"
+# Slice 18 (0.2.19): the Coffee Machine (`BlockCoffeeMachine` / `TileEntityCoffeeMachine`).
+# Its fill-only 4,000 mB tank accepts `minecraft:water` (the artefact's `isFluidValid` is
+# `fluid.getFluid() == Fluids.WATER`), so the pin's water-only insert can seed it — unlike the
+# Fermenting Barrel's mod-fluid input, which is `blocked(fluid-insert-water-lava-only)`.
+# Its own crafting recipe keys on `actuallyadditions:void_crystal` (not carried), so that and
+# the `coffee_ingredient` effect family (item → potion effect on the cup) are not shipped:
+# the in-game rig gives the block and the beans/cup, as for the other behaviour machines.
+COFFEE_MACHINE = "coffee_machine"
+COFFEE_BEANS = "coffee_beans"
+COFFEE_CUP = "coffee_cup"
+EMPTY_CUP = "empty_cup"
 # The crafting chain's first two pieces (slice 3, 0.2.4): the Iron Casing is a
 # block upstream (`Blocks.IRON_CASING`, `ActuallyBlocks.java:42`), so it carries
 # a blockstate, a block model, an item model and a loot table like any block;
@@ -225,6 +259,211 @@ def main() -> None:
             }
         write(data / f"horizon/block/{block}.json", json.dumps(declaration, indent=2) + "\n")
 
+    # The Double Crusher's carried content: the same `BlockCrusher` shape as the single one
+    # (metal, strength 1.5/10, LIT + horizontal facing), so the same furnace template and
+    # numbers. Its loot copies the unregistered `actuallyadditions:energy` component upstream;
+    # the port carries the state on the dropped item in code instead, so the modifier is removed.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{DOUBLE_CRUSHER}.json",
+            assets / f"{source}/{DOUBLE_CRUSHER}.json",
+        )
+    copy(
+        CARRY / f"assets/actuallyadditions/textures/block/crusher_front_double.png",
+        assets / "textures/block/crusher_front_double.png",
+    )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{DOUBLE_CRUSHER}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+    write(
+        data / f"loot_table/blocks/{DOUBLE_CRUSHER}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{DOUBLE_CRUSHER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
+    # The Powered Furnace's carried content: the same metal/strength shape as the other
+    # machines (`BlockPoweredFurnace` uses `defaultPickProps`, SoundType.METAL and LIT), so the
+    # same furnace template and numbers. Its animated front and its top are its own textures;
+    # `base_texture_panel` is a jar texture the earlier machines did not need.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{POWERED_FURNACE}.json",
+            assets / f"{source}/{POWERED_FURNACE}.json",
+        )
+    for texture in (
+        "powered_furnace_front.png",
+        "powered_furnace_front_animation.png",
+        "powered_furnace_front_animation.png.mcmeta",
+        "powered_furnace_top.png",
+        "base_texture_panel.png",
+    ):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{POWERED_FURNACE}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+    write(
+        data / f"loot_table/blocks/{POWERED_FURNACE}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{POWERED_FURNACE}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
+    # The Canola Press's carried content (0.2.18). `BlockCanolaPress` uses `defaultPickProps`
+    # (SoundType.METAL, strength 1.5/10), so the same furnace template and numbers as the other
+    # machines. Its animated front is the jar's own `canola_press.png` and top `canola_top.png`.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{CANOLA_PRESS}.json",
+            assets / f"{source}/{CANOLA_PRESS}.json",
+        )
+    for texture in ("canola_press.png", "canola_top.png"):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{CANOLA_PRESS}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+    write(
+        data / f"loot_table/blocks/{CANOLA_PRESS}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{CANOLA_PRESS}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    # The recipe's ingredient is the plain `actuallyadditions:canola` item; the canola crop block
+    # and its worldgen are out of this slice, so only the item, its model/texture and its Horizon
+    # declaration come over. The jar's `recipe/pressing/canola.json` is carried byte for byte.
+    for source in ("items", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{CANOLA}.json",
+            assets / f"{source}/{CANOLA}.json",
+        )
+    copy(
+        CARRY / f"assets/actuallyadditions/textures/item/{CANOLA}.png",
+        assets / f"textures/item/{CANOLA}.png",
+    )
+    write(
+        data / f"horizon/item/{CANOLA}.json",
+        json.dumps({"template": "minecraft:stick"}, indent=2) + "\n",
+    )
+    copy(
+        CARRY / "data/actuallyadditions/recipe/pressing/canola.json",
+        data / "recipe/pressing/canola.json",
+    )
+
+    # The Coffee Machine's carried content (0.2.19). `BlockCoffeeMachine` uses
+    # `defaultPickProps().sound(METAL)` (strength 1.5/10), so the same furnace template and
+    # numbers as the other machines; the model's one texture is the jar's
+    # `textures/block/models/coffee_machine.png`. The loot's `copy_components` modifiers name
+    # unregistered `actuallyadditions:` component types and are removed, as for the press.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{COFFEE_MACHINE}.json",
+            assets / f"{source}/{COFFEE_MACHINE}.json",
+        )
+    copy(
+        CARRY / "assets/actuallyadditions/textures/block/models/coffee_machine.png",
+        assets / "textures/block/models/coffee_machine.png",
+    )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{COFFEE_MACHINE}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+    write(
+        data / f"loot_table/blocks/{COFFEE_MACHINE}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{COFFEE_MACHINE}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    # The three items the core cup needs: coffee beans feed the cache, an empty cup is the
+    # input, a coffee cup is the output. The jar's item models, textures and item definitions
+    # come over; the Horizon declarations use the plain-item template, as for the canola item.
+    for item in (COFFEE_BEANS, COFFEE_CUP, EMPTY_CUP):
+        for source in ("items", "models/item"):
+            copy(
+                CARRY / f"assets/actuallyadditions/{source}/{item}.json",
+                assets / f"{source}/{item}.json",
+            )
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/item/{item}.png",
+            assets / f"textures/item/{item}.png",
+        )
+        write(
+            data / f"horizon/item/{item}.json",
+            json.dumps({"template": "minecraft:stick"}, indent=2) + "\n",
+        )
+
     # The crafting chain's first two pieces.
     copy(
         CARRY / f"assets/actuallyadditions/blockstates/{CASING}.json",
@@ -328,7 +567,16 @@ def main() -> None:
         json.dumps(
             {
                 "values": [
-                    f"actuallyadditions:{b}" for b in (*BLOCKS, CASING, ORE, RECONSTRUCTOR)
+                    f"actuallyadditions:{b}"
+                    for b in (
+                        *BLOCKS,
+                        DOUBLE_CRUSHER,
+                        POWERED_FURNACE,
+                        CANOLA_PRESS,
+                        CASING,
+                        ORE,
+                        RECONSTRUCTOR,
+                    )
                 ]
             },
             indent=2,
@@ -682,7 +930,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"],
             },
             indent=2,
         )

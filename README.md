@@ -1,8 +1,8 @@
-# Actually Additions → Horizon (slices 1–14)
+# Actually Additions → Horizon (slices 1–16)
 
-The **Coal Generator**, the **Crusher** and the **Atomic Reconstructor** of Actually Additions
-1.3.26 (`Ellpeck/ActuallyAdditions`, **MIT**) as one flat SDK package (mod API `0.2`, version
-`0.2.15`), built by the launcher against Horizon `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` and
+The **Coal Generator**, the **Crusher**, the **Double Crusher**, the **Powered Furnace** and the
+**Atomic Reconstructor** of Actually Additions 1.3.26 (`Ellpeck/ActuallyAdditions`, **MIT**) as one
+flat SDK package (mod API `0.2`, version `0.2.17`), built by the launcher against Horizon `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` and
 mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0` for Minecraft 26.3.
 
 - [`FINDINGS.md`](FINDINGS.md) — upstream behaviour read from the source, the slice boundary and
@@ -50,9 +50,11 @@ mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0` for Minecraft 26.3.
 | Killer lens | `LensKiller` (via `LensDeath.invoke`) hurts every living entity in the sighted block's cell for 20 damage from a fake player's `playerAttack`, at `getUsePerEntity()` 2,500 CF each; reach 15, stop at any non-air sight | `lens_of_the_killer` (not `lens_of_certain_death`, which is plain `LensDeath`) and the `LensEffect::Killer` branch ship: the `entities_in` cell box is queried before the air check, so a cow in an air cell is hurt too; the pin has no NeoForge `DamageSource`, so the source is `minecraft:player_attack` with a connectionless fake player as its causing entity. Its craft needs an enchanted book, so the rig **gives** the lens |
 | Disenchanting lens | `LensDisenchanting.invoke` spends its 250,000 CF on a book + enchanted-item pair in the hit cell, moving the first enchantment onto the book; reach 5, stops only when a disenchant happened | `lens_of_disenchanting` and the `LensEffect::Disenchanting` branch ship: the two stacks in the sighted cell are scanned, the first enchantment moves onto the book (`minecraft:stored_enchantments`) and is removed from the item (`minecraft:enchantments`), both item entities are rewritten in place, and the buffer pays 250,000 CF only on success. Its craft needs empowered crystals this package lacks, so the rig **gives** the lens |
 | Comparator output | `getComparatorStrength` = `floor(energy / 60000 * 15)` on the generator and the crusher, `clamp(energy / 20000, 0, 15)` on the reconstructor | the three machine Blocks declare `has_analog_output`/`analog_output`; each tick mirrors the artefact's strength from its saved buffer and wakes the comparators beside it when the step changes. The pin's hook only exposes `LevelHost` (which cannot resolve a block entity from a position), so the strength is a tick-fresh per-position mirror, not a direct NBT read |
+| Double Crusher | `TileEntityCrusherDouble extends TileEntityCrusher`: six slots (input 1/2, two outputs each), one `CustomEnergyStorage(60000, 100, 0)`, 40 FE/tick per track and `getMaxCrushTime() = 150`; the button toggles `autoSplit` between slots 0 and 3 | the second machine's block entity, six-slot container, shared FE buffer, two independent tracks (each with its own timer and chance roll) and the `/actuallyadditions info` line naming both timers and all six slots ship. Two right clicks feed the two inputs; `/actuallyadditions autosplit <pos>` is the harness route to the GUI button. Its own craft needs `advanced_coil` (an Empowerer-chain item this package does not carry), so the rig **gives** the block |
+| Powered Furnace | `TileEntityPoweredFurnace`: four slots (input 0 / output 1 / input 2 / output 3), one `CustomEnergyStorage(30000, 150, 0)`, `ENERGY_USE = 25` FE/tick per track, a fixed `SMELT_TIME = 80`, the vanilla `RecipeType.SMELTING` table and the same `autoSplit(inv, 0, 2)` helper | the fourth machine's block entity, four-slot container, shared 30,000 FE buffer and two smelt tracks ship; `LevelRef::recipe_for` matches vanilla smelting, so no custom recipe type is declared. Two raw-iron inputs become two ingots and spend all 4,000 FE in game against a one-input furnace that makes one ingot and leaves 2,000; `/actuallyadditions autosplit <pos>` is the harness route to the GUI button. Its own craft needs `enori_crystal` (an Empowerer-chain item this package does not carry), so the rig **gives** the block |
 
 Not ported, and recorded as gaps in [`notes.md`](notes.md): the GUI
-(`blocked(no-single-player-mod-screen)`), the Double Crusher and the other ~44 machines, the rest of
+(`blocked(no-single-player-mod-screen)`), the remaining ~43 machines, the rest of
 redstone control (only the reconstructor toggles; the generator and the crusher do not), a
 relay/cable, the Empowerer and the empowered crystals, the ore's generation
 (`blocked(configured-feature-not-registered)`), the booklet,
@@ -61,7 +63,7 @@ relay/cable, the Empowerer and the empowered crystals, the ore's generation
 ## Quick checks
 
 ```sh
-cargo test --offline                                       # 75 tests: 56 runtime (20 + 4 json + 32 reconstructor incl. the comparator dispatcher), 19 glue
+cargo test --offline                                       # 81 tests: 59 runtime + 4 json + 32 reconstructor, 22 glue
 cargo clippy --all-targets --offline -- -D warnings         # 0 warnings
 cargo fmt --check                                          # not --all: that checks the fetched SDK
 rm -f Cargo.lock && cargo horizon-mod build                # no lock in the tree: the registry packs none (R9)
@@ -71,7 +73,7 @@ cargo horizon-mod fits actuallyadditions.hmod --build 0b14f8a   # a different bu
 python3 tools/check_recipe_keys.py                          # every recipe key resolves, or is a recorded blocker
 ports/tools/launcher-game.sh build actuallyadditions        # the launcher compiles the package into a game
 eval "$(ports/tools/launcher-game.sh env actuallyadditions)" && tools/e2e.sh
-                # SELFTEST=1, drops, ore, laser, item, pulse, lens, lens-effect, detonation, killer, disenchant, comparator and NEGATIVE=1 must fail
+                # SELFTEST=1, drops, ore, laser, item, pulse, lens, lens-effect, detonation, killer, disenchant, comparator, double and NEGATIVE=1 must fail
 ```
 
 Local-only until the maintainer approves publishing (ARCHITECTURE.md §8); the artifact goes to a

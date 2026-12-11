@@ -20,6 +20,47 @@ pub const CRUSHER_MAX_INSERT: i32 = 100;
 pub const CRUSHER_ENERGY_PER_TICK: i32 = 40;
 /// Upstream `getMaxCrushTime()` for the single Crusher.
 pub const CRUSHER_TICKS: u32 = 100;
+/// Upstream `getMaxCrushTime()` for the Double Crusher (`isDouble ? 150 : 100`,
+/// `TileEntityCrusher.java:223-227` at `cd9d9c63`).
+pub const DOUBLE_CRUSHER_TICKS: u32 = 150;
+/// Upstream `TileEntityPoweredFurnace`: `CustomEnergyStorage(30000, 150, 0)`.
+pub const POWERED_FURNACE_CAPACITY: i32 = 30_000;
+/// The most one insert call moves into a Powered Furnace (`maxReceive`).
+pub const POWERED_FURNACE_MAX_INSERT: i32 = 150;
+/// Upstream `ENERGY_USE = 25`, spent per tick while a smelt track runs.
+pub const POWERED_FURNACE_ENERGY_USE: i32 = 25;
+/// Upstream `SMELT_TIME = 80`, the fixed duration of one smelt operation.
+pub const POWERED_FURNACE_TICKS: u32 = 80;
+/// Upstream `TileEntityCanolaPress`: `CustomEnergyStorage(40000, 100, 0)`.
+pub const CANOLA_PRESS_CAPACITY: i32 = 40_000;
+/// The most one insert call moves into a Canola Press (`maxReceive`).
+pub const CANOLA_PRESS_MAX_INSERT: i32 = 100;
+/// Upstream `ENERGY_USE = 35`, spent each tick while pressing.
+pub const CANOLA_PRESS_ENERGY_USE: i32 = 35;
+/// Upstream `TIME = 30`, the fixed duration of one press operation.
+pub const CANOLA_PRESS_TICKS: u32 = 30;
+/// Upstream `OutputOnlyFluidTank(2 * FluidType.BUCKET_VOLUME)`: 2,000 mB out.
+pub const CANOLA_PRESS_TANK_CAPACITY_MB: i32 = 2_000;
+
+// --- Slice 18 (0.2.19): the Coffee Machine (`TileEntityCoffeeMachine.java`, cd9d9c63) ---
+/// Upstream `CustomEnergyStorage(300000, 250, 0)`.
+pub const COFFEE_CAPACITY: i32 = 300_000;
+/// The most one insert call moves into a Coffee Machine (`maxReceive`).
+pub const COFFEE_MAX_INSERT: i32 = 250;
+/// Upstream `ENERGY_USED = 150`, spent each tick while brewing.
+pub const COFFEE_ENERGY_USE: i32 = 150;
+/// Upstream `TIME_USED = 500`, the fixed duration of one cup.
+pub const COFFEE_TICKS: u32 = 500;
+/// Upstream `WATER_USE = 500` mB of water per cup.
+pub const COFFEE_WATER_USE: i32 = 500;
+/// Upstream `AATank(4 * FluidType.BUCKET_VOLUME)`: a 4,000 mB fill-only water tank.
+pub const COFFEE_TANK_CAPACITY_MB: i32 = 4_000;
+/// Upstream `CACHE_USE = 35` coffee points per cup.
+pub const COFFEE_CACHE_USE: i32 = 35;
+/// Upstream `COFFEE_CACHE_MAX_AMOUNT = 300`.
+pub const COFFEE_CACHE_MAX: i32 = 300;
+/// Upstream `storeCoffee`: two cache points per coffee bean, once per tick.
+pub const COFFEE_PER_BEAN: i32 = 2;
 
 // ---------------------------------------------------------------------------
 // The JSON reader the recipe files need
@@ -466,7 +507,7 @@ impl ComparatorMachine {
     pub fn from_block(id: &str) -> Option<Self> {
         match id {
             "actuallyadditions:coal_generator" => Some(Self::Generator),
-            "actuallyadditions:crusher" => Some(Self::Crusher),
+            "actuallyadditions:crusher" | "actuallyadditions:crusher_double" => Some(Self::Crusher),
             "actuallyadditions:atomic_reconstructor" => Some(Self::Reconstructor),
             _ => None,
         }
@@ -720,6 +761,329 @@ impl Crusher {
         } else {
             Step::Working
         }
+    }
+}
+
+/// Upstream `TileEntityPoweredFurnace.autoSplit(inv, 0, 3)` (`cd9d9c63:69-95`):
+/// one redistribution of the two Double Crusher input slots. One side empty and
+/// the other holding more than one, or two stackable items differing by more
+/// than one (with room in a slot), are combined and split in half: the first
+/// slot keeps the odd item (`ceil`), the second gets `floor`. `None` means the
+/// artefact would not move anything this tick.
+#[must_use]
+pub fn auto_split(first: i32, second: i32, same_item: bool, max_stack: i32) -> Option<(i32, i32)> {
+    let to_split = if first <= 0 && second > 1 {
+        second
+    } else if second <= 0 && first > 1 {
+        first
+    } else if first > 0
+        && second > 0
+        && same_item
+        && (first < max_stack || second < max_stack)
+        && (first - second).abs() > 1
+    {
+        first + second
+    } else {
+        return None;
+    };
+    let half = to_split / 2;
+    // `split(getCount() / 2)` leaves `ceil(total / 2)` in slot 0.
+    Some((to_split - half, half))
+}
+
+/// The Double Crusher's saved state: one shared FE buffer and two crush timers
+/// (upstream's `Energy`, `FirstCrushTime`, `SecondCrushTime`). `auto_split` is
+/// upstream's sync-only `IsAutoSplit` button flag.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DoubleCrusher {
+    pub energy: i32,
+    pub first: u32,
+    pub second: u32,
+    pub auto_split: bool,
+}
+
+impl DoubleCrusher {
+    /// One server tick of both crush tracks. Upstream computes both `canCrushOn`
+    /// answers first, then runs track one before track two, so the second track
+    /// sees the FE the first one spent. Each track takes [`CRUSHER_ENERGY_PER_TICK`]
+    /// per tick and finishes after [`DOUBLE_CRUSHER_TICKS`] ticks.
+    pub fn tick(&mut self, first_work: bool, second_work: bool) -> (Step, Step) {
+        // Both `canCrushOn` answers are computed before either track finishes upstream, and
+        // track one is processed first, so track two sees the FE track one just spent.
+        let first = Self::tick_track(&mut self.energy, &mut self.first, first_work);
+        let second = Self::tick_track(&mut self.energy, &mut self.second, second_work);
+        (first, second)
+    }
+
+    fn tick_track(energy: &mut i32, progress: &mut u32, has_work: bool) -> Step {
+        if !has_work {
+            *progress = 0;
+            return Step::Idle;
+        }
+        if *energy < CRUSHER_ENERGY_PER_TICK {
+            return Step::Starved;
+        }
+        *energy -= CRUSHER_ENERGY_PER_TICK;
+        *progress += 1;
+        if *progress >= DOUBLE_CRUSHER_TICKS {
+            *progress = 0;
+            Step::Finished
+        } else {
+            Step::Working
+        }
+    }
+}
+
+/// Clamp a machine restored from its item: the double crusher has two timers,
+/// neither of which may start at the operation's end (the saved progress must
+/// be `0..DOUBLE_CRUSHER_TICKS-1`, as `restored_crusher` does for one track).
+#[must_use]
+pub fn restored_double_crusher(energy: i32, first: i32, second: i32) -> DoubleCrusher {
+    let clamp_timer = |value: i32| -> u32 {
+        if value <= 0 {
+            0
+        } else {
+            (value as u32).min(DOUBLE_CRUSHER_TICKS - 1)
+        }
+    };
+    DoubleCrusher {
+        energy: energy.clamp(0, CRUSHER_CAPACITY),
+        first: clamp_timer(first),
+        second: clamp_timer(second),
+        auto_split: false,
+    }
+}
+
+/// The Powered Furnace's saved state (`TileEntityPoweredFurnace.java:56-58` at `cd9d9c63`):
+/// one shared 30,000 FE buffer, two smelt timers and the sync-only auto-split button flag.
+/// Its four slots are input 1 / output 1 / input 2 / output 2 (0..3), and its recipe type is
+/// vanilla `RecipeType.SMELTING`, so no custom recipe serializer is needed for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PoweredFurnace {
+    pub energy: i32,
+    pub first: u32,
+    pub second: u32,
+    pub auto_split: bool,
+}
+
+impl PoweredFurnace {
+    /// One server tick: both `canSmeltOn` answers are read before either track runs, then
+    /// track one is processed before track two against the one shared buffer. Each track that
+    /// can work spends [`POWERED_FURNACE_ENERGY_USE`] FE and finishes after
+    /// [`POWERED_FURNACE_TICKS`] ticks; a track with no work resets its timer.
+    pub fn tick(&mut self, first_work: bool, second_work: bool) -> (Step, Step) {
+        // Both `canSmeltOn` answers are read before either track finishes (upstream
+        // `TileEntityPoweredFurnace.serverTick:136-165`), and track one is processed first,
+        // so track two sees the FE track one just spent from the one shared buffer.
+        let first = Self::tick_track(&mut self.energy, &mut self.first, first_work);
+        let second = Self::tick_track(&mut self.energy, &mut self.second, second_work);
+        (first, second)
+    }
+
+    fn tick_track(energy: &mut i32, progress: &mut u32, has_work: bool) -> Step {
+        if !has_work {
+            *progress = 0;
+            return Step::Idle;
+        }
+        if *energy < POWERED_FURNACE_ENERGY_USE {
+            // Upstream holds the timer when the buffer cannot pay this tick.
+            return Step::Starved;
+        }
+        *energy -= POWERED_FURNACE_ENERGY_USE;
+        *progress += 1;
+        if *progress >= POWERED_FURNACE_TICKS {
+            *progress = 0;
+            Step::Finished
+        } else {
+            Step::Working
+        }
+    }
+}
+
+/// Clamp a Powered Furnace restored from its item: buffer to its capacity, both timers to
+/// `0..POWERED_FURNACE_TICKS-1` (a restored timer must not begin at the finishing tick).
+#[must_use]
+pub fn restored_powered_furnace(
+    energy: i32,
+    first: i32,
+    second: i32,
+    auto_split: bool,
+) -> PoweredFurnace {
+    let clamp_timer = |value: i32| -> u32 {
+        if value <= 0 {
+            0
+        } else {
+            (value as u32).min(POWERED_FURNACE_TICKS - 1)
+        }
+    };
+    PoweredFurnace {
+        energy: energy.clamp(0, POWERED_FURNACE_CAPACITY),
+        first: clamp_timer(first),
+        second: clamp_timer(second),
+        // This port saves the button flag in the compound (unlike upstream's sync-only
+        // `IsAutoSplit`), so the harness toggle is durable across a break and a reload.
+        auto_split,
+    }
+}
+
+/// The Canola Press's saved state (`TileEntityCanolaPress.java:49-57` at `cd9d9c63`): one
+/// 40,000 FE buffer, one 30-tick timer, and one output-only tank of up to 2,000 mB. Its recipe
+/// type is `actuallyadditions:pressing` (item → fluid), so the tank is filled by the machine
+/// itself and drained through the pin's `horizon:fluids` capability.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CanolaPress {
+    pub energy: i32,
+    pub progress: u32,
+    /// The fluid id in the tank, or `minecraft:empty` when it holds nothing.
+    pub fluid: String,
+    pub mb: i32,
+}
+
+impl CanolaPress {
+    /// One server tick. With a matching input and room in the tank, upstream spends
+    /// [`CANOLA_PRESS_ENERGY_USE`] FE and advances the timer; at 30 ticks the operation finishes
+    /// (the caller shrinks the input and adds the recipe's fluid). With no work the timer resets;
+    /// with work but no FE the timer holds, as in `TileEntityCanolaPress.serverTick`.
+    pub fn tick(&mut self, can_work: bool) -> Step {
+        if !can_work {
+            // Upstream: `if (!recipe.isPresent()) tile.currentProcessTime = 0;`
+            self.progress = 0;
+            return Step::Idle;
+        }
+        if self.energy < CANOLA_PRESS_ENERGY_USE {
+            // The timer holds when the buffer cannot pay this tick (`serverTick:112-114`).
+            return Step::Starved;
+        }
+        self.energy -= CANOLA_PRESS_ENERGY_USE;
+        self.progress += 1;
+        if self.progress >= CANOLA_PRESS_TICKS {
+            self.progress = 0;
+            Step::Finished
+        } else {
+            Step::Working
+        }
+    }
+}
+
+/// Clamp a Canola Press restored from its item: buffer to its capacity, timer to
+/// `0..CANOLA_PRESS_TICKS-1` (a restored timer must not begin at the finishing tick), and the
+/// tank to `0..CANOLA_PRESS_TANK_CAPACITY_MB`.
+#[must_use]
+pub fn restored_canola_press(energy: i32, progress: i32, fluid: &str, mb: i32) -> CanolaPress {
+    CanolaPress {
+        energy: energy.clamp(0, CANOLA_PRESS_CAPACITY),
+        progress: if progress <= 0 {
+            0
+        } else {
+            (progress as u32).min(CANOLA_PRESS_TICKS - 1)
+        },
+        fluid: if mb <= 0 {
+            "minecraft:empty".to_owned()
+        } else {
+            fluid.to_owned()
+        },
+        mb: mb.clamp(0, CANOLA_PRESS_TANK_CAPACITY_MB),
+    }
+}
+
+/// The Coffee Machine's saved state (`TileEntityCoffeeMachine.java:83-88` at `cd9d9c63`): a
+/// 300,000 FE buffer, a coffee-point cache, a fill-only water tank and one 500-tick brew timer.
+/// The eight ingredient slots and the `coffee_ingredient` effect recipes are a separate family;
+/// this slice ports the core cup: beans → cache, water + cache + FE → coffee cup, started —
+/// as upstream `serverTick` requires — by a neighbour signal or an already-running brew.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CoffeeMachine {
+    pub energy: i32,
+    pub cache: i32,
+    pub water_mb: i32,
+    /// The tank's fluid id, or `minecraft:empty` when it holds nothing.
+    pub water_fluid: String,
+    pub brew_time: u32,
+}
+
+impl CoffeeMachine {
+    /// Upstream `brew()`: an empty cup in slot 1, an empty output, a full cache, water, and FE.
+    #[must_use]
+    pub fn can_brew(&self, has_cup: bool, output_empty: bool) -> bool {
+        has_cup
+            && output_empty
+            && self.cache >= COFFEE_CACHE_USE
+            && self.water_fluid == "minecraft:water"
+            && self.water_mb >= COFFEE_WATER_USE
+            && self.energy >= COFFEE_ENERGY_USE
+    }
+
+    /// Upstream `storeCoffee`: one coffee bean feeds `COFFEE_PER_BEAN` points while there is room.
+    pub fn store(&mut self, has_beans: bool) -> bool {
+        if has_beans && self.cache.saturating_add(COFFEE_PER_BEAN) <= COFFEE_CACHE_MAX {
+            self.cache += COFFEE_PER_BEAN;
+            return true;
+        }
+        false
+    }
+
+    /// One server tick. Upstream `serverTick` calls `brew()` only when a brew is under way
+    /// (`brewTime > 0`) or a neighbour signal powers the machine (`isRedstonePowered`):
+    /// an idle, unpowered machine does not start, spend FE or touch its timer. Once called,
+    /// with a cup, water, cache and FE `brew()` spends [`COFFEE_ENERGY_USE`] and advances
+    /// the timer; at [`COFFEE_TICKS`] the cup finishes, with no work the timer resets, and
+    /// with work but no FE it holds.
+    pub fn tick(&mut self, can_brew: bool, powered: bool) -> Step {
+        if self.brew_time == 0 && !powered {
+            return Step::Idle;
+        }
+        if !can_brew {
+            // Upstream `else { this.brewTime = 0; }` when the inputs are not all present.
+            self.brew_time = 0;
+            return Step::Idle;
+        }
+        if self.energy < COFFEE_ENERGY_USE {
+            // The timer holds when the buffer cannot pay this tick (`brew()` checks FE first).
+            return Step::Starved;
+        }
+        self.energy -= COFFEE_ENERGY_USE;
+        self.brew_time += 1;
+        if self.brew_time >= COFFEE_TICKS {
+            self.brew_time = 0;
+            Step::Finished
+        } else {
+            Step::Working
+        }
+    }
+
+    /// Pay for a finished cup: spend the cache and the water (upstream `:210-211`).
+    pub fn finish(&mut self) {
+        self.cache = (self.cache - COFFEE_CACHE_USE).max(0);
+        self.water_mb = (self.water_mb - COFFEE_WATER_USE).max(0);
+        if self.water_mb <= 0 {
+            self.water_fluid = "minecraft:empty".to_owned();
+        }
+    }
+}
+
+/// Clamp a Coffee Machine restored from its item: buffer, cache, water and timer.
+#[must_use]
+pub fn restored_coffee_machine(
+    energy: i32,
+    cache: i32,
+    fluid: &str,
+    mb: i32,
+    brew_time: i32,
+) -> CoffeeMachine {
+    CoffeeMachine {
+        energy: energy.clamp(0, COFFEE_CAPACITY),
+        cache: cache.clamp(0, COFFEE_CACHE_MAX),
+        water_fluid: if mb <= 0 {
+            "minecraft:empty".to_owned()
+        } else {
+            fluid.to_owned()
+        },
+        water_mb: mb.clamp(0, COFFEE_TANK_CAPACITY_MB),
+        brew_time: if brew_time <= 0 {
+            0
+        } else {
+            (brew_time as u32).min(COFFEE_TICKS - 1)
+        },
     }
 }
 
@@ -2427,6 +2791,212 @@ mod reconstructor_tests {
     }
 }
 
+// ---- slice 19 (0.2.20): the Empowerer -----------------------------------------------------
+
+#[allow(dead_code)]
+fn restonia_recipe() -> EmpoweringRecipe {
+    EmpoweringRecipe {
+        output: "actuallyadditions:empowered_restonia_crystal".to_owned(),
+        output_count: 1,
+        base: vec!["actuallyadditions:restonia_crystal".to_owned()],
+        modifiers: vec![
+            vec!["#c:dyes/red".to_owned()],
+            vec!["minecraft:nether_brick".to_owned()],
+            vec!["#c:dusts/redstone".to_owned()],
+            vec!["minecraft:brick".to_owned()],
+        ],
+        energy_per_stand: 5_000,
+        time: 50,
+    }
+}
+
+#[test]
+fn the_empowerer_recipe_matches_every_modifier_once_for_four_distinct_but_any_order() {
+    let recipe = restonia_recipe();
+    let stands = [
+        Some("minecraft:brick"),
+        Some("minecraft:nether_brick"),
+        Some("#c:dyes/red"),
+        Some("#c:dusts/redstone"),
+    ];
+    assert!(
+        recipe.matches("actuallyadditions:restonia_crystal", &stands),
+        "the four modifiers in any stand order match (upstream walks the unused list)"
+    );
+    let repeated = [Some("minecraft:brick"); 4];
+    assert!(
+        !recipe.matches("actuallyadditions:restonia_crystal", &repeated),
+        "four of the same modifier match one slot only, so the recipe must not match"
+    );
+    let mut missing = stands;
+    missing[3] = None;
+    assert!(
+        !recipe.matches("actuallyadditions:restonia_crystal", &missing),
+        "an empty stand means no recipe (upstream returns false on any empty stand)"
+    );
+    assert!(
+        !recipe.matches("minecraft:bone", &stands),
+        "the base item must be the recipe's own base"
+    );
+}
+
+#[test]
+fn the_carried_empowering_recipe_matches_when_its_tags_accept_their_members() {
+    // The jar's restonia row is tag, item, tag, item (`EmpoweringRecipeGenerator`):
+    // modifier 0 is `#c:dyes/red`, modifier 2 is `#c:dusts/redstone`. The accepts closure
+    // stands in for the host's `Ingredient.test`, which accepts a tag's members.
+    let recipe = carried_empowering_recipes()
+        .into_iter()
+        .next()
+        .expect("the carried table holds the restonia recipe");
+    let stands = [
+        Some("minecraft:brick"),
+        Some("minecraft:nether_brick"),
+        Some("minecraft:red_dye"),
+        Some("minecraft:redstone"),
+    ];
+    assert!(
+        !recipe.matches("actuallyadditions:restonia_crystal", &stands),
+        "bare id equality compares the tag strings themselves against real item ids"
+    );
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:red_dye",
+        2 => id == "minecraft:redstone",
+        _ => recipe.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    assert!(
+        recipe.matches_accepting("actuallyadditions:restonia_crystal", &stands, &accepts),
+        "with its tag modifiers accepting their members, the carried recipe matches the \
+         four stand items the rig places"
+    );
+}
+
+#[test]
+fn the_empowerer_spends_five_thousand_over_fifty_ticks_from_each_of_four_stands() {
+    let recipe = restonia_recipe();
+    assert_eq!(
+        recipe.energy_per_tick(),
+        100,
+        "5000 / 50 per stand each tick"
+    );
+    assert_eq!(
+        recipe.total_energy(),
+        20_000,
+        "100 FE x 50 ticks x 4 stands"
+    );
+    let stands = [
+        Some("minecraft:brick"),
+        Some("minecraft:nether_brick"),
+        Some("#c:dyes/red"),
+        Some("#c:dusts/redstone"),
+    ];
+    let mut machine = Empowerer::default();
+    let mut pay = [false; 4];
+    let energies = [100, 100, 100, 100];
+    for _ in 0..49 {
+        let pairs: [(Option<String>, i32); 4] =
+            std::array::from_fn(|i| (stands[i].map(str::to_owned), energies[i]));
+        assert_eq!(
+            machine.tick(Some(&recipe), &pairs, &mut pay),
+            EmpowerStep::Working,
+            "the timer advances while every stand pays its 100 FE"
+        );
+    }
+    let pairs: [(Option<String>, i32); 4] =
+        std::array::from_fn(|i| (stands[i].map(str::to_owned), energies[i]));
+    assert_eq!(
+        machine.tick(Some(&recipe), &pairs, &mut pay),
+        EmpowerStep::Finished,
+        "the fiftieth tick finishes the crystal"
+    );
+    assert_eq!(
+        machine.base,
+        Some("actuallyadditions:empowered_restonia_crystal".to_owned()),
+        "the base item is replaced by the output"
+    );
+}
+
+#[test]
+fn a_starved_stand_holds_the_empowerers_timer() {
+    let recipe = restonia_recipe();
+    let stands = [
+        Some("minecraft:brick"),
+        Some("minecraft:nether_brick"),
+        Some("#c:dyes/red"),
+        Some("#c:dusts/redstone"),
+    ];
+    // One stand holds 99 FE: 1 short of its 100 FE share.
+    let energies = [100, 100, 99, 100];
+    let mut machine = Empowerer::default();
+    let mut pay = [false; 4];
+    let pairs: [(Option<String>, i32); 4] =
+        std::array::from_fn(|i| (stands[i].map(str::to_owned), energies[i]));
+    assert_eq!(
+        machine.tick(Some(&recipe), &pairs, &mut pay),
+        EmpowerStep::Starved,
+        "a stand that cannot pay its share holds the whole machine (hasPower == false)"
+    );
+    assert_eq!(
+        machine.process_time, 0,
+        "a starved tick does not advance the timer"
+    );
+    assert_eq!(
+        pay,
+        [true, true, false, true],
+        "the payable stands are reported so the glue can drain only when it paid"
+    );
+}
+
+#[test]
+fn no_matching_recipe_resets_the_empowerer() {
+    let mut machine = Empowerer {
+        base: Some("actuallyadditions:restonia_crystal".to_owned()),
+        process_time: 17,
+        current_recipe: Some("actuallyadditions:empowered_restonia_crystal".to_owned()),
+    };
+    let pairs: [(Option<String>, i32); 4] = std::array::from_fn(|_| (None, 80_000));
+    let mut pay = [false; 4];
+    assert_eq!(
+        machine.tick(None, &pairs, &mut pay),
+        EmpowerStep::Idle,
+        "no recipe is upstream's else branch"
+    );
+    assert_eq!(machine.process_time, 0, "the timer resets");
+    assert_eq!(
+        machine.current_recipe, None,
+        "the current recipe is cleared"
+    );
+}
+
+#[test]
+fn the_four_stands_sit_three_blocks_out_in_direction_order() {
+    assert_eq!(
+        empowerer_stand_offsets(),
+        [[0, 0, 3], [-3, 0, 0], [0, 0, -3], [3, 0, 0]],
+        "south, west, north, east at three blocks, as getNearbyStands walks from2DDataValue"
+    );
+    assert_eq!(DISPLAY_STAND_CAPACITY, 80_000);
+    assert_eq!(DISPLAY_STAND_MAX_INSERT, 1_000);
+}
+
+#[test]
+fn a_restored_empowerer_clamps_its_timer() {
+    assert_eq!(
+        restored_empowerer(-9).process_time,
+        0,
+        "a negative timer is zero"
+    );
+    assert_eq!(
+        restored_empowerer(17).process_time,
+        17,
+        "a live timer survives"
+    );
+    assert_eq!(
+        restored_empowerer(17).current_recipe,
+        None,
+        "re-matched on the first tick"
+    );
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2806,4 +3376,536 @@ mod tests {
         );
         assert_eq!(restored_crusher(-1, -3), Crusher::new());
     }
+
+    #[test]
+    fn the_double_crusher_uses_the_artefact_hundred_and_fifty_tick_duration() {
+        let mut machine = DoubleCrusher {
+            energy: 12_000,
+            ..DoubleCrusher::default()
+        };
+        assert_eq!(DOUBLE_CRUSHER_TICKS, 150);
+        // Both tracks run in parallel and share the one 40 FE/tick buffer.
+        let mut finished = (Step::Working, Step::Working);
+        for tick in 0..DOUBLE_CRUSHER_TICKS {
+            finished = machine.tick(true, true);
+            if tick + 1 < DOUBLE_CRUSHER_TICKS {
+                assert_eq!(finished, (Step::Working, Step::Working));
+            }
+        }
+        assert_eq!(finished, (Step::Finished, Step::Finished));
+        assert_eq!(machine.energy, 0, "two tracks x 150 ticks x 40 FE");
+        assert_eq!(machine.first, 0);
+        assert_eq!(machine.second, 0);
+    }
+
+    #[test]
+    fn the_double_crusher_starves_the_second_track_after_the_first_spends() {
+        let mut machine = DoubleCrusher {
+            energy: 40,
+            ..DoubleCrusher::default()
+        };
+        // 40 FE is enough for exactly one track's tick; track two sees 0.
+        assert_eq!(machine.tick(true, true), (Step::Working, Step::Starved));
+        assert_eq!(machine.energy, 0);
+        assert_eq!(machine.first, 1);
+        assert_eq!(machine.second, 0);
+        // A track with no work resets its timer while the other keeps it.
+        assert_eq!(machine.tick(false, true), (Step::Idle, Step::Starved));
+        assert_eq!(machine.first, 0);
+    }
+
+    #[test]
+    fn the_auto_split_rule_carries_the_artefacts_halving_and_room_gate() {
+        assert_eq!(auto_split(0, 4, false, 64), Some((2, 2)));
+        assert_eq!(auto_split(4, 0, false, 64), Some((2, 2)));
+        assert_eq!(auto_split(0, 1, false, 64), None, "one item is not split");
+        assert_eq!(
+            auto_split(3, 1, true, 64),
+            Some((2, 2)),
+            "odd keeps in slot 0"
+        );
+        assert_eq!(
+            auto_split(3, 2, true, 64),
+            None,
+            "a difference of one is even"
+        );
+        assert_eq!(auto_split(64, 1, true, 64), Some((33, 32)));
+        assert_eq!(auto_split(64, 64, true, 64), None, "no room in either slot");
+        assert_eq!(
+            auto_split(8, 2, false, 64),
+            None,
+            "different items never split"
+        );
+    }
+
+    #[test]
+    fn a_restored_double_crusher_clamps_both_timers_and_the_buffer() {
+        assert_eq!(
+            restored_double_crusher(70_000, 149, 150),
+            DoubleCrusher {
+                energy: CRUSHER_CAPACITY,
+                first: 149,
+                second: DOUBLE_CRUSHER_TICKS - 1,
+                auto_split: false,
+            }
+        );
+        assert_eq!(
+            restored_double_crusher(-5, -1, -2),
+            DoubleCrusher::default(),
+            "a negative buffer or timer restores an empty machine"
+        );
+        assert_eq!(restored_double_crusher(-5, -1, 4).second, 4);
+    }
+
+    #[test]
+    fn the_powered_furnace_uses_eighty_ticks_and_two_tracks() {
+        let mut machine = PoweredFurnace {
+            energy: 4_000,
+            ..PoweredFurnace::default()
+        };
+        assert_eq!(POWERED_FURNACE_TICKS, 80);
+        let mut finished = (Step::Working, Step::Working);
+        for tick in 0..POWERED_FURNACE_TICKS {
+            finished = machine.tick(true, true);
+            if tick + 1 < POWERED_FURNACE_TICKS {
+                assert_eq!(finished, (Step::Working, Step::Working));
+            }
+        }
+        assert_eq!(finished, (Step::Finished, Step::Finished));
+        assert_eq!(machine.energy, 0, "two tracks x 80 ticks x 25 FE");
+        assert_eq!(machine.first, 0);
+        assert_eq!(machine.second, 0);
+    }
+
+    #[test]
+    fn the_powered_furnace_shares_one_twenty_five_fe_buffer() {
+        let mut machine = PoweredFurnace {
+            energy: 25,
+            ..PoweredFurnace::default()
+        };
+        // 25 FE is exactly one track's tick; track two sees the empty buffer.
+        assert_eq!(machine.tick(true, true), (Step::Working, Step::Starved));
+        assert_eq!(machine.energy, 0);
+        assert_eq!(machine.first, 1);
+        assert_eq!(machine.second, 0);
+        assert_eq!(machine.tick(false, true), (Step::Idle, Step::Starved));
+        assert_eq!(machine.first, 0, "a track with no work resets its timer");
+        assert_eq!(POWERED_FURNACE_ENERGY_USE, 25);
+        assert_eq!(POWERED_FURNACE_CAPACITY, 30_000);
+        assert_eq!(POWERED_FURNACE_MAX_INSERT, 150);
+    }
+
+    #[test]
+    fn a_restored_powered_furnace_clamps_its_buffer_and_both_timers() {
+        assert_eq!(
+            restored_powered_furnace(40_000, 79, 80, true),
+            PoweredFurnace {
+                energy: POWERED_FURNACE_CAPACITY,
+                first: 79,
+                second: POWERED_FURNACE_TICKS - 1,
+                auto_split: true,
+            }
+        );
+        assert_eq!(
+            restored_powered_furnace(-5, -1, -2, false),
+            PoweredFurnace::default()
+        );
+    }
+
+    #[test]
+    fn the_canola_press_spends_35_fe_per_tick_for_30_ticks() {
+        let mut press = CanolaPress {
+            energy: 1_050,
+            ..CanolaPress::default()
+        };
+        assert_eq!(CANOLA_PRESS_TICKS, 30);
+        let mut finished = Step::Working;
+        for tick in 0..CANOLA_PRESS_TICKS {
+            finished = press.tick(true);
+            if tick + 1 < CANOLA_PRESS_TICKS {
+                assert_eq!(finished, Step::Working);
+            }
+        }
+        assert_eq!(finished, Step::Finished);
+        assert_eq!(press.energy, 0, "30 ticks x 35 FE");
+        assert_eq!(press.progress, 0);
+        assert_eq!(CANOLA_PRESS_ENERGY_USE, 35);
+        assert_eq!(CANOLA_PRESS_CAPACITY, 40_000);
+        assert_eq!(CANOLA_PRESS_MAX_INSERT, 100);
+        assert_eq!(CANOLA_PRESS_TANK_CAPACITY_MB, 2_000);
+    }
+
+    #[test]
+    fn a_canola_press_without_fe_or_work_never_fills_its_tank() {
+        let mut press = CanolaPress {
+            energy: 35,
+            progress: 0,
+            ..CanolaPress::default()
+        };
+        // 35 FE is one tick; a second tick with an empty buffer starves and holds the timer.
+        assert_eq!(press.tick(true), Step::Working);
+        assert_eq!(press.energy, 0);
+        assert_eq!(press.tick(true), Step::Starved);
+        assert_eq!(press.progress, 1, "a starved press holds its timer");
+        // No input resets it, as upstream's `if (!recipe.isPresent()) currentProcessTime = 0`.
+        assert_eq!(press.tick(false), Step::Idle);
+        assert_eq!(press.progress, 0);
+    }
+
+    #[test]
+    fn a_restored_canola_press_clamps_its_buffer_timer_and_tank() {
+        assert_eq!(
+            restored_canola_press(50_000, 30, "actuallyadditions:canola_oil", 5_000),
+            CanolaPress {
+                energy: CANOLA_PRESS_CAPACITY,
+                progress: CANOLA_PRESS_TICKS - 1,
+                fluid: "actuallyadditions:canola_oil".to_owned(),
+                mb: CANOLA_PRESS_TANK_CAPACITY_MB,
+            }
+        );
+        assert_eq!(
+            restored_canola_press(-5, -1, "minecraft:empty", -1),
+            CanolaPress {
+                fluid: "minecraft:empty".to_owned(),
+                ..CanolaPress::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_coffee_cup_costs_500_ticks_150_fe_and_500_mb_of_water() {
+        let mut coffee = CoffeeMachine {
+            energy: COFFEE_ENERGY_USE * COFFEE_TICKS as i32,
+            cache: COFFEE_CACHE_USE,
+            water_fluid: "minecraft:water".to_owned(),
+            water_mb: COFFEE_WATER_USE,
+            ..CoffeeMachine::default()
+        };
+        assert!(coffee.can_brew(true, true));
+        let mut finished = Step::Working;
+        for tick in 0..COFFEE_TICKS {
+            finished = coffee.tick(true, true);
+            if tick + 1 < COFFEE_TICKS {
+                assert_eq!(finished, Step::Working);
+            }
+        }
+        assert_eq!(finished, Step::Finished);
+        coffee.finish();
+        assert_eq!(coffee.energy, 0, "500 ticks x 150 FE");
+        assert_eq!(coffee.cache, 0);
+        assert_eq!(coffee.water_mb, 0);
+        assert_eq!(coffee.water_fluid, "minecraft:empty");
+        assert_eq!(coffee.brew_time, 0);
+        assert_eq!(COFFEE_CAPACITY, 300_000);
+        assert_eq!(COFFEE_MAX_INSERT, 250);
+        assert_eq!(COFFEE_TANK_CAPACITY_MB, 4_000);
+    }
+
+    #[test]
+    fn coffee_beans_only_feed_the_cache_while_there_is_room() {
+        let mut coffee = CoffeeMachine {
+            cache: COFFEE_CACHE_MAX - COFFEE_PER_BEAN,
+            ..CoffeeMachine::default()
+        };
+        assert!(coffee.store(true), "one more bean fits");
+        assert_eq!(coffee.cache, COFFEE_CACHE_MAX);
+        assert!(!coffee.store(true), "a full cache refuses a bean");
+        assert_eq!(coffee.cache, COFFEE_CACHE_MAX);
+        assert!(!coffee.store(false), "an empty slot feeds nothing");
+    }
+
+    #[test]
+    fn a_coffee_machine_without_water_or_fe_never_brews() {
+        let mut coffee = CoffeeMachine {
+            energy: COFFEE_ENERGY_USE,
+            cache: COFFEE_CACHE_USE,
+            water_fluid: "minecraft:lava".to_owned(),
+            water_mb: COFFEE_WATER_USE,
+            ..CoffeeMachine::default()
+        };
+        assert!(!coffee.can_brew(true, true), "a wrong fluid cannot brew");
+        assert_eq!(coffee.tick(false, true), Step::Idle);
+        assert_eq!(coffee.brew_time, 0);
+        coffee.water_fluid = "minecraft:water".to_owned();
+        assert_eq!(coffee.tick(true, true), Step::Working);
+        assert_eq!(
+            coffee.tick(true, true),
+            Step::Starved,
+            "one tick's FE is spent"
+        );
+        assert_eq!(coffee.brew_time, 1, "a starved brew holds its timer");
+        assert_eq!(coffee.tick(false, true), Step::Idle);
+        assert_eq!(coffee.brew_time, 0);
+    }
+
+    #[test]
+    fn a_coffee_machine_starts_only_when_powered_and_then_brews_on() {
+        let mut coffee = CoffeeMachine {
+            energy: 1_000,
+            cache: COFFEE_CACHE_USE,
+            water_fluid: "minecraft:water".to_owned(),
+            water_mb: COFFEE_WATER_USE,
+            ..CoffeeMachine::default()
+        };
+        assert!(coffee.can_brew(true, true));
+        assert_eq!(
+            coffee.tick(true, false),
+            Step::Idle,
+            "upstream serverTick calls brew() only when brewTime > 0 or a neighbour signal \
+             powers the machine"
+        );
+        assert_eq!(coffee.brew_time, 0);
+        assert_eq!(coffee.energy, 1_000, "an unpowered machine spends nothing");
+        assert_eq!(
+            coffee.tick(true, true),
+            Step::Working,
+            "a signal starts the brew"
+        );
+        assert_eq!(
+            coffee.tick(true, false),
+            Step::Working,
+            "once brewing, brew() keeps running without a signal"
+        );
+        assert_eq!(coffee.brew_time, 2);
+        assert_eq!(
+            coffee.tick(false, false),
+            Step::Idle,
+            "losing the cup while brewing resets the timer"
+        );
+        assert_eq!(coffee.brew_time, 0);
+    }
+
+    #[test]
+    fn a_restored_coffee_machine_clamps_its_buffer_cache_water_and_timer() {
+        assert_eq!(
+            restored_coffee_machine(400_000, 900, "minecraft:water", 9_000, 600),
+            CoffeeMachine {
+                energy: COFFEE_CAPACITY,
+                cache: COFFEE_CACHE_MAX,
+                water_fluid: "minecraft:water".to_owned(),
+                water_mb: COFFEE_TANK_CAPACITY_MB,
+                brew_time: COFFEE_TICKS - 1,
+            }
+        );
+        assert_eq!(
+            restored_coffee_machine(-5, -1, "minecraft:empty", -1, -1),
+            CoffeeMachine {
+                water_fluid: "minecraft:empty".to_owned(),
+                ..CoffeeMachine::default()
+            }
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slice 19 (0.2.20) — the Empowerer (`actuallyadditions:empowerer`).
+//
+// Read from `TileEntityEmpowerer.java`, `EmpowererRecipe.java` and `EmpoweringRecipeGenerator.java`
+// (upstream `cd9d9c63`). The machine itself has one slot (the base item) and no energy buffer: the
+// four `TileEntityDisplayStand`s three blocks away down the four horizontal directions each hold a
+// modifier item and a `CustomEnergyStorage(80000, 1000, 0)`, and the crafting spends
+// `energy_per_stand / time` FE from **each** stand on every tick it works. Nothing here is invented
+// from the name: the numbers are the generator's own `EmpoweringBuilder.builder(result, base,
+// energy, time, color).addModifier(...)` rows.
+// ---------------------------------------------------------------------------------------------
+
+/// `TileEntityDisplayStand`'s own storage is `new CustomEnergyStorage(80000, 1000, 0)`.
+pub const DISPLAY_STAND_CAPACITY: i32 = 80_000;
+/// Its insert is 1,000 FE a call and it gives none out.
+pub const DISPLAY_STAND_MAX_INSERT: i32 = 1_000;
+
+/// The four horizontal offsets a stand sits at: `Direction.from2DDataValue(i)` for `i` in 0..=3,
+/// three blocks out (`TileEntityEmpowerer.getNearbyStands`).
+pub const EMPOWERER_STAND_DISTANCE: i32 = 3;
+
+/// `EmpowererRecipe.NAME` — the custom recipe type the jar's `energizing` table declares.
+pub const EMPOWERER_RECIPE_TYPE: &str = "actuallyadditions:empowering";
+
+/// The four stand offsets in `Direction.from2DDataValue` order: south, west, north, east.
+/// `Direction.from2DDataValue(0..=3)` is `SOUTH, WEST, NORTH, EAST` (the 2D values are the four
+/// horizontals in that order), which is the order `getNearbyStands` fills its array in.
+#[must_use]
+pub fn empowerer_stand_offsets() -> [[i32; 3]; 4] {
+    [
+        [0, 0, EMPOWERER_STAND_DISTANCE],
+        [-EMPOWERER_STAND_DISTANCE, 0, 0],
+        [0, 0, -EMPOWERER_STAND_DISTANCE],
+        [EMPOWERER_STAND_DISTANCE, 0, 0],
+    ]
+}
+
+/// One `empowering` recipe as the pure rules need it: the base ingredient's acceptable ids, the
+/// output, each of the four modifiers' acceptable ids, the energy **per stand** and the time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmpoweringRecipe {
+    pub output: String,
+    pub output_count: i32,
+    pub base: Vec<String>,
+    pub modifiers: Vec<Vec<String>>,
+    pub energy_per_stand: i32,
+    pub time: i32,
+}
+
+impl EmpoweringRecipe {
+    /// `EmpowererRecipe.matches`: the base must match and all four stands must hold an item, then
+    /// each stand is tried against the modifiers **in order**, taking the first modifier not yet
+    /// used that accepts it and marking it used; the recipe matches only when all four were
+    /// claimed. This is upstream's greedy `unused[0]`-first walk, including its consequence:
+    /// four stands holding the same item match only when a recipe lists that item in four
+    /// distinct modifier slots. `accepts(modifier, stand, item)` is the membership test the
+    /// caller supplies — bare id equality here, the host's tag-aware `Ingredient.test` in the
+    /// glue, where a `#tag` modifier must accept its members.
+    #[must_use]
+    pub fn matches_accepting(
+        &self,
+        base: &str,
+        stands: &[Option<&str>; 4],
+        accepts: &dyn Fn(usize, usize, &str) -> bool,
+    ) -> bool {
+        if !self.base.iter().any(|id| id == base) {
+            return false;
+        }
+        if stands.iter().any(Option::is_none) {
+            return false;
+        }
+        let mut unused = [true; 4];
+        let mut claimed = 0;
+        for (stand_index, slot) in stands.iter().enumerate() {
+            let Some(slot) = slot else { continue };
+            for (index, still_free) in unused.iter_mut().enumerate().take(self.modifiers.len()) {
+                if *still_free && accepts(index, stand_index, slot) {
+                    *still_free = false;
+                    claimed += 1;
+                    break;
+                }
+            }
+        }
+        // Upstream compares `matches.size() == 4`, where `matches` collects the modifiers it
+        // claimed; a stand that accepts nothing lowers the count, so four claims means four
+        // stands each accepted a distinct modifier slot.
+        claimed == 4
+    }
+
+    /// [`Self::matches_accepting`] with bare id equality: a modifier accepts the item ids it
+    /// lists (a `#tag` entry therefore accepts only that literal string, which no real item
+    /// id is — the glue uses the accepting form with host-resolved ingredients).
+    #[must_use]
+    pub fn matches(&self, base: &str, stands: &[Option<&str>; 4]) -> bool {
+        self.matches_accepting(base, stands, &|modifier, _, id| {
+            self.modifiers[modifier].iter().any(|entry| entry == id)
+        })
+    }
+
+    /// `recipe.getEnergyPerStand() / recipe.getTime()` — the integer division every stand pays
+    /// each working tick (`TileEntityEmpowerer.serverTick`).
+    #[must_use]
+    pub fn energy_per_tick(&self) -> i32 {
+        if self.time <= 0 {
+            return 0;
+        }
+        self.energy_per_stand / self.time
+    }
+
+    /// The whole recipe's cost across the four stands over its run.
+    #[must_use]
+    pub fn total_energy(&self) -> i64 {
+        i64::from(self.energy_per_tick()) * i64::from(self.time) * 4
+    }
+}
+
+/// One tick's outcome for the Empowerer, mirroring `CoffeeMachine`'s [`Step`] vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmpowerStep {
+    /// No recipe matched: upstream resets `processTime` and clears `currentRecipe`.
+    Idle,
+    /// The recipe matched but at least one stand cannot pay its share; the timer holds.
+    Starved,
+    /// The tick advanced the timer without finishing.
+    Working,
+    /// The timer reached the recipe's time: the output replaces the base and every stand loses one.
+    Finished,
+}
+
+/// The Empowerer's own state: the base slot's item (read from the container), the timer and the
+/// matched recipe's identity.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Empowerer {
+    pub base: Option<String>,
+    pub process_time: u32,
+    pub current_recipe: Option<String>,
+}
+
+impl Empowerer {
+    /// One server tick. `stands` is each stand's `(item, energy)`; `recipe` is the jar recipe the
+    /// four stands and the base item matched (the glue looks it up, the rule does not).
+    ///
+    /// Upstream's order matters and is reproduced: a match sets `currentRecipe` and resets nothing;
+    /// with a match, every stand must hold at least `energy_per_stand / time`, else the timer holds
+    /// (`hasPower == false`); with power, the timer advances, every stand is drained **and** — at the
+    /// end — every stand loses one modifier, and the base is replaced by the output.
+    pub fn tick(
+        &mut self,
+        recipe: Option<&EmpoweringRecipe>,
+        stands: &[(Option<String>, i32); 4],
+        stands_pay: &mut [bool; 4],
+    ) -> EmpowerStep {
+        let Some(recipe) = recipe else {
+            self.process_time = 0;
+            self.current_recipe = None;
+            return EmpowerStep::Idle;
+        };
+        self.current_recipe = Some(recipe.output.clone());
+        let share = recipe.energy_per_tick();
+        let mut has_power = true;
+        for (index, (_, energy)) in stands.iter().enumerate() {
+            let can_pay = *energy >= share;
+            stands_pay[index] = can_pay;
+            has_power &= can_pay;
+        }
+        if !has_power {
+            return EmpowerStep::Starved;
+        }
+        self.process_time = self.process_time.saturating_add(1);
+        if self.process_time >= recipe.time.max(0) as u32 {
+            self.process_time = 0;
+            self.current_recipe = None;
+            self.base = Some(recipe.output.clone());
+            return EmpowerStep::Finished;
+        }
+        EmpowerStep::Working
+    }
+}
+
+/// What a placed Empowerer restores: the timer clamped inside the shortest recipe's range. The base
+/// item is the container's slot 0 and the recipe is re-matched on the first tick, so neither is
+/// carried here (upstream saves `ProcessTime` only).
+#[must_use]
+pub fn restored_empowerer(process_time: i32) -> Empowerer {
+    Empowerer {
+        base: None,
+        process_time: process_time.max(0) as u32,
+        current_recipe: None,
+    }
+}
+
+/// The one recipe this slice carries, decoded from `EmpoweringRecipeGenerator.buildRecipes`
+/// (upstream `cd9d9c63`): a Restonia Crystal plus red dye, a nether brick, redstone dust and a
+/// brick gives the empowered crystal, 5,000 FE per stand over 50 ticks. The generator's other
+/// rows name crystals and blocks this package does not ship, so they are not carried — the rule
+/// table takes whatever rows the content declares.
+#[must_use]
+pub fn carried_empowering_recipes() -> Vec<EmpoweringRecipe> {
+    vec![EmpoweringRecipe {
+        output: "actuallyadditions:empowered_restonia_crystal".to_owned(),
+        output_count: 1,
+        base: vec!["actuallyadditions:restonia_crystal".to_owned()],
+        modifiers: vec![
+            vec!["#c:dyes/red".to_owned()],
+            vec!["minecraft:nether_brick".to_owned()],
+            vec!["#c:dusts/redstone".to_owned()],
+            vec!["minecraft:brick".to_owned()],
+        ],
+        energy_per_stand: 5_000,
+        time: 50,
+    }]
 }

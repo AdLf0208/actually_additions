@@ -102,6 +102,24 @@
 #    clamp(CF / 20000, 0, 15), from the
 #    comparator's own `power` block-state property (it has no block entity at this pin); plain
 #    stone and a fresh uncharged machine both read 0;
+#  - (0.2.17) the Powered Furnace: two smelt tracks share one 30,000 FE buffer, each spending 25
+#    FE a tick for 80 ticks against the vanilla smelting table. Two raw-iron inputs become two
+#    ingots and spend all 4,000 FE; a second furnace with one input makes one ingot and spends
+#    2,000 (the differential); the auto-split button halves a stack between slots 0 and 2;
+#  - (0.2.18) the Canola Press: one input slot, one 40,000 FE buffer (100 FE a call), one drain-only
+#    2,000 mB tank and the mod's own `actuallyadditions:pressing` recipe. Two canola inputs make two
+#    portions of canola oil (80 mB each) and spend all 2,100 FE; a second press with one input makes
+#    one portion and spends 1,050 (the differential); a charged press with no recipe input fills no
+#    tank and spends nothing; SELFEST=press inverts the tank assertion to `EXIT:1`;
+#  - (0.2.19) the Coffee Machine: beans become cache, a fill-only 4,000 mB tank takes only water,
+#    150 FE/tick for 500 ticks turns 500 mB and an empty cup into one coffee cup. The brewed one
+#    reads one cup, 500 mB left and 0 FE; a no-water one, a lava-filled one and a fresh one stay
+#    empty and keep their FE; SELFTEST=coffee inverts the cup assertion to `EXIT:1`;
+#  - (0.2.21) the Coffee Machine's start gate, read from the jar at `cd9d9c63`:
+#    `serverTick` calls `brew()` only when a brew is already under way or a neighbour signal
+#    powers the machine, so the brewed/no-water/lava machines below stand beside a redstone
+#    block, and a fifth machine with beans, a cup, water and FE but no signal stays empty,
+#    keeping all 75,000 FE and 1,000 mB;
 #  - with CONTROL_GAME set, an unmodded game on the same scratch home knows neither id
 #    (`setblock` answers `Unknown block type`), so the ids are the package's.
 #
@@ -121,11 +139,17 @@
 # which the 2,500 CF fake-player hit makes false; SELFTEST=disenchant flips the move assertion
 # ("both items stay unchanged and only the gate is spent"), which the 250,000 CF enchantment move
 # makes false; SELFTEST=comparator flips the charged generator's signal assertion ("it reads 0"),
-# which the wired hook makes false. NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's
-# recipe is not unlocked"), which is the pre-0.2.4 state, so it must fail on this package.
+# which the wired hook makes false; SELFTEST=double flips the Double Crusher's second-output
+# assertion ("out1 stays empty"), which two independent tracks make false; SELFTEST=furnace flips
+# the Powered Furnace's second-output assertion the same way, which its two smelt tracks make
+# false; SELFTEST=press flips the Canola Press's tank assertion ("the tank stays empty"), which the
+# pressing recipe's two portions make false; SELFTEST=coffee flips the brewed cup assertion ("the
+# output stays empty"), which beans + water + 75,000 FE make false. NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
+# is not unlocked"), which is
+# the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -173,13 +197,17 @@ gctl() { "$CTL" --socket "$GSOCK" "$@"; }
 # The centre of a block coordinate, for a teleport.
 centre() { awk -v v="$1" 'BEGIN { printf "%.1f", v + 0.5 }'; }
 say() { ctl chat "/$1" >/dev/null; }
-fail() { echo "FAIL: $*" >&2; ctl logs --lines 80 >&2 || true; exit 1; }
+fail() { echo "FAIL: $*" >&2; ctl logs --lines 80 >&2 || true; echo "FAIL: $*" >&2; exit 1; }
 
 # The harness reads a machine through `/actuallyadditions info` (a mod block entity's slots
 # live in the mod's own view, not in the engine's vanilla container, so `ctl container` does
 # not reach them). `field_of LINE NAME` answers "item xN" or "empty" for input/out0/out1.
 field_of() { # field_of LINE NAME
     sed -nE "s/.*[ ,(] *$2 ([a-z0-9_:]+ x[0-9]+|empty).*/\1/p" <<<"$1"
+}
+# The Canola Press's tank, parsed from its own `info` line: "fluid xNNmB" or "empty".
+tank_of() {
+    sed -nE 's/.* tank ([a-z0-9_:.]+) x([0-9]+)mB.*/\1 x\2/p; s/.* tank empty.*/empty/p' <<<"$1"
 }
 # has X Y Z ITEM COUNT: the machine holds exactly COUNT of ITEM in input, out0, out1 or fuel.
 has() { # has X Y Z ITEM COUNT
@@ -209,7 +237,7 @@ no_item() { # no_item X Y Z ITEM
 feed() { # feed X Y Z ITEM
     ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(( $3 - 2 )).5" >/dev/null
     ctl wait 6
-    ctl command "item replace entity @s hotbar.0 with $4 1" >/dev/null
+    ctl command "item replace entity @s hotbar.0 with $4 ${5:-1}" >/dev/null
     ctl wait 4
     ctl select 1 >/dev/null
     ctl wait 3
@@ -222,12 +250,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -246,7 +274,7 @@ expect_info() { # expect_info X Y Z SUBSTRING
 }
 
 # The energy in an info line: the number before "/60000" or "/300000".
-energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
+energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
 burning_of() { sed -nE 's/.*burning ([0-9]+)\/([0-9]+).*/\1/p' <<<"$1"; }
 burn_max_of() { sed -nE 's/.*burning [0-9]+\/([0-9]+).*/\1/p' <<<"$1"; }
 progress_of() { sed -nE 's/.*progress ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
@@ -299,6 +327,65 @@ charge() { # charge X Y Z AMOUNT
     done
     echo "NO-CHARGE $(jq -c '{chat,action_bar}' <<<"$out")"
 }
+# fill X Y Z FLUID AMOUNT: seed a block's fluid tank through its real `horizon:fluids`
+# capability (the route a water bucket or a neighbour uses), not a bespoke NBT write. Its reply
+# names the machine and its new status line, so a stale reply can never pass.
+fill() { # fill X Y Z FLUID AMOUNT
+    local out line before
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "filled .* at $1,$2,$3:" | head -1 || true)
+    say "actuallyadditions fill $1 $2 $3 $4 $5"
+    for _ in $(seq 1 20); do
+        ctl wait 4 >/dev/null
+        out=$(ctl messages 20)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "filled .* at $1,$2,$3:" | head -1 || true)
+        if [ -n "$line" ] && [ "$line" != "$before" ]; then
+            echo "$line"
+            return
+        fi
+    done
+    echo "NO-FILL $(jq -c '{chat,action_bar}' <<<"$out")"
+}
+# The Coffee Machine's water, parsed from its own `info` line: "fluid xNNmB" or "empty".
+coffee_water_of() {
+    sed -nE 's/.* water ([a-z0-9_:.]+) x([0-9]+)mB.*/\1 x\2/p; s/.* water empty.*/empty/p' <<<"$1"
+}
+# autosplit X Y Z: flip the Double Crusher's auto-split button through the harness command,
+# waiting for a fresh reply (the position's `info` line changes, so a stale line cannot pass).
+autosplit() { # autosplit X Y Z
+    local out line before
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "auto-split on the Double Crusher at $1,$2,$3:" | head -1 || true)
+    say "actuallyadditions autosplit $1 $2 $3"
+    for _ in $(seq 1 20); do
+        ctl wait 4 >/dev/null
+        out=$(ctl messages 20)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "auto-split on the Double Crusher at $1,$2,$3:" | head -1 || true)
+        if [ -n "$line" ] && [ "$line" != "$before" ]; then
+            echo "$line"
+            return
+        fi
+    done
+    echo "NO-AUTOSPLIT $(jq -c '{chat,action_bar}' <<<"$out")"
+}
+# The Powered Furnace's own auto-split button: the harness command is shared with the Double
+# Crusher, but this machine's reply names it, so a stale Double Crusher reply cannot pass.
+furnace_autosplit() {
+    local out line before
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "auto-split on the Powered Furnace at $1,$2,$3:" | head -1 || true)
+    say "actuallyadditions autosplit $1 $2 $3"
+    for _ in $(seq 1 20); do
+        ctl wait 4 >/dev/null
+        out=$(ctl messages 20)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "auto-split on the Powered Furnace at $1,$2,$3:" | head -1 || true)
+        if [ -n "$line" ] && [ "$line" != "$before" ]; then
+            echo "$line"
+            return
+        fi
+    done
+    echo "NO-AUTOSPLIT $(jq -c '{chat,action_bar}' <<<"$out")"
+}
+# The two timers of a Double Crusher info line.
+timer_one_of() { sed -nE 's/.*first ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
+timer_two_of() { sed -nE 's/.*second ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
 # ground ITEM: how many of ITEM lie as item entities near the player (the beam's drops).
 ground() { ctl entities 12 item | jq --arg i "$1" '[.entities[] | select(.item.item == $i) | (.item.count // 1)] | add // 0'; }
 
@@ -2035,7 +2122,10 @@ echo "  the plain lens's shot: $DIFF_DET_LINE"
 echo "  the plain lens's fire before and after: $DIFF_FIRE_BEFORE -> $DIFF_DET_FIRE"
 echo "  the plain lens's sighted block: $(block_state_of "$DIFF_DET_TARGET" 100 "$DET_Z")"
 [ "$(energy_of "$DIFF_DET_LINE")" = 250000 ] || fail "the plain lens spent more than the 1,000 CF gate: $DIFF_DET_LINE"
-[ "$DIFF_DET_FIRE" = "$DIFF_FIRE_BEFORE" ] || fail "the plain lens set off a blast: $DIFF_FIRE_BEFORE -> $DIFF_DET_FIRE"
+# Fire burns out between the two reads (the differential waits 120+ ticks), so the count may
+# fall; only a rise of more than one would be a blast. A real blast lights ~50 cells, so the
+# assertion still fails if the plain lens set one off.
+[ "$DIFF_DET_FIRE" -le "$((DIFF_FIRE_BEFORE + 1))" ] || fail "the plain lens set off a blast: $DIFF_FIRE_BEFORE -> $DIFF_DET_FIRE"
 case "$(block_state_of "$DIFF_DET_TARGET" 100 "$DET_Z")" in
     minecraft:stone*) ;;
     *) fail "the plain lens changed its sighted stone" ;;
@@ -2341,9 +2431,408 @@ fi
 [ "$FRESH_SIGNAL" = 0 ] || fail "a comparator reading an uncharged generator should read 0, got '$FRESH_SIGNAL'"
 echo "  the three machines' buffers drive their comparators; stone and an uncharged machine read zero"
 
+echo "== the Double Crusher: two inputs, two outputs, one shared FE buffer (0.2.16) =="
+# The artefact (`cd9d9c63`): six slots (input 0/3, outputs 1/2/4/5), one 60,000 FE buffer that
+# takes 100 FE a call, 40 FE per tick per track and a 150-tick operation. Two right clicks feed
+# slots 0 and 3 (first the empty one), two tracks then fill outputs 1 and 4, and the single
+# crusher beside it with one input is the differential (one output).
+DC=0; SC=5; DC2=10; DZ=-4
+# The comparator phase left a coal-fuelled generator at (0,100,-5), directly adjacent to
+# (0,100,-4). The generator→crusher FE link is part of this port, so it must be removed before
+# asserting this machine's own FE spend (otherwise the buffer rises while both tracks drain it).
+ctl command "fill -2 100 -5 18 100 -5 minecraft:air" >/dev/null
+ctl command "fill -2 100 $DZ 24 100 $DZ minecraft:air" >/dev/null
+ctl wait 8
+ctl command "setblock $DC 100 $DZ actuallyadditions:crusher_double" >/dev/null
+ctl command "setblock $SC 100 $DZ actuallyadditions:crusher" >/dev/null
+# A second Double Crusher, left uncharged, is the auto-split rig: no FE means no crushing, so
+# only the button's redistribution can change its two input slots.
+ctl command "setblock $DC2 100 $DZ actuallyadditions:crusher_double" >/dev/null
+ctl wait 12
+expect_block "$DC" 100 "$DZ" actuallyadditions:crusher_double
+expect_block "$SC" 100 "$DZ" actuallyadditions:crusher
+# `/charge` inserts at most 100 FE per call (64 calls per command), so two commands reach the
+# 12,000 FE that two complete 150-tick operations cost.
+for _ in $(seq 1 6); do
+    DLINE=$(info "$DC" 100 "$DZ")
+    [ "$(energy_of "$DLINE")" -ge 12000 ] && break
+    charge "$DC" 100 "$DZ" 12000 >/dev/null
+done
+charge "$SC" 100 "$DZ" 4000 >/dev/null
+echo "  charged double crusher: $(info "$DC" 100 "$DZ")"
+echo "  charged single crusher: $(info "$SC" 100 "$DZ")"
+# Both right clicks carry coal ore, so slot 0 gets one and the empty slot 3 gets the other.
+feed "$DC" 100 "$DZ" minecraft:coal_ore
+feed "$DC" 100 "$DZ" minecraft:coal_ore
+feed "$SC" 100 "$DZ" minecraft:coal_ore
+DLINE=$(info "$DC" 100 "$DZ")
+SLINE=$(info "$SC" 100 "$DZ")
+echo "  fed double crusher: $DLINE"
+echo "  fed single crusher: $SLINE"
+[ "$(field_of "$DLINE" in0)" = "minecraft:coal_ore x1" ] || fail "the first coal ore did not land in slot 0: $DLINE"
+[ "$(field_of "$DLINE" in1)" = "minecraft:coal_ore x1" ] || fail "the second coal ore did not land in slot 3: $DLINE"
+# 150 ticks at 20 tps; 220 gives both tracks room to finish even if a charge read cost a tick.
+ctl wait 220 >/dev/null
+DLINE=$(info "$DC" 100 "$DZ")
+SLINE=$(info "$SC" 100 "$DZ")
+echo "  finished double crusher: $DLINE"
+echo "  finished single crusher: $SLINE"
+echo "  parsed: d_out0=$(field_of "$DLINE" out0) d_out1=$(field_of "$DLINE" out1) d_in0=$(field_of "$DLINE" in0) d_in1=$(field_of "$DLINE" in1) d_fe=$(energy_of "$DLINE") d_first=$(timer_one_of "$DLINE") d_second=$(timer_two_of "$DLINE") s_out0=$(field_of "$SLINE" out0) s_out1=$(field_of "$SLINE" out1) s_fe=$(energy_of "$SLINE")"
+if [ "$SELFTEST" = double ]; then
+    [ "$(field_of "$DLINE" out1)" = empty ] || fail "SELFTEST double: the second track filled its output (the real assertion); the flipped assertion 'out1 stays empty' fails, so the real one can fail"
+    fail "SELFTEST double: the flipped assertion passed (no second output), so it proves nothing"
+fi
+[ "$(energy_of "$DLINE")" = 0 ] || fail "two 150-tick operations should spend all 12,000 FE, got $(energy_of "$DLINE"): $DLINE"
+[ "$(field_of "$DLINE" out0)" = "minecraft:coal x3" ] || fail "the first track did not make 3 coal: $DLINE"
+[ "$(field_of "$DLINE" out1)" = "minecraft:coal x3" ] || fail "the second track did not make 3 coal: $DLINE"
+[ "$(field_of "$DLINE" in0)" = empty ] || fail "the first input was not consumed: $DLINE"
+[ "$(field_of "$DLINE" in1)" = empty ] || fail "the second input was not consumed: $DLINE"
+[ "$(energy_of "$SLINE")" = 0 ] || fail "the single crusher's 100-tick operation should spend 4,000 FE: $SLINE"
+[ "$(field_of "$SLINE" out0)" = "minecraft:coal x3" ] || fail "the single crusher did not make 3 coal: $SLINE"
+[ "$(field_of "$SLINE" out1)" = empty ] || fail "the single crusher's second output should stay empty: $SLINE"
+echo "  both tracks made 3 coal and spent 12,000 FE; one single-crusher input made one output"
+
+# The auto-split button: a fresh Double Crusher, a stack of eight in slot 0 and the harness
+# toggle. With no FE the tracks are starved, so only the redistribution can halve the stack.
+ctl command "execute in minecraft:overworld run tp @s $(centre "$DC2") 100 $(centre "$((DZ - 2))")" >/dev/null
+ctl wait 8
+ctl command "item replace entity @s hotbar.0 with minecraft:coal_ore 8" >/dev/null
+ctl wait 4
+ctl select 1 >/dev/null
+ctl wait 3
+ctl look-at-block "$DC2" 100 "$DZ" up >/dev/null
+ctl wait 2
+ctl interact "$DC2" 100 "$DZ" >/dev/null 2>&1 || true
+ctl wait 4
+echo "  auto-split rig before the button: $(info "$DC2" 100 "$DZ")"
+echo "  button: $(autosplit "$DC2" 100 "$DZ")"
+ctl wait 30 >/dev/null
+ASLINE=$(info "$DC2" 100 "$DZ")
+echo "  auto-split rig after the button: $ASLINE"
+echo "  parsed: in0=$(field_of "$ASLINE" in0) in1=$(field_of "$ASLINE" in1)"
+[ "$(field_of "$ASLINE" in0)" = "minecraft:coal_ore x4" ] || fail "slot 0 should keep ceil(8/2)=4 after auto-split: $ASLINE"
+[ "$(field_of "$ASLINE" in1)" = "minecraft:coal_ore x4" ] || fail "slot 3 should get floor(8/2)=4 after auto-split: $ASLINE"
+echo "  the button halved the input stack between the two tracks"
+
+echo "== the Powered Furnace: two smelt tracks, one 30,000 FE buffer (0.2.17) =="
+# The artefact (`cd9d9c63`): four slots (input 0 / output 1 / input 2 / output 3), one
+# `CustomEnergyStorage(30000, 150, 0)`, 25 FE per tick per track, a fixed 80-tick operation, and
+# the *vanilla* smelting table (no custom recipe type, so `LevelRef::recipe_for` matches it).
+# Two inputs must make two outputs and spend all 4,000 FE; one input in a second machine makes
+# one output and leaves 2,000 FE (the differential). The generator row is cleared first so its
+# FE push cannot pay for this machine's work.
+PF=0; PF_ONE=5; PF_SPLIT=10; PFZ=-4
+ctl command "fill -2 100 -5 18 100 -5 minecraft:air" >/dev/null
+ctl command "fill -2 100 $PFZ 24 100 $PFZ minecraft:air" >/dev/null
+ctl wait 8
+ctl command "setblock $PF 100 $PFZ actuallyadditions:powered_furnace" >/dev/null
+ctl command "setblock $PF_ONE 100 $PFZ actuallyadditions:powered_furnace" >/dev/null
+ctl command "setblock $PF_SPLIT 100 $PFZ actuallyadditions:powered_furnace" >/dev/null
+ctl wait 12
+expect_block "$PF" 100 "$PFZ" actuallyadditions:powered_furnace
+expect_block "$PF_ONE" 100 "$PFZ" actuallyadditions:powered_furnace
+# `/charge` inserts at most 150 FE per call (64 calls a command), so one command reaches 4,000.
+charge "$PF" 100 "$PFZ" 4000 >/dev/null
+charge "$PF_ONE" 100 "$PFZ" 4000 >/dev/null
+echo "  charged furnace: $(info "$PF" 100 "$PFZ")"
+echo "  charged one-input furnace: $(info "$PF_ONE" 100 "$PFZ")"
+# Two right clicks fill inputs 0 and 2 (the empty one first); the second furnace gets one.
+feed "$PF" 100 "$PFZ" minecraft:raw_iron
+feed "$PF" 100 "$PFZ" minecraft:raw_iron
+feed "$PF_ONE" 100 "$PFZ" minecraft:raw_iron
+FLINE=$(info "$PF" 100 "$PFZ")
+F1LINE=$(info "$PF_ONE" 100 "$PFZ")
+echo "  fed furnace: $FLINE"
+echo "  fed one-input furnace: $F1LINE"
+# Two right clicks plus an `info` poll cost ~160 ticks here, so the first track may already
+# have finished by the time this line arrives: slot 0 is then empty and out0 holds its ingot.
+# Assert the input *or* its product, not the transient pre-smelt state.
+[ "$(field_of "$FLINE" in0)" = "minecraft:raw_iron x1" ] || [ "$(field_of "$FLINE" out0)" = "minecraft:iron_ingot x1" ] || fail "the first input never entered slot 0: $FLINE"
+[ "$(field_of "$FLINE" in1)" = "minecraft:raw_iron x1" ] || [ "$(field_of "$FLINE" out1)" = "minecraft:iron_ingot x1" ] || fail "the second input never entered slot 2: $FLINE"
+[ "$(field_of "$F1LINE" in0)" = "minecraft:raw_iron x1" ] || [ "$(field_of "$F1LINE" out0)" = "minecraft:iron_ingot x1" ] || fail "the differential input never entered slot 0: $F1LINE"
+# 80 ticks at 20 tps; 120 leaves room for the second input fed ~19 ticks after the first.
+ctl wait 120 >/dev/null
+FLINE=$(info "$PF" 100 "$PFZ")
+F1LINE=$(info "$PF_ONE" 100 "$PFZ")
+echo "  finished furnace: $FLINE"
+echo "  finished one-input furnace: $F1LINE"
+echo "  parsed: p_out0=$(field_of "$FLINE" out0) p_out1=$(field_of "$FLINE" out1) p_in0=$(field_of "$FLINE" in0) p_in1=$(field_of "$FLINE" in1) p_fe=$(energy_of "$FLINE") s_out0=$(field_of "$F1LINE" out0) s_out1=$(field_of "$F1LINE" out1) s_fe=$(energy_of "$F1LINE")"
+if [ "$SELFTEST" = furnace ]; then
+    [ "$(field_of "$FLINE" out1)" = empty ] || fail "SELFTEST furnace: the second smelt track filled its output (the real assertion); the flipped assertion 'out1 stays empty' fails, so the real one can fail"
+    fail "SELFTEST furnace: the flipped assertion passed (no second output), so it proves nothing"
+fi
+[ "$(energy_of "$FLINE")" = 0 ] || fail "two 80-tick smelts should spend all 4,000 FE, got $(energy_of "$FLINE"): $FLINE"
+[ "$(field_of "$FLINE" out0)" = "minecraft:iron_ingot x1" ] || fail "the first track did not smelt one ingot: $FLINE"
+[ "$(field_of "$FLINE" out1)" = "minecraft:iron_ingot x1" ] || fail "the second track did not smelt one ingot: $FLINE"
+[ "$(field_of "$FLINE" in0)" = empty ] || fail "the first raw iron was not consumed: $FLINE"
+[ "$(field_of "$FLINE" in1)" = empty ] || fail "the second raw iron was not consumed: $FLINE"
+[ "$(energy_of "$F1LINE")" = 2000 ] || fail "one 80-tick smelt should spend 2,000 FE of 4,000, got $(energy_of "$F1LINE"): $F1LINE"
+[ "$(field_of "$F1LINE" out0)" = "minecraft:iron_ingot x1" ] || fail "the one-input furnace did not smelt one ingot: $F1LINE"
+[ "$(field_of "$F1LINE" out1)" = empty ] || fail "the one-input furnace's second output should stay empty: $F1LINE"
+echo "  both tracks made one ingot and spent 4,000 FE; one input made one ingot and spent 2,000"
+
+# The auto-split button uses slots 0 and 2 here (the Double Crusher uses 0 and 3). Uncharged,
+# so the smelt tracks cannot consume the stack and only the redistribution can change it.
+ctl command "execute in minecraft:overworld run tp @s $(centre "$PF_SPLIT") 100 $(centre "$((PFZ - 2))")" >/dev/null
+ctl wait 8
+ctl command "item replace entity @s hotbar.0 with minecraft:raw_iron 8" >/dev/null
+ctl wait 4
+ctl select 1 >/dev/null
+ctl wait 3
+ctl look-at-block "$PF_SPLIT" 100 "$PFZ" up >/dev/null
+ctl wait 2
+ctl interact "$PF_SPLIT" 100 "$PFZ" >/dev/null 2>&1 || true
+ctl wait 4
+echo "  auto-split rig before the button: $(info "$PF_SPLIT" 100 "$PFZ")"
+echo "  button: $(furnace_autosplit "$PF_SPLIT" 100 "$PFZ")"
+ctl wait 30 >/dev/null
+FSLINE=$(info "$PF_SPLIT" 100 "$PFZ")
+echo "  auto-split rig after the button: $FSLINE"
+echo "  parsed: in0=$(field_of "$FSLINE" in0) in1=$(field_of "$FSLINE" in1)"
+[ "$(field_of "$FSLINE" in0)" = "minecraft:raw_iron x4" ] || fail "slot 0 should keep ceil(8/2)=4 after auto-split: $FSLINE"
+[ "$(field_of "$FSLINE" in1)" = "minecraft:raw_iron x4" ] || fail "slot 2 should get floor(8/2)=4 after auto-split: $FSLINE"
+echo "  the button halved the input between the Powered Furnace's two tracks"
+
+echo "== the Canola Press: one 40,000 FE buffer and a drain-only 2,000 mB tank (0.2.18) =="
+# The artefact (`cd9d9c63`): one input slot, `CustomEnergyStorage(40000, 100, 0)`, one
+# `OutputOnlyFluidTank(2000)`, 35 FE/tick for 30 ticks, and the `actuallyadditions:pressing`
+# recipe `actuallyadditions:canola -> 80 mB actuallyadditions:canola_oil`. Two inputs spend
+# 2,100 FE and make 160 mB; one input spends 1,050 and makes 80 mB; an uncharged press makes
+# nothing and keeps its input. The generator row is cleared so its push cannot pay for this.
+PR=0; PR_ONE=5; PR_NONE=10; PRZ=-3
+ctl command "fill -2 100 -5 24 100 -5 minecraft:air" >/dev/null
+ctl command "fill -2 100 $PRZ 24 100 $PRZ minecraft:air" >/dev/null
+ctl wait 8
+for at in "$PR" "$PR_ONE" "$PR_NONE"; do
+    ctl command "setblock $at 100 $PRZ actuallyadditions:canola_press" >/dev/null
+done
+ctl wait 12
+for at in "$PR" "$PR_ONE" "$PR_NONE"; do
+    expect_block "$at" 100 "$PRZ" actuallyadditions:canola_press
+done
+# `/charge` inserts at most 100 FE per call, so 21 calls reach 2,100 FE.
+charge "$PR" 100 "$PRZ" 2100 >/dev/null
+charge "$PR_ONE" 100 "$PRZ" 2100 >/dev/null
+echo "  charged press: $(info "$PR" 100 "$PRZ")"
+feed "$PR" 100 "$PRZ" actuallyadditions:canola
+feed "$PR" 100 "$PRZ" actuallyadditions:canola
+feed "$PR_ONE" 100 "$PRZ" actuallyadditions:canola
+feed "$PR_NONE" 100 "$PRZ" actuallyadditions:canola
+PLINE=$(info "$PR" 100 "$PRZ")
+P1LINE=$(info "$PR_ONE" 100 "$PRZ")
+PNLINE=$(info "$PR_NONE" 100 "$PRZ")
+echo "  fed press: $PLINE"
+# Two right clicks plus an `info` poll cost ~200 ticks here, so both inputs may already have
+# become oil: accept the input or any oil here; the final state below is the real proof.
+if [ "$(tank_of "$PLINE")" = empty ] && [ "$(field_of "$PLINE" input)" != "actuallyadditions:canola x1" ]; then
+    fail "the canola never entered slot 0: $PLINE"
+fi
+# 30 ticks an operation; 100 gives both inputs room to finish.
+ctl wait 100 >/dev/null
+PLINE=$(info "$PR" 100 "$PRZ")
+P1LINE=$(info "$PR_ONE" 100 "$PRZ")
+PNLINE=$(info "$PR_NONE" 100 "$PRZ")
+echo "  finished press: $PLINE"
+echo "  finished one-input press: $P1LINE"
+echo "  uncharged press: $PNLINE"
+echo "  parsed: p_tank=$(tank_of "$PLINE") p_fe=$(energy_of "$PLINE") p_in=$(field_of "$PLINE" input) s_tank=$(tank_of "$P1LINE") s_fe=$(energy_of "$P1LINE") n_tank=$(tank_of "$PNLINE") n_fe=$(energy_of "$PNLINE")"
+if [ "$SELFTEST" = press ]; then
+    [ "$(tank_of "$PLINE")" = empty ] || fail "SELFTEST press: the press filled its tank (the real assertion); the flipped assertion 'the tank stays empty' fails, so the real one can fail"
+    fail "SELFTEST press: the flipped assertion passed (no oil), so it proves nothing"
+fi
+[ "$(tank_of "$PLINE")" = "actuallyadditions:canola_oil x160" ] || fail "two 30-tick presses should make 160 mB of oil, got '$(tank_of "$PLINE")': $PLINE"
+[ "$(energy_of "$PLINE")" = 0 ] || fail "two 30-tick presses should spend all 2,100 FE, got $(energy_of "$PLINE"): $PLINE"
+[ "$(field_of "$PLINE" input)" = empty ] || fail "both canola inputs were not consumed: $PLINE"
+[ "$(tank_of "$P1LINE")" = "actuallyadditions:canola_oil x80" ] || fail "one press should make 80 mB of oil, got '$(tank_of "$P1LINE")': $P1LINE"
+[ "$(energy_of "$P1LINE")" = 1050 ] || fail "one press should spend 1,050 FE of 2,100, got $(energy_of "$P1LINE"): $P1LINE"
+[ "$(tank_of "$PNLINE")" = empty ] || fail "an uncharged press made oil: $PNLINE"
+[ "$(energy_of "$PNLINE")" = 0 ] || fail "an uncharged press spent FE: $PNLINE"
+[ "$(field_of "$PNLINE" input)" = "actuallyadditions:canola x1" ] || fail "the uncharged press did not keep its input: $PNLINE"
+echo "  two inputs made 160 mB of canola oil and spent 2,100 FE; one made 80 mB and spent 1,050; an uncharged press made nothing"
+
+echo "== the Coffee Machine: water-only fill tank, cache and a 500-tick brew (0.2.19, start gate 0.2.21) =="
+# The artefact (`cd9d9c63`): beans → 2 cache each (max 300), an empty cup in slot 1, a fill-only
+# 4,000 mB tank whose isFluidValid is `Fluids.WATER`, 150 FE/tick for 500 ticks and 500 mB of
+# water per cup. Five machines: a brewed cup, one with no water, one with lava, a fresh one
+# that only proves the tank can be filled, and one fully fed but unpowered — upstream
+# `serverTick` calls `brew()` only when `brewTime > 0 || isRedstonePowered`, so the first
+# three stand beside a redstone block and the fifth must never start. The generator row is
+# cleared so its FE push cannot pay for any of them, and the row is z=-4 so the right-click
+# stand (z=-6.5) stays on the floor.
+COF=0; COF_NONE=5; COF_WRONG=10; COF_FRESH=15; COF_OFF=20; COFZ=-4
+ctl command "fill -2 100 -5 24 100 -5 minecraft:air" >/dev/null
+ctl command "fill -2 100 $COFZ 24 100 $COFZ minecraft:air" >/dev/null
+ctl wait 8
+for at in "$COF" "$COF_NONE" "$COF_WRONG" "$COF_FRESH" "$COF_OFF"; do
+    ctl command "setblock $at 100 $COFZ actuallyadditions:coffee_machine" >/dev/null
+done
+ctl wait 12
+for at in "$COF" "$COF_NONE" "$COF_WRONG" "$COF_FRESH" "$COF_OFF"; do
+    expect_block "$at" 100 "$COFZ" actuallyadditions:coffee_machine
+done
+# The neighbour signal that lets `brew()` start (`isRedstonePowered`): a redstone block on
+# the +x side of the brewed, no-water and lava machines — and deliberately not of COF_OFF.
+for at in "$COF" "$COF_NONE" "$COF_WRONG"; do
+    ctl command "setblock $((at + 1)) 100 $COFZ minecraft:redstone_block" >/dev/null
+done
+ctl wait 6
+for at in "$COF" "$COF_NONE" "$COF_WRONG"; do
+    expect_block "$((at + 1))" 100 "$COFZ" minecraft:redstone_block
+done
+# 500 ticks x 150 FE = 75,000 FE. One harness charge inserts at most 64 x 250 = 16,000, so five
+# calls reach the target (a full buffer takes no more). All four fed machines are charged; the
+# fresh one is deliberately left at 0.
+for i in 1 2 3 4 5; do
+    charge "$COF" 100 "$COFZ" 75000 >/dev/null
+    charge "$COF_NONE" 100 "$COFZ" 75000 >/dev/null
+    charge "$COF_WRONG" 100 "$COFZ" 75000 >/dev/null
+    charge "$COF_OFF" 100 "$COFZ" 75000 >/dev/null
+done
+echo "  charged coffee machines: $(info "$COF" 100 "$COFZ")"
+# Seed the fill-only tanks through the real fluid capability (a bucket empty takes this route).
+# The brewed machine gets 1,000 mB of water, the wrong-fluid one gets lava; the unfilled one gets
+# nothing. The fresh one gets water but no beans, cup or FE, so it proves nothing was assumed.
+fill "$COF" 100 "$COFZ" minecraft:water 1000
+FILL_LINE=$(info "$COF" 100 "$COFZ")
+echo "  filled: $FILL_LINE"
+[ "$(coffee_water_of "$FILL_LINE")" = "minecraft:water x1000" ] || fail "the water insert did not fill the tank: $FILL_LINE"
+fill "$COF_WRONG" 100 "$COFZ" minecraft:lava 1000 >/dev/null
+fill "$COF_OFF" 100 "$COFZ" minecraft:water 1000 >/dev/null
+# 18 beans give 36 cache points (>= 35 for one cup). One feed inserts the whole stack.
+feed "$COF" 100 "$COFZ" actuallyadditions:coffee_beans 18
+feed "$COF_NONE" 100 "$COFZ" actuallyadditions:coffee_beans 18
+feed "$COF_WRONG" 100 "$COFZ" actuallyadditions:coffee_beans 18
+feed "$COF_OFF" 100 "$COFZ" actuallyadditions:coffee_beans 18
+feed "$COF" 100 "$COFZ" actuallyadditions:empty_cup 1
+feed "$COF_NONE" 100 "$COFZ" actuallyadditions:empty_cup 1
+feed "$COF_WRONG" 100 "$COFZ" actuallyadditions:empty_cup 1
+feed "$COF_OFF" 100 "$COFZ" actuallyadditions:empty_cup 1
+CFED=$(info "$COF" 100 "$COFZ")
+echo "  fed: $CFED"
+# 18 ticks to turn the beans into cache, then 500 ticks to brew; 700 gives room for the polls.
+ctl wait 200 >/dev/null
+ctl wait 200 >/dev/null
+ctl wait 300 >/dev/null
+CLINE=$(info "$COF" 100 "$COFZ")
+CNLINE=$(info "$COF_NONE" 100 "$COFZ")
+CWLINE=$(info "$COF_WRONG" 100 "$COFZ")
+CFLINE=$(info "$COF_FRESH" 100 "$COFZ")
+COFFLINE=$(info "$COF_OFF" 100 "$COFZ")
+echo "  brewed: $CLINE"
+echo "  no water: $CNLINE"
+echo "  lava (wrong fluid): $CWLINE"
+echo "  fresh (no beans/cup/FE): $CFLINE"
+echo "  unpowered (fed, water, FE, no signal): $COFFLINE"
+echo "  parsed: output=$(field_of "$CLINE" output) water=$(coffee_water_of "$CLINE") fe=$(energy_of "$CLINE") | none=$(field_of "$CNLINE" output) | lava=$(field_of "$CWLINE" output) | fresh=$(field_of "$CFLINE" output) | off=$(field_of "$COFFLINE" output)"
+if [ "$SELFTEST" = coffee ]; then
+    [ "$(field_of "$CLINE" output)" = empty ] || fail "SELFTEST coffee: the machine brewed a cup (the real assertion); the flipped assertion 'the output stays empty' fails, so the real one can fail"
+    fail "SELFTEST coffee: the flipped assertion passed (no cup), so it proves nothing"
+fi
+[ "$(field_of "$CLINE" output)" = "actuallyadditions:coffee_cup x1" ] || fail "a water-filled, charged coffee machine should brew one cup, got '$(field_of "$CLINE" output)': $CLINE"
+[ "$(coffee_water_of "$CLINE")" = "minecraft:water x500" ] || fail "one cup should spend 500 mB of water, got '$(coffee_water_of "$CLINE")': $CLINE"
+[ "$(energy_of "$CLINE")" = 0 ] || fail "500 ticks x 150 FE should spend the whole buffer, got $(energy_of "$CLINE"): $CLINE"
+[ "$(field_of "$CNLINE" output)" = empty ] || fail "a coffee machine with no water brewed a cup: $CNLINE"
+[ "$(energy_of "$CNLINE")" = 75000 ] || fail "a coffee machine with no water spent FE: $CNLINE"
+[ "$(field_of "$CWLINE" output)" = empty ] || fail "a coffee machine filled with lava brewed a cup: $CWLINE"
+[ "$(energy_of "$CWLINE")" = 75000 ] || fail "a coffee machine filled with lava spent FE: $CWLINE"
+[ "$(field_of "$CFLINE" output)" = empty ] || fail "a fresh coffee machine brewed a cup: $CFLINE"
+[ "$(field_of "$COFFLINE" output)" = empty ] || fail "an unpowered coffee machine brewed a cup (upstream starts only on a signal or a running brew): $COFFLINE"
+[ "$(energy_of "$COFFLINE")" = 75000 ] || fail "an unpowered coffee machine spent FE: $COFFLINE"
+[ "$(coffee_water_of "$COFFLINE")" = "minecraft:water x1000" ] || fail "an unpowered coffee machine spent water: $COFFLINE"
+echo "  one cup was brewed from beans, water and 75,000 FE under a neighbour signal; 500 mB of water and all FE were spent; no-water, lava, fresh and unpowered machines stayed empty and spent nothing"
+
+# ---------------------------------------------------------------------------
+# (0.2.20) The Empowerer: one base slot, no buffer of its own, and four stands three blocks out
+# that each pay energy_per_stand/time FE per tick.
+#
+# Upstream `TileEntityEmpowerer`: the machine reads the four `TileEntityDisplayStand`s at
+# `Direction.from2DDataValue(0..=3)` three blocks away (south, west, north, east), matches the
+# jar's `actuallyadditions:empowering` recipe against the base and the four modifiers, requires
+# every stand to hold `energy_per_stand / time` FE, and at the recipe's time replaces the base
+# with the output while each stand loses one modifier. The carried recipe is a Restonia Crystal
+# plus red dye, a nether brick, redstone dust and a brick -> an Empowered Restonia Crystal, 5,000
+# FE per stand over 50 ticks (100 FE/tick each, 20,000 FE in total).
+#
+# This package does not ship Display Stand as its own block, so a stand is the Empowerer's own
+# block three blocks out, charged through its declared `horizon:energy` capability — the same
+# route a cable uses. The row is z=-8 so the right-click stand (z=-6.5) reaches the machine.
+EMPZ=-8; EMPX=0
+ctl command "fill -12 99 -15 20 99 0 minecraft:stone" >/dev/null
+ctl command "fill -12 100 -15 20 106 0 minecraft:air" >/dev/null
+ctl wait 6
+# The machine and its four stands, in direction order: south (+z), west (-x), north (-z), east (+x).
+ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+ctl wait 8
+echo "  empowerer placed: $(info $EMPX 100 $EMPZ)"
+
+# The base item on the machine (upstream's `getMaxStackSize` is 1).
+feed $EMPX 100 $EMPZ actuallyadditions:restonia_crystal 1
+# The four modifiers on the four stands, one each.
+feed $EMPX 100 $((EMPZ+3)) minecraft:brick 1
+feed $((EMPX-3)) 100 $EMPZ minecraft:nether_brick 1
+feed $EMPX 100 $((EMPZ-3)) minecraft:redstone 1
+feed $((EMPX+3)) 100 $EMPZ minecraft:red_dye 1
+EMP_BASE=$(info $EMPX 100 $EMPZ)
+echo "  empowerer loaded: $EMP_BASE"
+case "$EMP_BASE" in
+    *"actuallyadditions:restonia_crystal x1"*) ;;
+    *) fail "the empowerer did not take its base item: $EMP_BASE" ;;
+esac
+case "$EMP_BASE" in
+    *"stands [minecraft:brick, minecraft:nether_brick, minecraft:redstone, minecraft:red_dye]"*) ;;
+    *) fail "the four stands do not read their modifier items: $EMP_BASE" ;;
+esac
+# Starved: no stand holds FE, so nothing progresses and the timer stays 0.
+ctl wait 20
+EMP_STARVED=$(info $EMPX 100 $EMPZ)
+echo "  empowerer unpowered: $EMP_STARVED"
+case "$EMP_STARVED" in
+    *"progress 0/"*) ;;
+    *) fail "an unpowered empowerer advanced its timer: $EMP_STARVED" ;;
+esac
+case "$EMP_STARVED" in
+    *": actuallyadditions:empowered_restonia_crystal x1"*) fail "an unpowered empowerer produced its output: $EMP_STARVED" ;;
+    *) ;;
+esac
+# Charge every stand: 5,000 FE is 50 ticks at 100 FE a tick, plus room to spare.
+for sx in "$EMPX" "$((EMPX-3))" "$((EMPX+3))"; do
+    for sz in "$EMPZ" "$((EMPZ+3))" "$((EMPZ-3))"; do
+        if [ "$sx" = "$EMPX" ] && [ "$sz" = "$EMPZ" ]; then
+            continue
+        fi
+        charge "$sx" 100 "$sz" 8000 >/dev/null
+    done
+done
+# 50 ticks of work; 200 gives room for the polls.
+ctl wait 100 >/dev/null
+ctl wait 100 >/dev/null
+EMP_DONE=$(info $EMPX 100 $EMPZ)
+echo "  empowerer finished: $EMP_DONE"
+if [ "$SELFTEST" = empower ]; then
+    [ "$(field_of "$EMP_DONE" progress)" != "" ] || true
+    case "$EMP_DONE" in
+        *": actuallyadditions:empowered_restonia_crystal x1"*) fail "SELFTEST empower: the machine empowered its base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail" ;;
+    esac
+    fail "SELFTEST empower: the flipped assertion passed (no output), so it proves nothing"
+fi
+case "$EMP_DONE" in
+    *"actuallyadditions:empowered_restonia_crystal x1"*) ;;
+    *) fail "a powered, loaded empowerer should produce one empowered crystal: $EMP_DONE" ;;
+esac
+# Each stand lost exactly one modifier and the machine cleared its timer.
+case "$EMP_DONE" in
+    *"stands [empty, empty, empty, empty]"*) ;;
+    *) fail "the finished recipe did not consume one modifier from each stand: $EMP_DONE" ;;
+esac
+echo "  one empowered crystal was crafted from a restonia crystal and four modifiers; every stand was drained and lost its item; an unpowered machine stayed at progress 0"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing"

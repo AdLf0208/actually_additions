@@ -33,6 +33,9 @@ use mod_api::{
     WorldLifecycleEvent,
 };
 
+pub mod coffee;
+pub mod empowerer;
+pub mod press;
 pub mod runtime;
 pub mod support;
 
@@ -45,6 +48,15 @@ impl Hooks for Mod {
     /// buffer. Keyed by the block, so another mod's machine is another key.
     fn register(&self, registrar: &mut dyn Registrar, context: &RegistrationContext) {
         support::declare(registrar, context);
+        // Slice 17 (0.2.18): the Canola Press — one item slot, a 40,000 FE buffer, a drain-only
+        // 2,000 mB tank and the `actuallyadditions:pressing` recipe type.
+        press::declare(registrar);
+        // Slice 18 (0.2.19): the Coffee Machine — eleven slots, a 300,000 FE buffer and a
+        // fill-only 4,000 mB tank that accepts the pin's water insert.
+        coffee::declare(registrar);
+        // Slice 19 (0.2.20): the Empowerer — one base slot, no buffer of its own, and the four
+        // display stands three blocks out that pay 100 FE each per tick.
+        empowerer::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).
@@ -73,6 +85,8 @@ impl Hooks for Mod {
     /// A world opened or closed: the recipe table and the push queue belong to that world.
     fn world_lifecycle(&self, _host: &mut dyn ServerHost, _event: &mut WorldLifecycleEvent<'_>) {
         support::reset_recipes();
+        press::reset_recipes();
+        empowerer::reset_recipes();
         support::clear_push_queue();
         support::clear_analog_cache();
     }

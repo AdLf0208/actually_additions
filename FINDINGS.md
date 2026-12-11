@@ -158,6 +158,32 @@ worldgen carries no cluster feature). Reproducible:
 `tools/audit_restonia_source.sh` →
 `ports/_shared/evidence/actuallyadditions/restonia-source-audit.log`.
 
+## Canola Press (`actuallyadditions:canola_press`, slice 17 / 0.2.18)
+
+Read from the artefact at `cd9d9c63` (`TileEntityCanolaPress.java`, `BlockCanolaPress.java`,
+`ContainerCanolaPress.java`, `PressingRecipe.java`, `recipe/pressing/canola.json`), not inferred from
+the name:
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockCanolaPress` with `ActuallyBlocks.defaultPickProps()` (metal sound, strength 1.5/10, random ticks); a custom `VoxelShapes.CANOLA_PRESS_SHAPE` | `BlockCanolaPress.java:17-21, 84-87`; the port uses the furnace template with those numbers and the jar's own models/textures |
+| block entity | `TileEntityCanolaPress extends TileEntityInventoryBase`, `super(..., 1)` — one slot | `TileEntityCanolaPress.java:47, 59-61` |
+| slot | 0 only; `getAcceptor` takes 0 when `validInput`, `getRemover` takes it only for a manual (non-automation) removal | `:137-153` |
+| energy | `CustomEnergyStorage(40000, 100, 0)` — takes 100 FE a call, gives none out | `:51` |
+| cost / duration | `ENERGY_USE = 35` FE/tick while pressing, `TIME = 30` ticks → 1,050 FE per operation | `:49-50`, `:104-125` |
+| output tank | `OutputOnlyFluidTank(2 * FluidType.BUCKET_VOLUME)` = 2,000 mB; `getFluidHandler` returns it on every face, shared to all neighbours (`ISharingFluidHandler`) | `:52`, `:156-173` |
+| finish rule | recipe output same fluid as tank or empty tank, amount fits the room; at 30 ticks shrink input by one, `tank.fillInternal(produced, EXECUTE)`, reset timer; no recipe resets it | `:108-127` |
+| recipe type | `actuallyadditions:pressing`, `{ingredient, fluid:{id,amount}}`; the one matchable file is `actuallyadditions:canola → 80 mB actuallyadditions:canola_oil` | `PressingRecipe.java:19-26`, `recipe/pressing/canola.json` |
+| saved / carried | `ProcessTime` to the sync tag, energy and tank to the block save; the item carries `ENERGY_STORAGE` and `FLUID_A` components | `:78-96`, `:193-206` |
+| comparator | none declared | no analogue hook in this class |
+| own craft | `CEC/CXC/CAC`, keys `advanced_coil`, `enori_crystal`, `canola`, `#c:cobblestones` | `recipe/canola_press.json`; the two Empowerer-chain items are not carried, so the recipe is dead data and stays out |
+
+Deviation kept: the port's break allowlist does not include this machine, so a broken press loses
+FE and oil (the restored clamp is unit-tested and ready). The tank is written to the entity's
+saved `fluids` list and declared through `block_fluids`, as proved by `industrialforegoing`'s fluid
+laser base at this pin; the game's `native_fluid_insert` accepts only water and lava, which is why
+the **Fermenting Barrel's fluid input** is a separate (harder) slice.
+
 ## Class + tier and slice boundary
 
 ## Atomic Reconstructor (`actuallyadditions:atomic_reconstructor`, 0.2.6)
@@ -219,3 +245,40 @@ this package does not ship.
   (`restonia_crystal` and `basic_coil` are later slices; `black_quartz`, the ore
   and `iron_casing` shipped in 0.2.5), config, JEI/booklet, the ore's *generation*
   at this pin, the rest of the machine list above.
+
+## Double Crusher (`actuallyadditions:crusher_double`, slice 15 / 0.2.16)
+
+Read from the artefact at `cd9d9c63`, not inferred from the name:
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockCrusher(true)` via `ActuallyBlocks.CRUSHER_DOUBLE` | metal sound, random ticks, `FACING` + `LIT`, light 12 when lit, placement faces away; blockstate/model/loot carried |
+| block entity | `TileEntityCrusherDouble extends TileEntityCrusher` | `super(type, pos, state, 6)` and `isDouble = true` (`TileEntityCrusherDouble.java:22-25`) |
+| slots | 0 input 1, 1 output 1.1, 2 output 1.2, 3 input 2, 4 output 2.1, 5 output 2.2 | constants in `TileEntityCrusher.java:49-54`; `getAcceptor` inserts only 0/3, `getRemover` takes 1/2/4/5 |
+| energy | `CustomEnergyStorage(60000, 100, 0)` | the single crusher's buffer, shared by both tracks (`TileEntityCrusher.java:56`) |
+| cost / duration | `ENERGY_USE = 40` per tick per track; `getMaxCrushTime()` = **150** when double (100 single) | `TileEntityCrusher.java:55, 223-227`; two finished operations cost 12,000 FE |
+| two tracks | both `canCrushOn` answers computed first, then track 1 ticks before track 2 against the same buffer; each applies its own `finishCrushing` (guaranteed output, chance roll, shrink input by 1) and resets its own timer | `TileEntityCrusher.java:117-161` |
+| auto-split | button 0 toggles `isAutoSplit`; when on and double, `TileEntityPoweredFurnace.autoSplit(inv, 0, 3)` runs every tick: an empty side and a >1 stack, or two stackable items differing by more than one with room, are combined and split so slot 0 keeps `ceil(total/2)` and slot 3 gets `floor(total/2)` | `TileEntityCrusher.java:113-115, 273-278`; `TileEntityPoweredFurnace.java:69-95`. The flag is sync-only upstream; the port stores it in the saved compound so the harness toggle survives a reload |
+| saved state | `Energy`, `FirstCrushTime`, `SecondCrushTime`, `IsAutoSplit` | `TileEntityCrusher.java:77-95` (the timers and flag are written to the sync tag, not `SAVE_BLOCK`) |
+| own craft | `SAS / CIC / SAS`, A=`advanced_coil`, C=`crusher`, I=`iron_casing`, S=`#c:cobblestones` | `data/.../recipe/crusher_double.json`. `advanced_coil` is an Empowerer-chain item this package does not ship, so the recipe and its advancement are **not carried** (dead data); the in-game rig gives the block, as for the behaviour lenses |
+
+## Powered Furnace (`actuallyadditions:powered_furnace`, slice 16 / 0.2.17)
+
+Read from the artefact at `cd9d9c63` (`TileEntityPoweredFurnace.java`,
+`BlockPoweredFurnace.java`, `ContainerFurnaceDouble.java`,
+`data/actuallyadditions/recipe/powered_furnace.json`), not inferred from the name:
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockPoweredFurnace extends DirectionalBlock.Container` | `defaultPickProps().sound(METAL).randomTicks().lightLevel(LIT ? 12 : 0)`; `HORIZONTAL_FACING` + `LIT`, placement faces away (`BlockPoweredFurnace.java:44-89`) |
+| block entity | `TileEntityPoweredFurnace extends TileEntityInventoryBase`, `super(type, pos, state, 4)` | `TileEntityPoweredFurnace.java:65-67` |
+| slots | 0 input 1, 1 output 1, 2 input 2, 3 output 2 | `:49-52`; `getAcceptor` takes 0/2 when `validInput`, `getRemover` takes 1/3 (`:207-214`) |
+| energy | `CustomEnergyStorage(30000, 150, 0)` | 30,000 FE, 150 FE per insert call, nothing out (`:55`) |
+| cost / duration | `ENERGY_USE = 25` FE per tick per track; `SMELT_TIME = 80` | two full operations cost 4,000 FE (`:53-54`, `:139-165`) |
+| recipe type | **`RecipeType.SMELTING`**, via `SingleRecipeInput` | `:198-204`: `getRecipeFor`/`getRecipeForInput` query the **vanilla** smelting table, so no `actuallyadditions:furnace` type or custom serializer exists — the pin's `LevelRef::recipe_for` matches smelting directly |
+| two tracks | both `canSmeltOn` answers read before either track runs, track 1 then track 2 against the one buffer; each finish adds its result, shrinks its input by one and resets its own timer | `:134-165`, `finishBurning` `:226-235`; no chance roll (one result per recipe) |
+| `canSmeltOn` | input non-empty, recipe exists, output empty or the same item with room for one result | `:216-224` |
+| auto-split | button 0 toggles `isAutoSplit`; when on, `TileEntityPoweredFurnace.autoSplit(inv, 0, 2)` runs every tick — the same helper as the Double Crusher's `(inv, 0, 3)` | `:69-95`, `:129-131`; `ceil`/`floor` halving with a ±1 gate, a same-item gate and a room gate |
+| saved state | `Energy` to the block save; `FirstSmeltTime`, `SecondSmeltTime`, `IsAutoSplit` to the sync tag only, plus the energy component on the broken item | `:98-117`, `:270-282` |
+| LIT | `smelted` (either track can smelt) or redstone power; light 12; smoke particles when lit | `:167-181`, `BlockPoweredFurnace.java:65-72`. The port writes no block state (`lit` remains the carried `false` model): particles and light are recorded gaps, as for the other machines |
+| own craft | `EXC / FIF / CXE`, E=`actuallyadditions:enori_crystal`, F=`minecraft:furnace`, I=`iron_casing`, X=`basic_coil` | `data/.../recipe/powered_furnace.json`. `enori_crystal` is an Empowerer-chain item this package does not ship, so the recipe and its advancement are **not carried**; the in-game rig gives the block. `recipe/reset/powered_furnace.json` (the mod's `reset` type) is likewise not carried |

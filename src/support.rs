@@ -18,35 +18,45 @@ use mod_api::{
     ExplosionInteraction, ExplosionSettings, Flow, Host, HostTransaction, Identifier, Ingredient,
     InteractionResult, ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack, LevelHost, LevelRef,
     LevelSide, ModContainer, ModEnergyBuffer, NeighbourUpdate, OnBlockPlacedByEvent, RandomSource,
-    Registrar, RegistrationContext, RunModCommandEvent, ServerHost, StateForPlacementEvent, Tag,
-    Text, move_energy,
+    RecipeInput, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
+    StateForPlacementEvent, Tag, Text, move_energy,
 };
 
 use crate::runtime::{
     CONVERTED_MARKER, CRUSHER_CAPACITY, CRUSHER_MAX_INSERT, CRUSHER_TICKS, ComparatorMachine,
     Conversion, CrushResult, Crusher, CrushingRecipe, DETONATION_BLAST_RADIUS,
-    DETONATION_LENS_ENERGY, DISENCHANTING_LENS_ENERGY, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT,
-    Generator, KILLER_DAMAGE, KILLER_LENS_ENERGY, LaserRecipe, LensEffect, MINING_LENS_ENERGY,
-    MiningLensRecipe, RECONSTRUCTOR_CAPACITY, RECONSTRUCTOR_MAX_INSERT, RECONSTRUCTOR_TICKS,
-    Reconstructor, Signal, Step, analog_strength, bonus_for, can_crush, clamp_energy,
-    comparator_strength, conversion_plane, convert, detonation_stop, disenchant_split,
-    disenchanting_stop, facing_for_placement, is_fuel, is_lens, item_scan_box, items_possible,
-    killer_stop, lens_slot_accepts, may_convert, pick_weighted, reconstructor_comparator,
-    restored_crusher, restored_generator, restored_reconstructor,
+    DETONATION_LENS_ENERGY, DISENCHANTING_LENS_ENERGY, DOUBLE_CRUSHER_TICKS, DoubleCrusher,
+    GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, Generator, KILLER_DAMAGE, KILLER_LENS_ENERGY,
+    LaserRecipe, LensEffect, MINING_LENS_ENERGY, MiningLensRecipe, POWERED_FURNACE_CAPACITY,
+    POWERED_FURNACE_MAX_INSERT, POWERED_FURNACE_TICKS, PoweredFurnace, RECONSTRUCTOR_CAPACITY,
+    RECONSTRUCTOR_MAX_INSERT, RECONSTRUCTOR_TICKS, Reconstructor, Signal, Step, analog_strength,
+    auto_split, bonus_for, can_crush, clamp_energy, comparator_strength, conversion_plane, convert,
+    detonation_stop, disenchant_split, disenchanting_stop, facing_for_placement, is_fuel, is_lens,
+    item_scan_box, items_possible, killer_stop, lens_slot_accepts, may_convert, pick_weighted,
+    reconstructor_comparator, restored_crusher, restored_double_crusher, restored_generator,
+    restored_powered_furnace, restored_reconstructor,
 };
 
 /// The generator block; its block entity type carries the same path.
 pub(crate) const GENERATOR: &str = "actuallyadditions:coal_generator";
 /// The crusher block; its block entity type carries the same path.
 pub(crate) const CRUSHER: &str = "actuallyadditions:crusher";
+/// The Double Crusher: `BlockCrusher(true)` / `TileEntityCrusherDouble` (`cd9d9c63`).
+pub(crate) const DOUBLE_CRUSHER: &str = "actuallyadditions:crusher_double";
 /// The atomic reconstructor block; its block entity type carries the same path.
 pub(crate) const RECONSTRUCTOR: &str = "actuallyadditions:atomic_reconstructor";
+/// The Powered Furnace (`BlockPoweredFurnace` / `TileEntityPoweredFurnace`, `cd9d9c63`).
+pub(crate) const POWERED_FURNACE: &str = "actuallyadditions:powered_furnace";
 /// The custom recipe type the crusher reads (upstream `ActuallyAdditionsAPI.RECIPE_CRUSHING`).
 const CRUSHING: &str = "actuallyadditions:crushing";
 /// The custom recipe type the reconstructor's beam reads (upstream `LaserRecipe.NAME`).
 const LASER: &str = "actuallyadditions:laser";
 /// The miner lens's recipe type (`MiningLensRecipe.NAME`), read by `LensMining.invoke`.
 const MINING_LENS: &str = "actuallyadditions:mining_lens";
+/// The Powered Furnace reads the **vanilla** smelting table (`RecipeType.SMELTING` in
+/// `TileEntityPoweredFurnace.getRecipeForInput`), which the pin's `LevelRef::recipe_for` matches.
+/// No custom recipe type or serializer is declared for it.
+const SMELTING: &str = "minecraft:smelting";
 /// Rebuild the parsed recipe cache this often (ticks): a `/reload` lands within two seconds and
 /// the pure parser cost is paid once, as the retired bundle did.
 const RECIPE_CACHE_TICKS: u64 = 40;
@@ -54,8 +64,20 @@ const RECIPE_CACHE_TICKS: u64 = 40;
 const GENERATOR_SLOTS: usize = 1;
 /// The crusher's slots: input, guaranteed output, chance output.
 const CRUSHER_SLOTS: usize = 3;
+/// The Double Crusher's six slots (`TileEntityCrusherDouble` calls `super(..., 6)`):
+/// input 1, outputs 1.1/1.2, input 2, outputs 2.1/2.2 (`TileEntityCrusher.java:49-54`).
+const DOUBLE_CRUSHER_SLOTS: usize = 6;
+const INPUT_TWO: usize = 3;
+const OUTPUT_TWO_ONE: usize = 4;
+const OUTPUT_TWO_TWO: usize = 5;
 /// The reconstructor's one slot: its lens (`TileEntityAtomicReconstructor`, size 1).
 const RECONSTRUCTOR_SLOTS: usize = 1;
+/// The Powered Furnace's four slots: input 1 / output 1 / input 2 / output 2
+/// (`TileEntityPoweredFurnace.java:49-52`).
+const POWERED_FURNACE_SLOTS: usize = 4;
+const FURNACE_INPUT_TWO: usize = 2;
+const FURNACE_OUTPUT_ONE: usize = 1;
+const FURNACE_OUTPUT_TWO: usize = 3;
 /// The slot a click fills: fuel for the generator, the input for the crusher.
 const INPUT_SLOT: usize = 0;
 /// The crusher's guaranteed-output slot.
@@ -104,31 +126,55 @@ pub(crate) fn declare(r: &mut dyn Registrar, context: &RegistrationContext) {
         .block_entity_type("crusher_block_entity")
         .blocks(&["crusher"])
         .build();
+    // Upstream's `ActuallyBlocks.CRUSHER_DOUBLE` has its own BE type and its own block.
+    let double_kind = r
+        .block_entity_type("double_crusher_block_entity")
+        .blocks(&["crusher_double"])
+        .build();
     let reconstructor_kind = r
         .block_entity_type("atomic_reconstructor_block_entity")
         .blocks(&["atomic_reconstructor"])
         .build();
+    // The Powered Furnace has its own block entity type, four slots and a 30,000 FE buffer.
+    let furnace_kind = r
+        .block_entity_type("furnace_block_entity")
+        .blocks(&["powered_furnace"])
+        .build();
     let generator = r.block_key(GENERATOR);
     let crusher = r.block_key(CRUSHER);
+    let double = r.block_key(DOUBLE_CRUSHER);
     let reconstructor = r.block_key(RECONSTRUCTOR);
+    let furnace = r.block_key(POWERED_FURNACE);
     r.block_container(&generator, generator_container());
     r.block_container(&crusher, crusher_container());
+    r.block_container(&double, double_crusher_container());
     r.block_container(&reconstructor, reconstructor_container());
+    r.block_container(&furnace, powered_furnace_container());
     r.block_energy(&generator, generator_battery());
     r.block_energy(&crusher, crusher_battery());
+    // The Double Crusher uses the same `CustomEnergyStorage(60000, 100, 0)` as the single one.
+    r.block_energy(&double, crusher_battery());
     r.block_energy(&reconstructor, reconstructor_battery());
+    // Upstream's `CustomEnergyStorage(30000, 150, 0)`.
+    r.block_energy(&furnace, powered_furnace_battery());
     // A broken machine's item carries its saved state (`block_drops`) and clamps it back when
     // placed again (this Part on the block item).
     let generator_item = r.item_key(GENERATOR);
     let crusher_item = r.item_key(CRUSHER);
+    let double_item = r.item_key(DOUBLE_CRUSHER);
     let reconstructor_item = r.item_key(RECONSTRUCTOR);
+    let furnace_item = r.item_key(POWERED_FURNACE);
     r.item_part(generator_item, MachineItemPart);
     r.item_part(crusher_item, MachineItemPart);
+    r.item_part(double_item, MachineItemPart);
     r.item_part(reconstructor_item, MachineItemPart);
+    r.item_part(furnace_item, MachineItemPart);
     // `block_drops` cannot name an item; it matches a drop against these keys.
     let _ = GENERATOR_ITEM.set(generator_item);
     let _ = CRUSHER_ITEM.set(crusher_item);
+    let _ = DOUBLE_CRUSHER_ITEM.set(double_item);
     let _ = RECONSTRUCTOR_ITEM.set(reconstructor_item);
+    let _ = POWERED_FURNACE_ITEM.set(furnace_item);
     // `block_entity_part` attaches the Part to the type's blocks as well, so registering
     // `GeneratorPart`/`CrusherPart` with `block_part` first would attach it twice and the game
     // refuses a duplicate ("attached twice, by actuallyadditions and actuallyadditions").
@@ -138,7 +184,13 @@ pub(crate) fn declare(r: &mut dyn Registrar, context: &RegistrationContext) {
     if let Err(error) = r.block_entity_part(&crusher_kind, CrusherPart) {
         context.refuse(&error.to_string());
     }
+    if let Err(error) = r.block_entity_part(&double_kind, DoubleCrusherPart) {
+        context.refuse(&error.to_string());
+    }
     if let Err(error) = r.block_entity_part(&reconstructor_kind, ReconstructorPart) {
+        context.refuse(&error.to_string());
+    }
+    if let Err(error) = r.block_entity_part(&furnace_kind, PoweredFurnacePart) {
         context.refuse(&error.to_string());
     }
     // The Black Quartz Ore's generation (0.2.5). The carried `worldgen/configured_feature` and
@@ -189,6 +241,20 @@ pub(crate) fn crusher_container() -> ModContainer {
     }
 }
 
+/// The Double Crusher's six slots: two inputs (0 and 3) that automation may feed and four
+/// outputs (1, 2, 4, 5) it may take. Upstream's `getAcceptor`/`getRemover` in
+/// `TileEntityCrusher.java:193-201` name exactly these slots.
+pub(crate) fn double_crusher_container() -> ModContainer {
+    let all: Vec<usize> = (0..DOUBLE_CRUSHER_SLOTS).collect();
+    ModContainer {
+        slots: DOUBLE_CRUSHER_SLOTS,
+        faces: std::array::from_fn(|_| all.clone()),
+        inputs: vec![INPUT_SLOT, INPUT_TWO],
+        outputs: vec![OUTPUT_ONE, OUTPUT_TWO, OUTPUT_TWO_ONE, OUTPUT_TWO_TWO],
+        menu: None,
+    }
+}
+
 /// The generator's buffer: upstream's `CustomEnergyStorage(60000, 0, 80)` — it stores, takes
 /// nothing in and gives 80 FE a call.
 pub(crate) fn generator_battery() -> ModEnergyBuffer {
@@ -207,6 +273,30 @@ pub(crate) fn crusher_battery() -> ModEnergyBuffer {
     ModEnergyBuffer {
         capacity: CRUSHER_CAPACITY,
         max_insert: CRUSHER_MAX_INSERT,
+        max_extract: 0,
+        insert_faces: [true; 6],
+        extract_faces: [false; 6],
+    }
+}
+
+/// The Powered Furnace's four slots: inputs 0 and 2 (Upstream's `getAcceptor` tests `validInput`,
+/// which queries the vanilla smelting table) and outputs 1 and 3 (`getRemover`), all faces.
+pub(crate) fn powered_furnace_container() -> ModContainer {
+    let all: Vec<usize> = (0..POWERED_FURNACE_SLOTS).collect();
+    ModContainer {
+        slots: POWERED_FURNACE_SLOTS,
+        faces: std::array::from_fn(|_| all.clone()),
+        inputs: vec![INPUT_SLOT, FURNACE_INPUT_TWO],
+        outputs: vec![FURNACE_OUTPUT_ONE, FURNACE_OUTPUT_TWO],
+        menu: None,
+    }
+}
+
+/// Upstream's `CustomEnergyStorage(30000, 150, 0)`: takes up to 150 FE a call, gives none out.
+pub(crate) fn powered_furnace_battery() -> ModEnergyBuffer {
+    ModEnergyBuffer {
+        capacity: POWERED_FURNACE_CAPACITY,
+        max_insert: POWERED_FURNACE_MAX_INSERT,
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
@@ -286,6 +376,44 @@ pub(crate) fn read_crusher(saved: &Tag) -> Crusher {
 pub(crate) fn write_crusher(saved: &mut Tag, state: &Crusher) {
     set_int(saved, "energy", state.energy);
     set_int(saved, "progress", state.progress as i32);
+}
+
+/// The Double Crusher a saved compound holds: the shared `energy`, both crush timers and the
+/// auto-split flag (upstream's `Energy`, `FirstCrushTime`, `SecondCrushTime`, `IsAutoSplit`).
+pub(crate) fn read_double_crusher(saved: &Tag) -> DoubleCrusher {
+    DoubleCrusher {
+        energy: clamp_energy(int(saved, "energy"), CRUSHER_CAPACITY),
+        first: int(saved, "progress").max(0) as u32,
+        second: int(saved, "progress2").max(0) as u32,
+        auto_split: int(saved, "auto_split") != 0,
+    }
+}
+
+/// Write the Double Crusher back into a saved compound.
+pub(crate) fn write_double_crusher(saved: &mut Tag, state: &DoubleCrusher) {
+    set_int(saved, "energy", state.energy);
+    set_int(saved, "progress", state.first as i32);
+    set_int(saved, "progress2", state.second as i32);
+    set_int(saved, "auto_split", i32::from(state.auto_split));
+}
+
+/// The Powered Furnace a saved compound holds: the shared `energy`, both smelt timers and the
+/// auto-split flag (upstream's `Energy`, `FirstSmeltTime`, `SecondSmeltTime`, `IsAutoSplit`).
+pub(crate) fn read_powered_furnace(saved: &Tag) -> PoweredFurnace {
+    PoweredFurnace {
+        energy: clamp_energy(int(saved, "energy"), POWERED_FURNACE_CAPACITY),
+        first: int(saved, "progress").max(0) as u32,
+        second: int(saved, "progress2").max(0) as u32,
+        auto_split: int(saved, "auto_split") != 0,
+    }
+}
+
+/// Write the Powered Furnace back into a saved compound.
+pub(crate) fn write_powered_furnace(saved: &mut Tag, state: &PoweredFurnace) {
+    set_int(saved, "energy", state.energy);
+    set_int(saved, "progress", state.first as i32);
+    set_int(saved, "progress2", state.second as i32);
+    set_int(saved, "auto_split", i32::from(state.auto_split));
 }
 
 /// The reconstructor a saved compound holds (`energy`, `cycle`).
@@ -382,6 +510,73 @@ pub(crate) fn crusher_line(
         slot(slots[2]),
         crushing,
         bonus,
+    )
+}
+
+/// The Double Crusher's report line: its shared buffer, both timers, all six slots and the
+/// auto-split flag. The harness reads the parsed `first`/`second` output counts and the FE spend.
+pub(crate) fn double_crusher_line(
+    pos: [i32; 3],
+    state: &DoubleCrusher,
+    slots: [Option<(&str, u32)>; 6],
+    t: i64,
+) -> String {
+    let slot = |entry: Option<(&str, u32)>| match entry {
+        Some((item, count)) => format!("{item} x{count}"),
+        None => "empty".to_owned(),
+    };
+    format!(
+        "Double Crusher at {},{},{}: {}/{} FE (comparator {}, first {}/{}, second {}/{}, \
+         in0 {}, out0 {}, out0b {}, in1 {}, out1 {}, out1b {}, autosplit {}, t={t})",
+        pos[0],
+        pos[1],
+        pos[2],
+        state.energy,
+        CRUSHER_CAPACITY,
+        comparator_strength(state.energy, CRUSHER_CAPACITY),
+        state.first,
+        DOUBLE_CRUSHER_TICKS,
+        state.second,
+        DOUBLE_CRUSHER_TICKS,
+        slot(slots[0]),
+        slot(slots[1]),
+        slot(slots[2]),
+        slot(slots[3]),
+        slot(slots[4]),
+        slot(slots[5]),
+        if state.auto_split { "on" } else { "off" },
+    )
+}
+
+/// The Powered Furnace's report line: its shared buffer, both smelt timers, all four slots and
+/// the auto-split flag. The harness parses `out0`/`out1`, `in0`/`in1` and the FE figure.
+pub(crate) fn powered_furnace_line(
+    pos: [i32; 3],
+    state: &PoweredFurnace,
+    slots: [Option<(&str, u32)>; POWERED_FURNACE_SLOTS],
+    t: i64,
+) -> String {
+    let slot = |entry: Option<(&str, u32)>| match entry {
+        Some((item, count)) => format!("{item} x{count}"),
+        None => "empty".to_owned(),
+    };
+    format!(
+        "Powered Furnace at {},{},{}: {}/{} FE (first {}/{}, second {}/{}, \
+         in0 {}, out0 {}, in1 {}, out1 {}, autosplit {}, t={t})",
+        pos[0],
+        pos[1],
+        pos[2],
+        state.energy,
+        POWERED_FURNACE_CAPACITY,
+        state.first,
+        POWERED_FURNACE_TICKS,
+        state.second,
+        POWERED_FURNACE_TICKS,
+        slot(slots[0]),
+        slot(slots[1]),
+        slot(slots[2]),
+        slot(slots[3]),
+        if state.auto_split { "on" } else { "off" },
     )
 }
 
@@ -747,28 +942,149 @@ pub(crate) fn tick_crusher(
         let roll = level
             .and_then(|level| level.with_random(host, |random| random.next_float()))
             .unwrap_or(1.0);
-        finish_operation(&*host, items, recipe, roll);
+        finish_operation(
+            &*host, items, INPUT_SLOT, OUTPUT_ONE, OUTPUT_TWO, recipe, roll,
+        );
     }
     write_crusher(saved, &state);
     step != Step::Idle || state != before
 }
 
-/// A finished operation: the guaranteed result, the chance result and one input item.
+/// One bonus roll, `level.random.nextFloat()` at this tick. A helper rather than a closure so the
+/// mutable borrow of the host ends before the next slot write.
+fn crush_roll(host: &mut dyn ServerHost, level: Option<LevelRef>) -> f32 {
+    level
+        .and_then(|level| level.with_random(host, |random| random.next_float()))
+        .unwrap_or(1.0)
+}
+
+/// One server tick of the Double Crusher: auto-split (upstream's button flag) runs first, then
+/// both crush tracks advance against the one shared FE buffer, then each finished track applies
+/// its own recipe. Upstream computes both `canCrushOn` answers before running either track.
+pub(crate) fn tick_double_crusher(
+    host: &mut dyn ServerHost,
+    level: Option<LevelRef>,
+    saved: &mut Tag,
+    items: &mut [Option<ItemStack>],
+) -> bool {
+    let before = read_double_crusher(saved);
+    let mut state = before.clone();
+    let mut changed = false;
+
+    // Upstream `autoSplit(inv, 0, 3)` only when `isDouble && isAutoSplit`.
+    if state.auto_split {
+        let first = items.get(INPUT_SLOT).and_then(Option::as_ref);
+        let second = items.get(INPUT_TWO).and_then(Option::as_ref);
+        let same =
+            first.is_some_and(|first| second.is_some_and(|second| first.item() == second.item()));
+        let counts = |stack: Option<&ItemStack>| -> i32 { stack.map_or(0, |s| s.count() as i32) };
+        if let Some((new_first, new_second)) =
+            auto_split(counts(first), counts(second), same, DEFAULT_STACK as i32)
+        {
+            // Keep each slot's own stack (its components included), changing only the count.
+            for (slot, wanted) in [(INPUT_SLOT, new_first), (INPUT_TWO, new_second)] {
+                if let Some(stack) = items.get(slot).and_then(Option::as_ref)
+                    && stack.count() as i32 != wanted
+                    && wanted > 0
+                {
+                    let mut stack = stack.clone();
+                    if stack.set_count(wanted as u32).is_ok() {
+                        items[slot] = Some(stack);
+                        changed = true;
+                    }
+                } else if wanted > 0 && items.get(slot).and_then(Option::as_ref).is_none() {
+                    // The other side held the stack being split; upstream moves its copy here.
+                    let donor = if slot == INPUT_SLOT {
+                        items.get(INPUT_TWO).and_then(Option::as_ref)
+                    } else {
+                        items.get(INPUT_SLOT).and_then(Option::as_ref)
+                    };
+                    if let Some(mut moved) = donor.cloned()
+                        && moved.set_count(wanted as u32).is_ok()
+                    {
+                        items[slot] = Some(moved);
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Both `canCrushOn` answers are read before either track finishes.
+    let track = |items: &[Option<ItemStack>], input: usize, out1: usize, out2: usize| {
+        let stack = items.get(input).and_then(Option::clone);
+        let recipe = stack.as_ref().and_then(|stack| find_recipe(&*host, stack));
+        let slot_count = |index: usize| {
+            items
+                .get(index)
+                .and_then(Option::as_ref)
+                .map(|stack| (item_id(&*host, stack), stack.count() as i32))
+        };
+        let one = slot_count(out1);
+        let two = slot_count(out2);
+        let has_work = recipe.as_ref().is_some_and(|recipe| {
+            can_crush(
+                recipe,
+                one.as_ref().map(|(item, count)| (item.as_str(), *count)),
+                two.as_ref().map(|(item, count)| (item.as_str(), *count)),
+                |item| max_stack(&*host, item) as i32,
+            )
+        });
+        (recipe, has_work)
+    };
+    let (first_recipe, first_work) = track(items, INPUT_SLOT, OUTPUT_ONE, OUTPUT_TWO);
+    let (second_recipe, second_work) = track(items, INPUT_TWO, OUTPUT_TWO_ONE, OUTPUT_TWO_TWO);
+    let (first_step, second_step) = state.tick(first_work, second_work);
+    if first_step == Step::Finished
+        && let Some(recipe) = first_recipe.as_ref()
+    {
+        let roll = crush_roll(host, level);
+        finish_operation(
+            &*host, items, INPUT_SLOT, OUTPUT_ONE, OUTPUT_TWO, recipe, roll,
+        );
+    }
+    if second_step == Step::Finished
+        && let Some(recipe) = second_recipe.as_ref()
+    {
+        let roll = crush_roll(host, level);
+        finish_operation(
+            &*host,
+            items,
+            INPUT_TWO,
+            OUTPUT_TWO_ONE,
+            OUTPUT_TWO_TWO,
+            recipe,
+            roll,
+        );
+    }
+    changed |= first_step != Step::Idle
+        || second_step != Step::Idle
+        || state.first != before.first
+        || state.second != before.second;
+    write_double_crusher(saved, &state);
+    changed || state.energy != before.energy || state.auto_split != before.auto_split
+}
+
+/// A finished operation: the guaranteed result, the chance result and one input item. The
+/// Double Crusher calls this twice a tick with the other slot triple (3, 4, 5).
 fn finish_operation(
     host: &dyn Host,
     items: &mut [Option<ItemStack>],
+    input: usize,
+    output_one: usize,
+    output_two: usize,
     recipe: &CrushingRecipe,
     roll: f32,
 ) {
-    grow_output(host, items, OUTPUT_ONE, recipe.guaranteed());
+    grow_output(host, items, output_one, recipe.guaranteed());
     if let Some(bonus) = bonus_for(recipe, roll) {
-        grow_output(host, items, OUTPUT_TWO, bonus);
+        grow_output(host, items, output_two, bonus);
     }
-    let Some(input) = items.get_mut(INPUT_SLOT).and_then(Option::take) else {
+    let Some(stack) = items.get_mut(input).and_then(Option::take) else {
         return;
     };
-    if let Some(left) = input.shrink(1) {
-        items[INPUT_SLOT] = Some(left);
+    if let Some(left) = stack.shrink(1) {
+        items[input] = Some(left);
     }
 }
 
@@ -795,6 +1111,161 @@ pub(crate) fn grow_output(
         }
         Some(_) => {}
         None => items[slot] = ItemStack::new(key, count),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The Powered Furnace's two smelt tracks
+// ---------------------------------------------------------------------------
+
+/// The result of the vanilla `RecipeType.SMELTING` recipe for one stack. The pin's matched lookup
+/// (`LevelRef::recipe_for`) covers smelting, so unlike the crusher's custom type this machine needs
+/// no recipe serializer — `TileEntityPoweredFurnace.getRecipeForInput` reads the vanilla table.
+fn smelt_result(host: &dyn Host, level: Option<LevelRef>, stack: &ItemStack) -> Option<ItemStack> {
+    let level = level?;
+    let recipe_type = Identifier::parse(SMELTING).ok()?;
+    level
+        .recipe_for(host, &recipe_type, &RecipeInput::Single(stack.clone()))
+        .ok()
+        .flatten()
+        .map(|matched| matched.output)
+}
+
+/// Upstream `canSmeltOn(input, output)`: a smelting recipe exists for the input, and the output
+/// slot is empty or holds the same item with room for one more result.
+fn can_smelt(
+    host: &dyn Host,
+    level: Option<LevelRef>,
+    items: &[Option<ItemStack>],
+    input: usize,
+    output: usize,
+) -> Option<ItemStack> {
+    let stack = items.get(input).and_then(Option::as_ref)?;
+    let result = smelt_result(host, level, stack)?;
+    match items.get(output).and_then(Option::as_ref) {
+        None => Some(result),
+        Some(held) if held.item() == result.item() => {
+            let limit = host.max_stack_size(held.item()).unwrap_or(DEFAULT_STACK);
+            (held.count().saturating_add(result.count()) <= limit).then_some(result)
+        }
+        Some(_) => None,
+    }
+}
+
+/// One server tick of the Powered Furnace: auto-split first (upstream's button flag), then both
+/// `canSmeltOn` answers before either track runs, then track one before track two against the
+/// one shared 30,000 FE buffer. Each track spends 25 FE and finishes after 80 ticks.
+pub(crate) fn tick_powered_furnace(
+    host: &mut dyn ServerHost,
+    level: Option<LevelRef>,
+    saved: &mut Tag,
+    items: &mut [Option<ItemStack>],
+) -> bool {
+    let before = read_powered_furnace(saved);
+    let mut state = before.clone();
+    let mut changed = false;
+
+    if state.auto_split {
+        changed |= split_input_stack(items, INPUT_SLOT, FURNACE_INPUT_TWO);
+    }
+
+    // Both answers are read before either track finishes; track one runs first, so track two
+    // sees the FE that track one just spent.
+    let first_result = can_smelt(&*host, level, items, INPUT_SLOT, FURNACE_OUTPUT_ONE);
+    let second_result = can_smelt(&*host, level, items, FURNACE_INPUT_TWO, FURNACE_OUTPUT_TWO);
+    let (first_step, second_step) = state.tick(first_result.is_some(), second_result.is_some());
+    if first_step == Step::Finished
+        && let Some(result) = first_result
+    {
+        finish_smelt(&*host, items, INPUT_SLOT, FURNACE_OUTPUT_ONE, result);
+    }
+    if second_step == Step::Finished
+        && let Some(result) = second_result
+    {
+        finish_smelt(&*host, items, FURNACE_INPUT_TWO, FURNACE_OUTPUT_TWO, result);
+    }
+    changed |= first_step != Step::Idle
+        || second_step != Step::Idle
+        || state.first != before.first
+        || state.second != before.second;
+    write_powered_furnace(saved, &state);
+    changed || state.energy != before.energy || state.auto_split != before.auto_split
+}
+
+/// `autoSplit(inv, slot1, slot2)` on the furnace's two input slots (0 and 2, where the Double
+/// Crusher uses 0 and 3). The pure halving/room rule is the one helper both machines share;
+/// each slot keeps its own stack, only the count changes.
+fn split_input_stack(
+    items: &mut [Option<ItemStack>],
+    first_slot: usize,
+    second_slot: usize,
+) -> bool {
+    let first = items.get(first_slot).and_then(Option::as_ref);
+    let second = items.get(second_slot).and_then(Option::as_ref);
+    let same =
+        first.is_some_and(|first| second.is_some_and(|second| first.item() == second.item()));
+    let counts = |stack: Option<&ItemStack>| -> i32 { stack.map_or(0, |s| s.count() as i32) };
+    let Some((new_first, new_second)) =
+        auto_split(counts(first), counts(second), same, DEFAULT_STACK as i32)
+    else {
+        return false;
+    };
+    let mut changed = false;
+    for (slot, wanted) in [(first_slot, new_first), (second_slot, new_second)] {
+        if wanted <= 0 {
+            continue;
+        }
+        if let Some(stack) = items.get(slot).and_then(Option::as_ref) {
+            if stack.count() as i32 != wanted {
+                let mut stack = stack.clone();
+                if stack.set_count(wanted as u32).is_ok() {
+                    items[slot] = Some(stack);
+                    changed = true;
+                }
+            }
+        } else {
+            let donor = if slot == first_slot {
+                second_slot
+            } else {
+                first_slot
+            };
+            if let Some(mut moved) = items.get(donor).and_then(Option::as_ref).cloned()
+                && moved.set_count(wanted as u32).is_ok()
+            {
+                items[slot] = Some(moved);
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// One finished smelt: add the result to its output slot (or grow the same stack) and shrink the
+/// input by one, as upstream's `finishBurning` does.
+fn finish_smelt(
+    host: &dyn Host,
+    items: &mut [Option<ItemStack>],
+    input: usize,
+    output: usize,
+    result: ItemStack,
+) {
+    let limit = host.max_stack_size(result.item()).unwrap_or(DEFAULT_STACK);
+    match items.get(output).and_then(Option::as_ref) {
+        Some(held) if held.item() == result.item() => {
+            let mut held = held.clone();
+            let merged = held.count().saturating_add(result.count()).min(limit);
+            if held.set_count(merged).is_ok() {
+                items[output] = Some(held);
+            }
+        }
+        Some(_) => {}
+        None => items[output] = Some(result),
+    }
+    let Some(stack) = items.get_mut(input).and_then(Option::take) else {
+        return;
+    };
+    if let Some(left) = stack.shrink(1) {
+        items[input] = Some(left);
     }
 }
 
@@ -1632,15 +2103,19 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
     }
 }
 
-/// One generator's six neighbours: each machine beside it that takes FE in — the crusher and the
-/// atomic reconstructor — takes up to the generator's extract limit, as upstream's cables would.
+/// One generator's six neighbours: each machine beside it that takes FE in — either crusher and
+/// the atomic reconstructor — takes up to the generator's extract limit, as upstream's cables would.
 fn push_generator_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
     let limit = u32::try_from(GENERATOR_MAX_EXTRACT).unwrap_or(0);
     for side in mod_api::Direction::ALL {
         let [dx, dy, dz] = side.normal();
         let neighbour = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
         let kind = block_id(host, level, neighbour);
-        if kind.as_deref() != Some(CRUSHER) && kind.as_deref() != Some(RECONSTRUCTOR) {
+        if kind.as_deref() != Some(CRUSHER)
+            && kind.as_deref() != Some(DOUBLE_CRUSHER)
+            && kind.as_deref() != Some(RECONSTRUCTOR)
+            && kind.as_deref() != Some(POWERED_FURNACE)
+        {
             continue;
         }
         let _ = host.transaction(|host, tx| -> Result<u32, ()> {
@@ -1676,7 +2151,7 @@ pub(crate) fn machine_click(
     let level = host.level(click.dimension.key().id())?;
     let pos = click.pos;
     let kind = block_id(&*host, level, pos)?;
-    if kind != GENERATOR && kind != CRUSHER {
+    if kind != GENERATOR && kind != CRUSHER && kind != DOUBLE_CRUSHER && kind != POWERED_FURNACE {
         return None;
     }
     let Some(held) = held.filter(|stack| stack.count() > 0) else {
@@ -1688,12 +2163,16 @@ pub(crate) fn machine_click(
     };
     let accepted = if kind == GENERATOR {
         is_fuel(fuel_burn_time(&*host, held))
+    } else if kind == POWERED_FURNACE {
+        smelt_result(&*host, Some(level), held).is_some()
     } else {
         find_recipe(&*host, held).is_some()
     };
     if !accepted {
         let line = if kind == GENERATOR {
             format!("{} is not a fuel", item_id(&*host, held))
+        } else if kind == POWERED_FURNACE {
+            format!("{} has no smelting recipe", item_id(&*host, held))
         } else {
             format!("{} has no crushing recipe", item_id(&*host, held))
         };
@@ -1706,8 +2185,48 @@ pub(crate) fn machine_click(
         player: click.player,
         hand: click.hand,
     };
-    insert_from_hand(host, level, pos, held, &hand);
+    // The Double Crusher has two input slots. Fill the empty one first, so two different
+    // recipe inputs can be fed by two right clicks; then the stackable one (upstream's
+    // shift-click routing tries slot 0 and then slot 3 for the same reason).
+    let target = if kind == DOUBLE_CRUSHER {
+        two_input_slot(host, level, pos, held, INPUT_TWO)
+    } else if kind == POWERED_FURNACE {
+        two_input_slot(host, level, pos, held, FURNACE_INPUT_TWO)
+    } else {
+        INPUT_SLOT
+    };
+    insert_from_hand(host, level, pos, held, &hand, target);
     Some(InteractionResult::Success)
+}
+
+/// Which of a two-input machine's input slots a right click fills: an empty one first, then one
+/// already holding a stackable item. The Double Crusher uses slots 0 and 3, the Powered Furnace
+/// 0 and 2. The GUI this port cannot show does this routing (upstream's shift-click tries the
+/// first input and then the second for the same reason).
+fn two_input_slot(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    held: &ItemStack,
+    second_input: usize,
+) -> usize {
+    let slot = |index: usize| {
+        host.block_entity(level, pos)
+            .and_then(|entity| entity.item_slot(host, index as u32).ok().flatten())
+    };
+    let first = slot(INPUT_SLOT);
+    let second = slot(second_input);
+    if first.is_none() {
+        INPUT_SLOT
+    } else if second.is_none() {
+        second_input
+    } else if first.is_some_and(|stack| stack.is_stackable_with(held)) {
+        INPUT_SLOT
+    } else if second.is_some_and(|stack| stack.is_stackable_with(held)) {
+        second_input
+    } else {
+        INPUT_SLOT
+    }
 }
 
 /// The item upstream's `redstoneConfigurator` config names by default (`CommonConfig.Other`:
@@ -1846,12 +2365,13 @@ fn insert_from_hand(
     pos: [i32; 3],
     held: &ItemStack,
     hand: &ItemPlace,
+    slot: usize,
 ) -> u32 {
     host.transaction(|host, tx| -> Result<u32, ()> {
         let entity = host.block_entity(level, pos).ok_or(())?;
         let key = held.item();
         let limit = host.max_stack_size(key).unwrap_or(DEFAULT_STACK);
-        let existing = entity.item_slot(&*host, INPUT_SLOT as u32).ok().flatten();
+        let existing = entity.item_slot(&*host, slot as u32).ok().flatten();
         // The slot keeps the stack it already holds; an inserted stack is the caller's own
         // stack (components and damage included), never rebuilt from an id and a count.
         let (inserted, after) = match existing {
@@ -1884,7 +2404,7 @@ fn insert_from_hand(
             return Err(());
         }
         entity
-            .set_item_slot(&mut *host, tx, INPUT_SLOT as u32, Some(after))
+            .set_item_slot(&mut *host, tx, slot as u32, Some(after))
             .map_err(|_| ())?;
         let _ = entity.set_changed(&mut *host);
         Ok(inserted)
@@ -1903,7 +2423,9 @@ const BLOCK_ENTITY_DATA: &str = "minecraft:block_entity_data";
 /// (`TypedEntityData.loadInto` only loads data whose `id` names the entity it is placed as).
 const GENERATOR_TYPE_ID: &str = "actuallyadditions:coal_generator_block_entity";
 const CRUSHER_TYPE_ID: &str = "actuallyadditions:crusher_block_entity";
+const DOUBLE_CRUSHER_TYPE_ID: &str = "actuallyadditions:double_crusher_block_entity";
 const RECONSTRUCTOR_TYPE_ID: &str = "actuallyadditions:atomic_reconstructor_block_entity";
+const POWERED_FURNACE_TYPE_ID: &str = "actuallyadditions:furnace_block_entity";
 
 /// A compound's key for `name`. [`Compound`]'s key type is not exported, so the key is taken
 /// from a string tag's own payload: the same conversion a mod's NBT string uses.
@@ -1931,6 +2453,11 @@ fn get<'a>(nbt: &'a Compound, name: &str) -> Option<&'a Tag> {
 const GENERATOR_STATE_KEYS: [&str; 3] = ["energy", "burn", "burn_max"];
 /// The saved values a crusher's item carries: exactly what [`read_crusher`] reads back.
 const CRUSHER_STATE_KEYS: [&str; 2] = ["energy", "progress"];
+/// The saved values a Double Crusher's item carries: both timers and the shared buffer.
+const DOUBLE_CRUSHER_STATE_KEYS: [&str; 4] = ["energy", "progress", "progress2", "auto_split"];
+/// The Powered Furnace carries the same four values: shared buffer, both smelt timers and the
+/// auto-split flag (upstream copies only the energy component, the timers are sync-only there).
+const POWERED_FURNACE_STATE_KEYS: [&str; 4] = ["energy", "progress", "progress2", "auto_split"];
 /// The saved values a reconstructor's item carries: its buffer (upstream's loot copies the
 /// `actuallyadditions:energy` component and not the cycle, which is sync-only there).
 const RECONSTRUCTOR_STATE_KEYS: [&str; 2] = ["energy", "pulse"];
@@ -1940,14 +2467,18 @@ const RECONSTRUCTOR_STATE_KEYS: [&str; 2] = ["energy", "pulse"];
 /// already resolved — and only a machine's own drop may take its state.
 static GENERATOR_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static CRUSHER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+static DOUBLE_CRUSHER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static RECONSTRUCTOR_ITEM: OnceLock<ItemKey> = OnceLock::new();
+static POWERED_FURNACE_ITEM: OnceLock<ItemKey> = OnceLock::new();
 
 /// The item key of the machine `block` names, once registration has resolved it.
 fn machine_item(block: &str) -> Option<ItemKey> {
     match block {
         GENERATOR => GENERATOR_ITEM.get().copied(),
         CRUSHER => CRUSHER_ITEM.get().copied(),
+        DOUBLE_CRUSHER => DOUBLE_CRUSHER_ITEM.get().copied(),
         RECONSTRUCTOR => RECONSTRUCTOR_ITEM.get().copied(),
+        POWERED_FURNACE => POWERED_FURNACE_ITEM.get().copied(),
         _ => None,
     }
 }
@@ -1983,7 +2514,12 @@ pub(crate) fn on_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<
     let Some((type_id, keys)) = (match block {
         GENERATOR => Some((GENERATOR_TYPE_ID, GENERATOR_STATE_KEYS.as_slice())),
         CRUSHER => Some((CRUSHER_TYPE_ID, CRUSHER_STATE_KEYS.as_slice())),
+        DOUBLE_CRUSHER => Some((DOUBLE_CRUSHER_TYPE_ID, DOUBLE_CRUSHER_STATE_KEYS.as_slice())),
         RECONSTRUCTOR => Some((RECONSTRUCTOR_TYPE_ID, RECONSTRUCTOR_STATE_KEYS.as_slice())),
+        POWERED_FURNACE => Some((
+            POWERED_FURNACE_TYPE_ID,
+            POWERED_FURNACE_STATE_KEYS.as_slice(),
+        )),
         _ => None,
     }) else {
         return Flow::Continue;
@@ -2055,12 +2591,41 @@ impl ItemPart for MachineItemPart {
                     false
                 }
             }
+            Some(DOUBLE_CRUSHER) => {
+                let current = read_double_crusher(&saved);
+                let restored = restored_double_crusher(
+                    current.energy,
+                    current.first as i32,
+                    current.second as i32,
+                );
+                if restored != current {
+                    write_double_crusher(&mut saved, &restored);
+                    true
+                } else {
+                    false
+                }
+            }
             Some(RECONSTRUCTOR) => {
                 let current = read_reconstructor(&saved);
                 let restored =
                     restored_reconstructor(current.energy, current.cycle as i32, current.pulse);
                 if restored != current {
                     write_reconstructor(&mut saved, &restored);
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(POWERED_FURNACE) => {
+                let current = read_powered_furnace(&saved);
+                let restored = restored_powered_furnace(
+                    current.energy,
+                    current.first as i32,
+                    current.second as i32,
+                    current.auto_split,
+                );
+                if restored != current {
+                    write_powered_furnace(&mut saved, &restored);
                     true
                 } else {
                     false
@@ -2093,6 +2658,19 @@ pub(crate) fn declare_commands(commands: &mut Vec<Command>) {
     // harness (or a player without a cable) fills the Atomic Reconstructor's 300,000 CF.
     commands.push(Command::op(
         "actuallyadditions charge <pos:block_pos> <amount:integer>",
+        OPERATOR_LEVEL,
+    ));
+    // The Double Crusher's auto-split button is a GUI control this port cannot show
+    // (`blocked(no-single-player-mod-screen)`); this harness command flips the same flag.
+    commands.push(Command::op(
+        "actuallyadditions autosplit <pos:block_pos>",
+        OPERATOR_LEVEL,
+    ));
+    // `fill` seeds a machine's fluid tank through its real `horizon:fluids` capability (the route
+    // a water bucket or a neighbour uses), so the Coffee Machine's water-only tank can be filled
+    // in a single-player world with no fluid pipes. It writes no NBT directly.
+    commands.push(Command::op(
+        "actuallyadditions fill <pos:block_pos> <fluid:id> <amount:integer>",
         OPERATOR_LEVEL,
     ));
 }
@@ -2175,7 +2753,15 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     let Some(kind) = block_id(&*host, level, pos) else {
         return NO_MACHINE.to_owned();
     };
-    if kind != GENERATOR && kind != CRUSHER && kind != RECONSTRUCTOR {
+    if kind != GENERATOR
+        && kind != CRUSHER
+        && kind != DOUBLE_CRUSHER
+        && kind != RECONSTRUCTOR
+        && kind != POWERED_FURNACE
+        && kind != crate::press::PRESS
+        && kind != crate::coffee::COFFEE_MACHINE
+        && kind != crate::empowerer::EMPOWERER
+    {
         return NO_MACHINE.to_owned();
     }
     let Some(entity) = host.block_entity(level, pos) else {
@@ -2219,6 +2805,51 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             .flatten()
             .map(|stack| (stack.item().id(&*host), stack.count()))
     };
+    if kind == DOUBLE_CRUSHER {
+        let slots = std::array::from_fn(&slot);
+        let texts = slots
+            .each_ref()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)));
+        return double_crusher_line(pos, &read_double_crusher(&saved), texts, t);
+    }
+    if kind == POWERED_FURNACE {
+        let slots = std::array::from_fn(&slot);
+        let texts = slots
+            .each_ref()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)));
+        return powered_furnace_line(pos, &read_powered_furnace(&saved), texts, t);
+    }
+    if kind == crate::press::PRESS {
+        return crate::press::line(
+            pos,
+            &crate::press::read_press(&saved),
+            fuel.as_ref().map(|(item, count)| (item.as_str(), *count)),
+            t,
+        );
+    }
+    if kind == crate::empowerer::EMPOWERER {
+        let base = slot(0);
+        let base_text = base.as_ref().map(|(item, count)| (item.as_str(), *count));
+        let stands = crate::empowerer::stand_readout(&mut *host, level, pos);
+        let state = crate::empowerer::read_empowerer(&saved);
+        let recipe =
+            crate::empowerer::matching_public(&*host, base_text.map(|(item, _)| item), &stands);
+        return crate::empowerer::line(pos, &state, base_text, stands, recipe.as_ref(), t);
+    }
+    if kind == crate::coffee::COFFEE_MACHINE {
+        let slots = [slot(0), slot(1), slot(2)];
+        let texts = slots
+            .each_ref()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)));
+        return crate::coffee::line(
+            pos,
+            &crate::coffee::read_coffee(&saved),
+            texts[0],
+            texts[1],
+            texts[2],
+            t,
+        );
+    }
     let input = slot(INPUT_SLOT);
     let recipe = input.as_ref().and_then(|(item, count)| {
         let key = host.item_key(&Identifier::parse(item).ok()?)?;
@@ -2267,6 +2898,27 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             let line = charge_block(host, *pos, *amount);
             let _ = host.commands().feedback(Text::literal(line));
         }
+        "autosplit" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let line = toggle_autosplit(host, *pos);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "fill" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::String(fluid)) = event.command.argument("fluid") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::Integer(amount)) = event.command.argument("amount")
+            else {
+                return Flow::Continue;
+            };
+            let line = crate::coffee::fill_block(host, *pos, fluid, *amount);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
         _ => return Flow::Continue,
     }
     Flow::Cancel
@@ -2285,7 +2937,14 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
     let Some(kind) = block_id(&*host, level, pos) else {
         return NO_MACHINE.to_owned();
     };
-    if kind != CRUSHER && kind != RECONSTRUCTOR {
+    if kind != CRUSHER
+        && kind != DOUBLE_CRUSHER
+        && kind != RECONSTRUCTOR
+        && kind != POWERED_FURNACE
+        && kind != crate::press::PRESS
+        && kind != crate::coffee::COFFEE_MACHINE
+        && kind != crate::empowerer::EMPOWERER
+    {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
     }
     let stored = |host: &dyn ServerHost| {
@@ -2320,6 +2979,53 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
     format!(
         "charged {kind} at {},{},{}: {before} -> {after} CF (inserted {inserted})",
         pos[0], pos[1], pos[2]
+    )
+}
+
+/// The body of `/actuallyadditions autosplit <pos>`: flip the Double Crusher's button flag in its
+/// saved compound. Upstream's button 0 toggles `isAutoSplit`, which the HUD and the sync tag show;
+/// this is the harness route to the same flag without the GUI.
+fn toggle_autosplit(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return NO_MACHINE.to_owned();
+    };
+    let Some(kind) = block_id(&*host, level, pos) else {
+        return NO_MACHINE.to_owned();
+    };
+    let name = if kind == DOUBLE_CRUSHER {
+        "Double Crusher"
+    } else if kind == POWERED_FURNACE {
+        "Powered Furnace"
+    } else {
+        return format!(
+            "{kind} at {},{},{} has no auto-split",
+            pos[0], pos[1], pos[2]
+        );
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return NO_MACHINE.to_owned();
+    };
+    let Some(data) = entity.data(&*host) else {
+        return NO_MACHINE.to_owned();
+    };
+    // Keep the whole compound: the container's stacks live in it too, so replacing it with a
+    // compound holding only the four machine keys would empty both input slots.
+    let mut tag = Tag::Compound(data);
+    let on = if kind == DOUBLE_CRUSHER {
+        !read_double_crusher(&tag).auto_split
+    } else {
+        !read_powered_furnace(&tag).auto_split
+    };
+    set_int(&mut tag, "auto_split", i32::from(on));
+    if let Tag::Compound(data) = tag {
+        let _ = entity.replace_data(host, data);
+    }
+    format!(
+        "auto-split on the {name} at {},{},{}: {}",
+        pos[0],
+        pos[1],
+        pos[2],
+        if on { "on" } else { "off" }
     )
 }
 
@@ -2494,6 +3200,141 @@ impl BlockEntityPart for CrusherPart {
     }
 }
 
+/// The Double Crusher: a second crusher block entity with six slots and two crush tracks sharing
+/// one FE buffer. Its Part mirrors the single crusher's click and comparator surface.
+pub(crate) struct DoubleCrusherPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for DoubleCrusherPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        machine_click(host, event.click, event.click.stack)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        machine_click(host, event.click, None)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        if level
+            .state_block(event.state)
+            .and_then(ComparatorMachine::from_block)
+            .is_some()
+        {
+            event.output = true;
+        }
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        if level
+            .state_block(event.state)
+            .and_then(ComparatorMachine::from_block)
+            .is_some()
+        {
+            event.output = analog_at(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for DoubleCrusherPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let level = in_place_level(host);
+        if event.entity.items.len() != DOUBLE_CRUSHER_SLOTS {
+            event.entity.items.resize(DOUBLE_CRUSHER_SLOTS, None);
+        }
+        let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
+        let items = &mut event.entity.items;
+        let changed = tick_double_crusher(host, level, &mut saved, items);
+        if let Some(level) = level {
+            publish_analog(host, level, event.pos, ComparatorMachine::Crusher, &saved);
+        }
+        if let Tag::Compound(nbt) = saved {
+            event.entity.nbt = nbt;
+        }
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+/// The Powered Furnace: a click fills one of its two smelt inputs, and each tick runs both tracks
+/// against the one 30,000 FE buffer. No GUI (still `blocked(no-single-player-mod-screen)`) and no
+/// comparator claim (upstream's `BlockPoweredFurnace` declares no analogue formula).
+pub(crate) struct PoweredFurnacePart;
+
+#[mod_api::horizon_part]
+impl BlockPart for PoweredFurnacePart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        machine_click(host, event.click, event.click.stack)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        machine_click(host, event.click, None)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PoweredFurnacePart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let level = in_place_level(host);
+        if event.entity.items.len() != POWERED_FURNACE_SLOTS {
+            event.entity.items.resize(POWERED_FURNACE_SLOTS, None);
+        }
+        let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
+        let items = &mut event.entity.items;
+        let changed = tick_powered_furnace(host, level, &mut saved, items);
+        if let Tag::Compound(nbt) = saved {
+            event.entity.nbt = nbt;
+        }
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
 /// The Atomic Reconstructor: it ticks, its click hands back a lens (none exists here) and its
 /// placement faces away from the player.
 pub(crate) struct ReconstructorPart;
@@ -2652,6 +3493,80 @@ mod tests {
     }
 
     #[test]
+    fn the_double_crusher_has_two_inputs_and_four_outputs_on_every_face() {
+        let container = double_crusher_container();
+        assert_eq!(container.slots, DOUBLE_CRUSHER_SLOTS);
+        assert_eq!(container.inputs, vec![INPUT_SLOT, INPUT_TWO]);
+        assert_eq!(
+            container.outputs,
+            vec![OUTPUT_ONE, OUTPUT_TWO, OUTPUT_TWO_ONE, OUTPUT_TWO_TWO]
+        );
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![0, 1, 2, 3, 4, 5]),
+            "automation feeds either input and takes from either pair of outputs"
+        );
+        assert_eq!(crusher_battery().capacity, CRUSHER_CAPACITY);
+        assert_eq!(crusher_battery().max_insert, CRUSHER_MAX_INSERT);
+    }
+
+    #[test]
+    fn the_double_crushers_state_reads_back_from_its_compound() {
+        let state = DoubleCrusher {
+            energy: 12_000,
+            first: 149,
+            second: 75,
+            auto_split: true,
+        };
+        let mut saved = compound();
+        write_double_crusher(&mut saved, &state);
+        assert_eq!(read_double_crusher(&saved), state);
+        let line = double_crusher_line([1, 100, 2], &state, std::array::from_fn(|_| None), 51);
+        assert!(line.contains("12000/60000 FE"), "{line}");
+        assert!(line.contains("first 149/150, second 75/150"), "{line}");
+        assert!(line.contains("autosplit on, t=51"), "{line}");
+        assert!(line.starts_with("Double Crusher at 1,100,2:"), "{line}");
+    }
+
+    #[test]
+    fn the_powered_furnace_has_two_inputs_and_two_outputs_on_every_face() {
+        let container = powered_furnace_container();
+        assert_eq!(container.slots, POWERED_FURNACE_SLOTS);
+        assert_eq!(container.inputs, vec![INPUT_SLOT, FURNACE_INPUT_TWO]);
+        assert_eq!(
+            container.outputs,
+            vec![FURNACE_OUTPUT_ONE, FURNACE_OUTPUT_TWO]
+        );
+        assert_eq!(
+            container.faces,
+            std::array::from_fn(|_| vec![0, 1, 2, 3]),
+            "automation feeds either input and takes from either output"
+        );
+        let battery = powered_furnace_battery();
+        assert_eq!(battery.capacity, POWERED_FURNACE_CAPACITY);
+        assert_eq!(battery.max_insert, POWERED_FURNACE_MAX_INSERT);
+        assert_eq!(battery.max_extract, 0);
+    }
+
+    #[test]
+    fn the_powered_furnaces_state_reads_back_from_its_compound() {
+        let state = PoweredFurnace {
+            energy: 4_000,
+            first: 79,
+            second: 40,
+            auto_split: true,
+        };
+        let mut saved = compound();
+        write_powered_furnace(&mut saved, &state);
+        assert_eq!(read_powered_furnace(&saved), state);
+        let line = powered_furnace_line([1, 100, 2], &state, std::array::from_fn(|_| None), 51);
+        assert!(line.contains("4000/30000 FE"), "{line}");
+        assert!(line.contains("first 79/80, second 40/80"), "{line}");
+        assert!(line.contains("autosplit on, t=51"), "{line}");
+        assert!(line.starts_with("Powered Furnace at 1,100,2:"), "{line}");
+    }
+
+    #[test]
     fn the_two_buffers_are_upstreams_storage() {
         let generator = generator_battery();
         assert_eq!(generator.capacity, GENERATOR_CAPACITY);
@@ -2790,7 +3705,11 @@ mod tests {
     fn the_command_is_the_readout_at_the_operator_level() {
         let mut commands = Vec::new();
         declare_commands(&mut commands);
-        assert_eq!(commands.len(), 2);
+        assert_eq!(
+            commands.len(),
+            4,
+            "info, charge, the auto-split toggle and the Coffee Machine's fluid fill"
+        );
         assert_eq!(
             commands[0].usage, "actuallyadditions info <pos:block_pos>",
             "the 0.1.0 spelling, with the three words parsed as one block position"
@@ -2804,6 +3723,16 @@ mod tests {
             "the harness charger (0.2.6) writes a buffer, so it is a game master's command too"
         );
         assert_eq!(commands[1].level, OPERATOR_LEVEL);
+        assert_eq!(
+            commands[2].usage, "actuallyadditions autosplit <pos:block_pos>",
+            "the harness route to the Double Crusher's GUI button"
+        );
+        assert_eq!(commands[2].level, OPERATOR_LEVEL);
+        assert_eq!(
+            commands[3].usage, "actuallyadditions fill <pos:block_pos> <fluid:id> <amount:integer>",
+            "the Coffee Machine's real fluid-capability fill (0.2.19)"
+        );
+        assert_eq!(commands[3].level, OPERATOR_LEVEL);
     }
 
     #[test]

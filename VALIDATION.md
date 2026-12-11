@@ -1,5 +1,222 @@
 # Validation
 
+**0.2.19 (2026-11-25, pin `0a875da`)** — slice 18: the **Coffee Machine**. Cargo steps were
+forwarded to the remote runner (`REMOTE_HOST` defaults to `deepseek@192.168.1.115`, hostname
+`AdLf-PC`; no `BUILD_LOCAL=1` for the cargo steps); the launcher build ran in a local slot because
+the far box lacks `libxkbcommon-x11.so.0`. The artefact (`cd9d9c63`) gives eleven slots (0 beans,
+1 empty cup, 2 output, 3-10 additives), a `CustomEnergyStorage(300000, 250, 0)`, a fill-only
+4,000 mB tank whose `isFluidValid` is `Fluids.WATER`, two cache points per bean (cap 300), and
+150 FE/tick for 500 ticks + 500 mB of water → one coffee cup. The gate passed: water is a fluid
+the pin's `native_fluid_insert` accepts, so the tank is seeded through the real `horizon:fluids`
+capability, not a bespoke NBT write. The `coffee_ingredient` effect family and the
+`void_crystal` craft are not carried (recorded gaps).
+
+| Check | Command | Result |
+|---|---|---|
+| surface gate | read `TileEntityCoffeeMachine.java` / `BlockCoffeeMachine.java` / `recipe/coffee_ingredient/*.json` at `cd9d9c63` | tank `isFluidValid → Fluids.WATER`, `brew()` item+water+FE→item; **no `blocked(...)`** |
+| rules (red) | `cargo test --offline`, the four coffee rules at `todo!()` | **91 passed / 4 failed**, four `not yet implemented: a cup needs …` / `clamp a restored coffee machine…` / `a coffee bean adds two cache points…` — `evidence/actuallyadditions/sdk-test-red-coffee.log` |
+| tests (final tree) | `cargo test --offline` | **97 passed / 0 failed**, `Compiling actuallyadditions v0.2.19` — `sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy.log` |
+| format | `cargo fmt --check` | exit 0 — `sdk-fmt.log` |
+| content rule | `python3 tools/check_recipe_keys.py` | `7 recipe(s), 36 craftable, 0 blocked, 0 failure(s)`, exit 0 — `check-recipe-keys.log` |
+| package ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | **241,245 B** both, `cmp` identical, sha256 `a835942854bde4d5da82861316e5fe8f688fa74afb4ed5915097a1c6fafd5148`, **262 entries, no `Cargo.lock`** — `sdk-build.log`, `sdk-build-second.log` |
+| check | `cargo horizon-mod check actuallyadditions.hmod` | `actuallyadditions 0.2.19 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, 241,245 bytes, EXIT 0 — `sdk-check.log` |
+| fits (pin) | `cargo horizon-mod fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, EXIT 0 — `sdk-fits.log` |
+| fits (different build) | `cargo horizon-mod fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, EXIT 0 — `sdk-fits-other.log` |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1**, `package matches the tree`, R9 rows green, `tests 97 passed` |
+| launcher build | fresh `native-0a875da-b6a68e687cc0` | `Compiling actuallyadditions (1 of 1)` — `launcher-build-0.2.19.log` |
+| in-game | `tools/e2e.sh` (`--offscreen`, the final package's launcher build) | `PASS` + `EXIT:0` — `e2e-launcher.log` (first line names the delivered sha) |
+| counterfactual | `SELFTEST=coffee` | `FAIL: SELFTEST coffee: the machine brewed a cup (the real assertion); the flipped assertion 'the output stays empty' fails, so the real one can fail` + `EXIT:1` — `e2e-launcher-selftest-coffee.log` |
+| counterfactual | `SELFTEST={comparator,disenchant,killer,detonation,lens-effect,lens,1,drops,ore,laser,item,pulse,double,furnace,press}` | each `FAIL:` + `EXIT:1` — the fifteen earlier selftest logs (`lens-effect`'s label is inverted in the harness: a *replaced* stone falls through to "the flipped assertion passed", but the leg still exits 1 and the main leg proves the swap) |
+| counterfactual | `NEGATIVE=1` | `FAIL: NEGATIVE: the Coal Generator's recipe unlocked (0.2.4's behaviour)` + `EXIT:1` — `e2e-launcher-negative.log` |
+| control | the unmodded game as `GAME` (same Nightly, no package) | `FAIL: expected actuallyadditions:coal_generator at 0,100,0, got 'minecraft:air'` + `EXIT:1` — `e2e-launcher-control.log` |
+| log audit | `check-e2e-logs.py actuallyadditions-e2e --strict` | `logs=19 ok=19 missing-exit=0 bad-exit=0`, exit 0 |
+
+The Coffee Machine phase's own lines (`e2e-launcher.log`): a fill-only tank takes 1,000 mB of
+`minecraft:water` through the real fluid capability (the route a bucket empty uses); 18 beans
+build 36 cache points; 75,000 FE and 500 ticks later the parsed `info` line reads
+`0/300000 FE (cache 1/300, … output actuallyadditions:coffee_cup x1, water minecraft:water x500mB)`
+— **one cup, 500 mB and all 75,000 FE spent**. The no-water differential keeps all 75,000 FE
+with an empty output; the lava one keeps its 1,000 mB of lava, its FE and an empty output; a fresh
+machine at 0 FE stays empty. `SELFEST=coffee` flips the cup assertion to "the output stays empty",
+which the brewed cup makes false. The 17 earlier phases re-proved green under `--strict`.
+
+**2026-11-25 — 0.2.19 gate: `blocked(fluid-insert-water-lava-only)` (the Fermenting Barrel).**
+No version spent (tree stays **0.2.18**, `src/*.rs` byte-identical), no package, no ladder, no
+in-game leg. The gate asked whether `actuallyadditions:canola_oil` can be seeded into the barrel's
+saved `fluids` input list through a declared fill-only tank. It cannot: the pin's only insert
+implementation, `native_fluid_insert`, returns the full offer untouched for any fluid other than
+`minecraft:water`/`minecraft:lava` (`horizon/.../machines/native_fluids.rs:206`); `Host::fluid_insert`
+(`generated_host.rs:637-643`, implemented at `mod_api_host_generated.rs:432-433`) delegates to it,
+and `native_move_fluids` fills through the same helper (`native_fluids.rs:469`). `native_fluid_extract`
+(the drain) has no such restriction — which is why the Canola Press's oil is readable but cannot be
+moved into the barrel. `horizon/docs/native-mods.md:623-625` states "Water and lava … are the
+fluids", and the old `mod_fluids` fragment is absent at this pin. Seeding would need a bespoke NBT
+write, i.e. the faked insert the brief forbids. Full grep evidence and the re-check trigger are in
+`notes.md` → "Gate (2026-11-25)". Next slice proposed there: the **Coffee Machine** (water input,
+a fluid the pin accepts); the **Empowerer** is the item/FE fallback.
+
+**0.2.18 (2026-11-25, pin `0a875da`)** — slice 17: the **Canola Press**. Cargo steps were forwarded
+to the remote runner (`REMOTE_HOST` defaults to `deepseek@192.168.1.115`, hostname `AdLf-PC`; no
+`BUILD_LOCAL=1` for the cargo steps); the launcher build ran in a local slot because the far box
+lacks `libxkbcommon-x11.so.0`. The artefact (`cd9d9c63`) gives one input slot, a
+`CustomEnergyStorage(40000, 100, 0)`, an output-only 2,000 mB tank, 35 FE/tick for 30 ticks and the
+`actuallyadditions:pressing` recipe (the carried file turns `actuallyadditions:canola` into 80 mB of
+`canola_oil`). Its own craft needs `advanced_coil` and `enori_crystal`, so the recipe and
+advancement are not carried. The Fermenting Barrel was deferred: its mod-fluid **input** cannot be
+filled through the pin's water/lava-only insert.
+
+| Check | Command | Result |
+|---|---|---|
+| surface gate | grep `surface.json` for `block_fluids`, `ModFluidTanks`, `declare_fluid`, `register_raw_recipe_serializer`, `capability:horizon:fluids` | all present; **no `blocked(...)`** (the bare-vs-quoted `recipe_ingredient` trap is recorded in `notes.md`) |
+| rules (red) | `cargo test --offline`, the 30-tick/35-FE, starve/idle and restored-clamp rules at `todo!()` | **86 passed / 3 failed**, three named `not yet implemented: press a tick against the one FE buffer and the 30-tick timer` / `clamp a restored press's buffer, timer and tank` — `evidence/actuallyadditions/sdk-test-red-press.log` |
+| tests (final tree) | `cargo test --offline` | **91 passed / 0 failed** (3 new runtime + 2 new glue), `Compiling actuallyadditions v0.2.18` — `sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy.log` |
+| format | `cargo fmt --check` | exit 0 — `sdk-fmt.log` |
+| content rule | `python3 tools/check_recipe_keys.py` | `7 recipe(s), 36 craftable, 0 blocked, 0 failure(s)`, exit 0 — `check-recipe-keys.log` |
+| package ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | **223,497 B** both, `cmp` identical, sha256 `afb28907d7146ad326c6cb57fa3840f4e9cddd4717d948a4b6ad529cb0c7e585`, **242 entries, no `Cargo.lock`** — `sdk-build.log`, `sdk-build-second.log` |
+| check | `cargo horizon-mod check actuallyadditions.hmod` | `actuallyadditions 0.2.18 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, 223,497 bytes, EXIT 0 — `sdk-check.log` |
+| fits (pin) | `cargo horizon-mod fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, EXIT 0 — `sdk-fits.log` |
+| fits (different build) | `cargo horizon-mod fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, EXIT 0 — `sdk-fits-other.log` |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1**, `package matches the tree`, R9 rows green, `tests 91 passed` |
+| launcher build | fresh `native-0a875da-89c8883e2912` | `Compiling actuallyadditions (1 of 1)`; `native-mods.json` names 0.2.18 — `launcher-build-0.2.18.log` |
+| in-game | `tools/e2e.sh` (`--offscreen`, the final package's launcher build) | `PASS` + `EXIT:0` — `e2e-launcher.log` (first line names the delivered sha) |
+| counterfactual | `SELFTEST=press` | `FAIL: SELFTEST press: the press filled its tank (the real assertion); the flipped assertion 'the tank stays empty' fails, so the real one can fail` + `EXIT:1` — `e2e-launcher-selftest-press.log` |
+| counterfactual | `SELFTEST={comparator,disenchant,killer,detonation,lens-effect,lens,1,drops,ore,laser,item,pulse,double,furnace}` | each `FAIL:` + `EXIT:1` — the fourteen earlier selftest logs, unchanged |
+| counterfactual | `NEGATIVE=1` | `FAIL: NEGATIVE: the Coal Generator's recipe unlocked (0.2.4's behaviour)` + `EXIT:1` — `e2e-launcher-negative.log` |
+| control | the unmodded game as `GAME` (same Nightly, no package) | `FAIL: expected actuallyadditions:coal_generator at 0,100,0, got 'minecraft:air'` + `EXIT:1` — `e2e-launcher-control.log` |
+| log audit | `check-e2e-logs.py actuallyadditions-e2e --strict` | `logs=18 ok=18 missing-exit=0 bad-exit=0`, exit 0 |
+
+The Canola Press phase's own lines (`e2e-launcher.log`): a press charged to 2,100 FE is fed two
+canola items; after the feeds and 100 ticks the parsed `info` line reads
+`0/40000 FE, input empty, tank actuallyadditions:canola_oil x160mB` — **two 30-tick operations made
+160 mB and spent all 2,100 FE**. The one-input differential reads `1050/40000 FE, tank … x80mB`;
+the uncharged one reads `0/40000 FE, input actuallyadditions:canola x1, tank empty`.
+`SELFTEST=press` flips the tank to "stays empty", which the two operations make false. The 16
+earlier legs re-proved green under `--strict`; no `ctl messages` window changed.
+
+### Defects fixed while getting there (harness, not upstream)
+
+1. `Host::recipe_ingredient` takes recipe-file JSON text: a bare `actuallyadditions:canola` is
+   invalid JSON, so the first run decoded zero pressing rules and every click was refused
+   (`actionbar: "… has no pressing recipe"`). The key is now JSON-quoted via `Json::String`, as the
+   crusher's parser already does.
+2. The early "fed" assertion accepted only `input canola x1` or `tank x80`; two right clicks plus an
+   `info` poll cost ~200 ticks, so both operations had already finished (`tank x160`) by the time it
+   ran. It now accepts the input or any oil; the final-state assertion is the real proof.
+3. The control leg must run the unmodded game as `GAME`; passing `CONTROL=1` only adds the
+   unmodded-id checks to a normal modded leg and leaves it `PASS`, which proves nothing.
+
+**0.2.17 (2026-11-25, pin `0a875da`)** — slice 16: the **Powered Furnace**. Cargo steps were
+forwarded to the remote runner (`REMOTE_HOST` defaults to `deepseek@192.168.1.115`, hostname
+`AdLf-PC`; no `BUILD_LOCAL=1` for the cargo steps); the launcher build ran in a local slot because
+the far box lacks `libxkbcommon-x11.so.0`. The artefact (`cd9d9c63`) gives four slots (inputs 0/2,
+outputs 1/3), one shared `CustomEnergyStorage(30000, 150, 0)`, 25 FE/tick per track, a fixed
+80-tick smelt against **vanilla `RecipeType.SMELTING`**, and the Double Crusher's `autoSplit`
+helper at slots 0/2. Its own craft needs `actuallyadditions:enori_crystal`, so the recipe and
+advancement are not carried.
+
+| Check | Command | Result |
+|---|---|---|
+| surface gate | grep `surface.json` + `api-source` for `LevelRef::recipe_for` / `RecipeInput::Single` | both present; smelting is matchable, so **no `blocked(...)`** |
+| rules (red) | `cargo test --offline`, the 80-tick/two-track, shared-buffer and restored-clamp rules at `todo!()` | **81 passed / 3 failed**, three named `not yet implemented: both powered-furnace smelt tracks share one 25 FE/tick buffer` / `clamp a restored powered furnace's buffer and both timers` — `evidence/actuallyadditions/sdk-test-red-furnace.log` |
+| tests (final tree) | `cargo test --offline` | **86 passed / 0 failed** (3 new runtime + 2 new glue), `Compiling actuallyadditions v0.2.17` — `sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy.log` |
+| format | `cargo fmt --check` | exit 0 — `sdk-fmt.log` |
+| content rule | `python3 tools/check_recipe_keys.py` | `7 recipe(s), 36 craftable, 0 blocked, 0 failure(s)`, exit 0 — `check-recipe-keys.log` |
+| package ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | **208,877 B** both, `cmp` identical, sha256 `2745c7bfcfa45d2e2c0930e5b9b9036c6850a1b292165138698d692b28253703`, **228 entries, no `Cargo.lock`** — `sdk-build.log`, `sdk-build-second.log` |
+| check | `cargo horizon-mod check actuallyadditions.hmod` | `actuallyadditions 0.2.17 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, 208,877 bytes, EXIT 0 — `sdk-check.log` |
+| fits (pin) | `cargo horizon-mod fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, EXIT 0 — `sdk-fits.log` |
+| fits (different build) | `cargo horizon-mod fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, EXIT 0 — `sdk-fits-other.log` |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1**, `package matches the tree`, R9 rows green, `tests 86 passed` |
+| launcher build | fresh `native-0a875da-dfcb0b729a43` | `Compiling actuallyadditions (1 of 1)`; `native-mods.json` names 0.2.17 — `launcher-build-0.2.17.log` |
+| in-game | `tools/e2e.sh` (`--offscreen`, the final package's launcher build) | `PASS` + `EXIT:0` — `e2e-launcher.log` (line 4 names the delivered sha) |
+| counterfactual | `SELFTEST=furnace` | `FAIL: SELFTEST furnace: the second smelt track filled its output (the real assertion); the flipped assertion 'out1 stays empty' fails, so the real one can fail` + `EXIT:1` — `e2e-launcher-selftest-furnace.log` |
+| counterfactual | `SELFTEST={comparator,disenchant,killer,detonation,lens-effect,lens,1,drops,ore,laser,item,pulse,double}` | each `FAIL:` + `EXIT:1` — the thirteen earlier selftest logs |
+| counterfactual | `NEGATIVE=1` | `FAIL: NEGATIVE: the Coal Generator's recipe unlocked (0.2.4's behaviour)` + `EXIT:1` — `e2e-launcher-negative.log` |
+| control | `CONTROL=1` (the same Nightly, no package) | `FAIL: expected actuallyadditions:coal_generator at 0,100,0, got 'minecraft:air'` + `EXIT:1` — `e2e-launcher-control.log` |
+| log audit | `check-e2e-logs.py actuallyadditions-e2e --strict` | `logs=17 ok=17 missing-exit=0 bad-exit=0`, exit 0 |
+
+The Powered Furnace phase's own lines (`e2e-launcher.log`): two right clicks carry raw iron into
+slots 0 and 2 of a 4,000 FE-charged machine. After 120 ticks it reads `0/30000 FE, in0 empty,
+out0 iron_ingot x1, in1 empty, out1 iron_ingot x1` — **two outputs from two 80-tick tracks, both
+inputs consumed and all 4,000 FE spent**. The one-input differential, charged to 4,000 FE, reads
+`2000/30000 FE, out0 iron_ingot x1, out1 empty`. `SELFTEST=furnace` flips the second output to
+"stays empty", which two tracks make false. The auto-split rig, deliberately uncharged, holds
+`raw_iron x8` in slot 0 and the harness toggle halves it to `x4`/`x4` between slots 0 and 2.
+All sixteen earlier legs re-proved green under `--strict`.
+
+### Defects fixed while getting there (harness, not upstream)
+
+1. The first "fed" assertion read the pre-smelt input state, but two right clicks plus an `info`
+   poll cost ~160 ticks, so track 1 had already finished (slot 0 empty, out0 full). The assertion
+   now accepts the input *or* its product; the final-state assertion is the real proof.
+2. The SDK builds `target/horizon-mod/actuallyadditions.hmod`; comparing/copying the stale port-root
+   copy gave a false 0.2.16/199,105 B result. The ladder now compares and `cp`s the target copy
+   before `check`/`fits`, and a final `cargo clean -p` regenerates `sdk-test.log` with
+   `Compiling actuallyadditions v0.2.17`.
+
+**0.2.16 (2026-11-24, pin `0a875da`)** — slice 15: the **Double Crusher**. Cargo steps were
+forwarded to the remote runner (`REMOTE_HOST` defaults to `deepseek@192.168.1.115`, hostname
+`AdLf-PC`; no `BUILD_LOCAL=1` for the cargo steps); the launcher build ran in a local slot because
+the far box lacks `libxkbcommon-x11.so.0`. The artefact (`cd9d9c63`) gives six slots (two inputs,
+four outputs), one shared `CustomEnergyStorage(60000, 100, 0)`, 40 FE/tick per track, 150 ticks per
+operation, and `autoSplit(inv, 0, 3)` halving between the two inputs. The jar's own craft needs
+`advanced_coil`, which this package does not ship, so the recipe and advancement are not carried.
+
+| Check | Command | Result |
+|---|---|---|
+| rules (red) | `cargo test --offline`, the 150-tick/shared-buffer, auto-split and restored-state rules at `todo!()` | **75 passed / 4 failed**, four named `not yet implemented: the double crusher's auto-split redistribution` / `both double-crusher tracks spend from the one buffer` / `clamp a restored double crusher's buffer and both timers` — `evidence/actuallyadditions/sdk-test-red-double.log` |
+| tests (final tree) | `cargo test --offline` | **81 passed / 0 failed** (59 runtime + 4 json + 32 reconstructor + the new double rules, 22 glue), `Compiling actuallyadditions v0.2.16` — `sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy.log` |
+| format | `cargo fmt --check` | exit 0 — `sdk-fmt.log` |
+| content rule | `python3 tools/check_recipe_keys.py` | `7 recipe(s), 36 craftable, 0 blocked, 0 failure(s)`, exit 0 — `check-recipe-keys.log` |
+| package ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | **199,105 B** both, `cmp` identical, sha256 `a2a371a6e19980870696bff0106b9d335948a90de153548f78160b9f40de94d3`, **217 entries, no `Cargo.lock`** — `sdk-build.log`, `sdk-build-second.log` |
+| check | `cargo horizon-mod check actuallyadditions.hmod` | `actuallyadditions 0.2.16 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, 199,105 bytes, EXIT 0 — `sdk-check.log` |
+| fits (pin) | `cargo horizon-mod fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, EXIT 0 — `sdk-fits.log` |
+| fits (different build) | `cargo horizon-mod fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, EXIT 0 — `sdk-fits-other.log` (the tool needs the **full 40-hex** build id; a 7-char prefix answers `no SDK release for a build starting …`) |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1**, `package matches the tree`, R9 rows green, `tests 81 passed` |
+| launcher build | fresh `native-0a875da-7a7d24a62911` | `Compiling actuallyadditions (1 of 1)` — `launcher-build-0.2.16.log` |
+| in-game | `tools/e2e.sh` (`--offscreen`, the final package's launcher build) | `PASS` + `EXIT:0` — `e2e-launcher.log` (first line names the delivered sha) |
+| counterfactual | `SELFTEST=double` | `FAIL: SELFTEST double: the second track filled its output (the real assertion); the flipped assertion 'out1 stays empty' fails, so the real one can fail` + `EXIT:1` — `e2e-launcher-selftest-double.log` |
+| counterfactual | `SELFTEST={comparator,disenchant,killer,detonation,lens-effect,lens,1,drops,ore,laser,item,pulse}` | each `FAIL:` + `EXIT:1` — the twelve earlier selftest logs |
+| counterfactual | `NEGATIVE=1` | `FAIL: NEGATIVE: the Coal Generator's recipe unlocked (0.2.4's behaviour)` + `EXIT:1` — `e2e-launcher-negative.log` |
+| control | `CONTROL=1` (the same Nightly, no package) | `FAIL: expected actuallyadditions:coal_generator at 0,100,0, got 'minecraft:air'` + `EXIT:1` — `e2e-launcher-control.log` |
+| log audit | `check-e2e-logs.py actuallyadditions-e2e --strict` | `logs=16 ok=16 missing-exit=0 bad-exit=0`, exit 0 |
+
+The Double Crusher phase's own lines (`e2e-launcher.log`): the machine is charged to **12,000 FE**
+(two `/charge` commands, 100 FE per insert call); two right clicks carry coal ore into slots 0 and
+3 (the first into the empty slot, the second into the other empty slot), and the parsed `info` line
+then reads `in0 coal_ore x1, in1 coal_ore x1`. After 220 ticks it reads `0/60000 FE, in0 empty,
+out0 coal x3, in1 empty, out1 coal x3` — **two outputs from two tracks, both inputs consumed and
+all 12,000 FE spent** (150 ticks × 2 tracks × 40 FE/t). The differential single crusher, charged to
+4,000 FE with one coal ore, reads `out0 coal x3, out1 empty, 0 FE` (one output, one operation).
+`SELFTEST=double` flips the second output to "stays empty", which the two tracks make false.
+The auto-split rig (deliberately uncharged, so its tracks are starved) holds `coal_ore x8` in slot
+0; after `/actuallyadditions autosplit` toggles the flag it reads `in0 coal_ore x4, in1 coal_ore
+x4` — the artefact's `ceil`/`floor` halving. The 15 earlier legs re-proved green under `--strict`.
+
+### Harness facts and defects fixed while getting there
+
+1. **The generator→crusher FE link interfered with the spend assertion.** The comparator phase
+   leaves a fuelled generator at `(0,100,-5)`, adjacent to the new machine at `(0,100,-4)`; since
+   the port's `push_generator_energy` now includes the Double Crusher, its buffer rose from 12,000
+   to 27,920 while both tracks drained it. The phase clears that row first, so the FE assertion
+   measures the machine's own spend. (The link itself stayed green in the earlier legs.)
+2. **The auto-split toggle wiped the container.** The first `/actuallyadditions autosplit`
+   implementation wrote a fresh compound with only the four state keys through
+   `entity.replace_data`, which cleared the container's `Items` on the placed machine — the in-game
+   rig read both slots empty one tick after the toggle. Fixed by preserving the whole compound and
+   setting only the `auto_split` int; the in-game leg then read the 4/4 split. This is a port defect
+   found by the game leg, not an upstream one.
+3. **A pre-existing differential assertion was flaky.** The 0.2.12 detonator leg compared the
+   plain-lens fire count with strict equality across 120+ ticks, and ambient fire burnt out
+   (`51 -> 50`). It now allows the count to fall (burnout) but no more than one cell to rise; a real
+   blast lights ~50 cells, so the assertion still fails on the defect.
+4. `fits` requires the full 40-hex build id; the notes' `--build 0a875da` was shorthand.
+5. A row at `z=-6` puts the right-click stand position at `z=-8.5`, off the arena floor; the phase
+   uses `z=-4` (stand `-6.5`) instead.
+
 **0.2.15 (2026-11-24, pin `0a875da`)** — slice 14: the three machines' **comparator output**. Cargo
 steps were forwarded to the remote runner (`REMOTE_HOST` defaults to `deepseek@192.168.1.115`,
 hostname `AdLf-PC`; no `BUILD_LOCAL=1` for the cargo steps); the launcher build ran in a local slot

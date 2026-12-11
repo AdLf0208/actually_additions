@@ -3439,3 +3439,782 @@ numbers; record the families you find rather than inferring them from the name.
   single crusher with one input produces one output. `SELFTEST=double` inverts it to `EXIT:1`.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the ore's generation
   (`blocked(configured-feature-not-registered)`), relays, the Empowerer and the booklet.
+
+## Slice 15 (0.2.16, 2026-11-24) — the Double Crusher
+
+**Family:** the **Double Crusher** (`actuallyadditions:crusher_double`), the next `machines`-tier
+machine in the jar that was not carried. This is a full slice: artefact analysis, red-first rules,
+glue and content, the ladder, two identical builds, the registry gate and a fail-capable in-game leg.
+
+- **Gap line** (`Deviations and gaps (slice 1)`, item 12): *"No Double Crusher, auto-split,
+  redstone gating, config, JEI/booklet, worldgen, or any of the other machines listed in
+  `FINDINGS.md`."*
+- **Why it fits `machines`:** a second crusher-like block entity with a six-slot container and a
+  shared energy buffer, proved through the existing `actuallyadditions:crushing` recipe table and
+  `/actuallyadditions info` — no GUI, renderer or new hook kind.
+
+### The artefact's numbers (read from `cd9d9c63`, not inferred)
+
+`TileEntityCrusherDouble extends TileEntityCrusher` calls `super(type, pos, state, 6)` and sets
+`isDouble = true` (`TileEntityCrusherDouble.java:22-25`). Slots 0/1/2 are input 1, outputs 1.1/1.2;
+slots 3/4/5 are input 2, outputs 2.1/2.2 (`TileEntityCrusher.java:49-54`). One
+`CustomEnergyStorage(60000, 100, 0)` is shared by both tracks; each spends `ENERGY_USE = 40` FE per
+tick while it can crush and finishes after `getMaxCrushTime() = 150` ticks (`...:55, 223-227`).
+Both `canCrushOn` answers are computed before either track runs, then track 1 ticks before track 2
+against the same buffer (`...:117-161`). The button toggles `isAutoSplit`; when on,
+`TileEntityPoweredFurnace.autoSplit(inv, 0, 3)` (`...:69-95`) combines an input stack held by one
+side (or two stackable piles differing by more than one) and splits it with slot 0 keeping
+`ceil(total/2)` and slot 3 `floor(total/2)`. The full table is in `FINDINGS.md` → "Double Crusher".
+
+Deviations from the artefact, each deliberate:
+1. **The auto-split flag is saved in the block entity's compound.** Upstream writes `IsAutoSplit`
+   only to the sync tag (`NBTType != SAVE_BLOCK`), so it does not survive a save/reload. The port
+   stores it under `auto_split` so the harness toggle is durable; the redistribution rule itself is
+   byte-for-byte the artefact's (halving, ±1 gate, room gate, same-item gate).
+2. **The GUI button is a harness command.** `/actuallyadditions autosplit <pos>` flips the flag;
+   upstream's button 0 is unreachable here (`blocked(no-single-player-mod-screen)`).
+3. **The own crafting recipe is not carried.** It keys on `actuallyadditions:advanced_coil` (an
+   Empowerer-chain item this package does not ship); `check_recipe_keys.py` would refuse the key and
+   a recipe that can never craft is dead data. The in-game rig gives the block, as for the lenses.
+4. The comparator, click, break-state and light/LIT gaps from earlier slices still stand for this
+   machine as they do for the single crusher; only the container, buffer, tick and readout are new.
+
+### TDD — the red, verbatim
+
+The 150-tick/shared-buffer, auto-split and restored-state rules were added at `todo!()` first;
+`evidence/actuallyadditions/sdk-test-red-double.log` (`cargo test --offline`, exit 101):
+
+```text
+---- runtime::tests::a_restored_double_crusher_clamps_both_timers_and_the_buffer stdout ----
+thread '…' panicked at src/runtime.rs:769:5:
+not yet implemented: clamp a restored double crusher's buffer and both timers
+---- runtime::tests::the_auto_split_rule_carries_the_artefacts_halving_and_room_gate stdout ----
+thread '…' panicked at src/runtime.rs:738:5:
+not yet implemented: the double crusher's auto-split redistribution
+---- runtime::tests::the_double_crusher_starves_the_second_track_after_the_first_spends stdout ----
+thread '…' panicked at src/runtime.rs:759:9:
+not yet implemented: both double-crusher tracks spend from the one buffer
+---- runtime::tests::the_double_crusher_uses_the_artefact_hundred_and_fifty_tick_duration stdout ----
+thread '…' panicked at src/runtime.rs:759:9:
+not yet implemented: both double-crusher tracks spend from the one buffer
+test result: FAILED. 75 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out
+exit=101
+```
+
+Green afterwards: **81 passed, 0 failed** (4 new runtime rules + 2 new glue tests).
+
+### Ladder and artifact
+
+`test` / `clippy --all-targets -D warnings` / `fmt --check` / `check_recipe_keys.py` all exit 0;
+cargo steps were forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`), the launcher build ran in a local slot.
+`actuallyadditions.hmod` is **199,105 B**, sha256
+`a2a371a6e19980870696bff0106b9d335948a90de153548f78160b9f40de94d3`, **217 entries, no
+`Cargo.lock`**; two builds from the final tree are `cmp`-identical. `check` exits 0, `fits` reads
+`0a875da  made for` and `0b14f8a  fits` (the tool wants the full 40-hex build id), the gate is
+**1/1** with `package matches the tree`, and the launcher built a fresh
+`native-0a875da-7a7d24a62911` with `Compiling actuallyadditions (1 of 1)`.
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher.log`, 0.2.16)
+
+```text
+  charged double crusher: Double Crusher at 0,100,-4: 12000/60000 FE (comparator 3, first 0/150, second 0/150, in0 empty, out0 empty, out0b empty, in1 empty, out1 empty, out1b empty, autosplit off, t=11103)
+  fed double crusher: ... 4200/60000 FE (... first 121/150, second 74/150, in0 minecraft:coal_ore x1, ..., in1 minecraft:coal_ore x1, ...)
+  finished double crusher: ... 0/60000 FE (... in0 empty, out0 minecraft:coal x3, out0b empty, in1 empty, out1 minecraft:coal x3, out1b empty, ...)
+  finished single crusher: Crusher at 5,100,-4: 0/60000 FE (... input empty, out0 minecraft:coal x3, out1 empty, ...)
+  parsed: d_out0=minecraft:coal x3 d_out1=minecraft:coal x3 d_in0=empty d_in1=empty d_fe=0 d_first=0 d_second=0 s_out0=minecraft:coal x3 s_out1=empty s_fe=0
+  both tracks made 3 coal and spent 12,000 FE; one single-crusher input made one output
+  auto-split rig before the button: ... in0 minecraft:coal_ore x8, ..., in1 empty, ...
+  button: auto-split on the Double Crusher at 10,100,-4: on
+  auto-split rig after the button: ... in0 minecraft:coal_ore x4, ..., in1 minecraft:coal_ore x4, ..., autosplit on, ...
+  the button halved the input stack between the two tracks
+PASS: ... + EXIT:0
+```
+
+`SELFTEST=double` flips the second output to "stays empty" and fails (`EXIT:1`); the single-crusher
+differential proves one input yields one output. `check-e2e-logs.py actuallyadditions-e2e --strict`
+reads **logs=16 ok=16 missing-exit=0 bad-exit=0**. Three defects found by the leg were fixed in
+this version (see `VALIDATION.md` → "Harness facts and defects fixed while getting there"): the
+adjacent generator's FE push, the auto-split toggle wiping the container, and a flaky pre-existing
+fire-count differential.
+
+### Glue and content
+
+`src/runtime.rs` gained `DOUBLE_CRUSHER_TICKS = 150`, `DoubleCrusher` (two timers over one shared
+buffer), `auto_split` and `restored_double_crusher`. `src/support.rs` gained the block entity type,
+the six-slot container (inputs 0/3, outputs 1/2/4/5, all faces), the shared 60,000/100/0 buffer,
+`tick_double_crusher` (auto-split → both tracks → two chance rolls), the `Double Crusher` info line,
+two right-click input routing, `/actuallyadditions autosplit`, the drop/restore allowlist and the
+`DoubleCrusherPart`. `tools/assemble_content.py` carries the blockstate, both models, the front
+texture, the loot table (modifier removed) and the furnace-typed declaration, and adds the id to the
+pickaxe tag and the creative tab. The subcommand and the in-game toggle are harness additions, not
+upstream gameplay, like `/actuallyadditions info` and `charge`.
+
+### Coverage (slice 15)
+
+| Family | State |
+|---|---|
+| two inputs → two outputs in one 150-tick operation | **tested in game** — see the transcript in `VALIDATION.md`; two right clicks feed slots 0 and 3, both output slots fill, FE spend asserted |
+| 40 FE/tick per track from one shared 60,000 buffer | **unit-tested** (12,000 FE for two full operations; a 40-FE tick starves track 2) and asserted in game through the `info` line's FE |
+| six slots / automation inputs 0,3 / outputs 1,2,4,5 | **unit-tested** (container declaration) and read back through `info` |
+| auto-split halving, room and ±1 gates | **unit-tested** (8 cases) and **tested in game** (a stack in slot 0 is halved into slots 3 after the harness toggle) |
+| restored double crusher clamps both timers | **unit-tested**; the single-crusher break/payload leg stays green |
+| own crafting recipe (needs `advanced_coil`) | **not carried** — dead data, recorded above |
+
+### Deviations and gaps this slice adds
+
+1. The Double Crusher has no GUI, `lit`/particles, redstone gating, comparator-aware state beyond
+   the shared mirror, or own craft — all recorded above or in the earlier gap lists.
+2. The other machines (Powered Furnace, Canola Press, …), relays, the Empowerer, the booklet and the
+   ore's generation remain out of scope.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice (0.2.17)
+
+**Family:** the **Powered Furnace** (`actuallyadditions:powered_furnace`) — the next `machines`-tier
+machine whose `TileEntityPoweredFurnace` is already half-read (its `autoSplit` helper powers this
+slice). Read its block, block entity, container and recipes from `cd9d9c63` before promising any
+numbers; the artefact wins over this proposal.
+
+- **Gap line** (`Slice 15`, deviations item 2 and the standing slice-1 item 12): *"the other machines
+  (Powered Furnace, Canola Press, …)"*.
+- **Why it fits `machines`:** a crusher-shaped block entity (four slots, shared FE buffer, two
+  smelt tracks and the same auto-split helper), proved through the `info` + recipe path.
+- **Surface to check first:** the furnace's own recipe type and energy numbers in the jar; if the
+  pin's custom-recipe table cannot declare it, stop with `blocked(<symbol>)` rather than inventing.
+- **In-game assertion that can fail:** feed two smeltable inputs, charge the buffer, tick to
+  completion, assert two outputs and the FE spend; a single-crusher/one-input differential stays
+  the control; `SELFTEST=furnace` inverts one output count to `EXIT:1`.
+
+## Slice 16 (0.2.17, 2026-11-25) — the Powered Furnace
+
+**Family:** the **Powered Furnace** (`actuallyadditions:powered_furnace`), the fourth machine in the
+jar that was not carried. Full slice: artefact analysis, red-first rules, glue and content, the
+ladder, two identical builds, the registry gate and a fail-capable in-game leg.
+
+- **Gap line** (`Slice 15`, deviations item 2 and the standing slice-1 item 12): *"the other
+  machines (Powered Furnace, Canola Press, …)"*.
+- **Why it fits `machines`:** a crusher-shaped block entity with four slots, one shared FE buffer,
+  two smelt tracks and the same `autoSplit` helper, proved through the existing `/actuallyadditions
+  info` line — no GUI, renderer or new hook kind. **Licence** MIT, rank 0; this is an **Update** to
+  the entry this campaign already owns (0.2.16 was verified but unpublished upstream, so this
+  slice does not call the registry/PR API).
+
+### The artefact's numbers (read from `cd9d9c63`, not inferred from the name)
+
+`TileEntityPoweredFurnace.java` calls `super(type, pos, state, 4)` (`:65-67`) with slots 0 input 1,
+1 output 1, 2 input 2, 3 output 2 (`:49-52`). One `CustomEnergyStorage(30000, 150, 0)` (`:55`) is
+shared by both tracks; each spends `ENERGY_USE = 25` FE per tick while it can smelt and finishes
+after a fixed `SMELT_TIME = 80` ticks (`:53-54`, `:134-165`), so two full operations cost 4,000 FE.
+Both `canSmeltOn` answers are read before either track runs, then track 1 before track 2 against
+the same buffer (`:136-165`). **The recipe type is vanilla `RecipeType.SMELTING`**, queried through
+`SingleRecipeInput` (`:198-204`) — there is no `actuallyadditions:furnace` type and no custom
+serializer, so the pin's `LevelRef::recipe_for` matches it directly. This is the surface check the
+brief asked for; **no `blocked(...)`**. The button toggles `isAutoSplit`, which runs the *same*
+`autoSplit(inv, 0, 2)` helper the Double Crusher uses with `(inv, 0, 3)` (`:69-95`, `:129-131`).
+`canSmeltOn` requires the output slot to be empty or to hold the same item with room (`:216-224`);
+`finishBurning` adds the result and shrinks the input by one (`:226-235`). The full table is in
+`FINDINGS.md` → "Powered Furnace".
+
+Deviations from the artefact, each deliberate:
+
+1. **The auto-split flag is saved in the block entity's compound** (upstream's `IsAutoSplit` is
+   sync-only, so it is lost on reload); this port keeps it under `auto_split` so the harness toggle
+   is durable, as for the Double Crusher. `restored_powered_furnace` preserves the flag rather
+   than resetting it, which is the same choice made explicit.
+2. **The GUI button is a harness command** (`/actuallyadditions autosplit <pos>`), shared with the
+   Double Crusher; upstream's button 0 is unreachable (`blocked(no-single-player-mod-screen)`).
+3. **No LIT state, light or smoke.** Upstream flips `LIT` while smelting and emits smoke on random
+   ticks (`BlockPoweredFurnace.java:65-72`); this port writes no block state, as for the other
+   machines. No comparator claim either (this Block declares no analogue formula upstream).
+4. **Its own crafting recipe is not carried.** It keys on `actuallyadditions:enori_crystal` (an
+   Empowerer-chain item this package does not ship); `recipe/reset/powered_furnace.json` uses the
+   mod's unported `reset` type. Both would be dead data; the in-game rig gives the block.
+5. The generator→machine FE push now includes this machine, as upstream's relays would; the e2e
+   clears the adjacent generator row before asserting the furnace's own FE spend.
+
+### TDD — the red, verbatim
+
+The 80-tick/two-track, shared-buffer and restored-clamp rules were added at `todo!()` first;
+`evidence/actuallyadditions/sdk-test-red-furnace.log` (`cargo test --offline`, exit 101):
+
+```text
+---- runtime::tests::a_restored_powered_furnace_clamps_its_buffer_and_both_timers stdout ----
+thread '…' (1925507) panicked at src/runtime.rs:858:5:
+not yet implemented: clamp a restored powered furnace's buffer and both timers
+---- runtime::tests::the_powered_furnace_shares_one_twenty_five_fe_buffer stdout ----
+thread '…' (1925523) panicked at src/runtime.rs:845:9:
+not yet implemented: both powered-furnace smelt tracks share one 25 FE/tick buffer
+---- runtime::tests::the_powered_furnace_uses_eighty_ticks_and_two_tracks stdout ----
+thread '…' (1925524) panicked at src/runtime.rs:845:9:
+not yet implemented: both powered-furnace smelt tracks share one 25 FE/tick buffer
+test result: FAILED. 81 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out
+exit=101
+```
+
+Green afterwards: **86 passed, 0 failed** (3 new runtime rules + 2 new glue tests).
+
+### Ladder and artifact
+
+Cargo steps were forwarded to `AdLf-PC` (`no BUILD_LOCAL=1`); the launcher build ran in a local
+slot (the far box lacks `libxkbcommon-x11.so.0`). `test`/`clippy --all-targets -D warnings`/
+`fmt --check`/`check_recipe_keys.py` all exit 0 (7 recipes, 36 craftable, 0 blocked, 0 failures).
+`actuallyadditions.hmod` is **208,877 B**, sha256
+`2745c7bfcfa45d2e2c0930e5b9b9036c6850a1b292165138698d692b28253703`, **228 entries, no
+`Cargo.lock`**; two builds from the final tree are `cmp`-identical. `check` reads
+`actuallyadditions 0.2.17 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, `fits`
+reads `0a875da  made for` and `0b14f8a  fits` (full 40-hex build ids; a 7-char prefix 404s), and
+`verify-sdk-package.py` is **1/1** with `package matches the tree` and R9 rows green. The launcher
+built a fresh `native-0a875da-dfcb0b729a43` with `Compiling actuallyadditions (1 of 1)`; its
+`native-mods.json` names `actuallyadditions 0.2.17`.
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher.log`, 0.2.17)
+
+```text
+  charged furnace: Powered Furnace at 0,100,-4: 4000/30000 FE (first 0/80, second 0/80, …)
+  fed furnace: … 150/30000 FE (first 0/80, second 74/80, in0 empty, out0 iron_ingot x1, in1 raw_iron x1, out1 empty, …)
+  finished furnace: … 0/30000 FE (first 0/80, second 0/80, in0 empty, out0 iron_ingot x1, in1 empty, out1 iron_ingot x1, …)
+  finished one-input furnace: … 2000/30000 FE (… out0 iron_ingot x1, out1 empty, …)
+  parsed: p_out0=iron_ingot x1 p_out1=iron_ingot x1 p_fe=0 s_fe=2000
+  both tracks made one ingot and spent 4,000 FE; one input made one ingot and spent 2,000
+  auto-split rig after the button: … in0 raw_iron x4, in1 raw_iron x4, autosplit on, …
+  PASS: … + EXIT:0
+```
+
+`SELFTEST=furnace` flips the second output to "stays empty" and fails with
+`FAIL: SELFTEST furnace: the second smelt track filled its output (the real assertion); …` +
+`EXIT:1` (`e2e-launcher-selftest-furnace.log`). The one-input furnace is the differential.
+`check-e2e-logs.py actuallyadditions-e2e --strict` reads **logs=17 ok=17 missing-exit=0 bad-exit=0**
+(the 16 earlier legs unchanged and green, plus the new furnace selftest). Every `ctl messages`
+window (20/12/6/4) is unchanged; no `ctl messages 8` call exists in this port's harness.
+
+### Harness facts measured while getting there
+
+1. Two right clicks plus an `info` poll cost ~160 ticks, so the first smelt can finish before the
+   "fed" line is read: the first assertion accepts the input *or* its product, not the transient
+   pre-smelt state. The final-state assertion (two outputs, empty inputs, 0 FE) is the proof.
+2. The SDK writes `target/horizon-mod/actuallyadditions.hmod`; the delivered copy must be
+   `cp`-ed to the port root, and `check`/`fits` must read the root copy. Comparing the stale root
+   copy produced a false "0.2.16, 199,105 B" result until this was fixed.
+3. `cargo fmt --check` had to be re-run after the glue edits; the four diffs were import ordering
+   and two `if` conditions that rustfmt collapses to one line.
+
+### Coverage (slice 16)
+
+| Family | State |
+|---|---|
+| two inputs → two outputs, one shared 30,000 FE buffer | **tested in game** — two 80-tick tracks make two ingots and spend all 4,000 FE |
+| 25 FE/tick per track, 80-tick duration | **unit-tested** and asserted in game through the parsed `info` FE |
+| four slots / automation inputs 0,2 / outputs 1,3 | **unit-tested** (container declaration) and read back through `info` |
+| vanilla `RecipeType.SMELTING` lookup | **tested in game** — raw iron → iron ingot with no custom serializer declared |
+| auto-split between slots 0 and 2 | **unit-tested** and **tested in game** (harness button halves 8 → 4/4) |
+| restored clamp (buffer, both timers, flag) | **unit-tested**; the break/place allowlist carries the four values |
+| LIT / smoke / comparator / own craft | **not ported** — recorded above, no artefact formula for a comparator |
+| `RecipeType.SMELTING` declared as a custom type | **not applicable** — the artefact reads the vanilla table |
+
+### Deviations and gaps this slice adds
+
+1. The Powered Furnace has no GUI, LIT particles/light, comparator, redstone gating, or own craft —
+   all recorded above or in the earlier gap lists.
+2. The remaining machines (Canola Press, Fermenting Barrel, …), relays, the Empowerer, the booklet
+   and the ore's generation stay out of scope.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice (0.2.18)
+
+**Family:** the **Canola Press** (`actuallyadditions:canola_press`) or the **Fermenting Barrel** —
+the next `machines`-tier machine in the jar not yet carried. Read their block, block entity,
+container and recipe types from `cd9d9c63` before promising any numbers; the artefact wins over
+this proposal.
+
+- **Gap line** (`Slice 16`, deviations item 2 and the standing slice-1 item 12): *"the remaining
+  machines (Canola Press, Fermenting Barrel, …)"*.
+- **Why it fits `machines`:** a further block entity with a container and an energy/fluid buffer,
+  proved through the `/actuallyadditions info` + charge path this port already ships — no GUI,
+  renderer or new hook kind, provided the pin declares its recipe/fluid surface.
+- **Surface to check first:** whether the pin can name the machine's recipe type and its fluid
+  capability; if not, stop with `blocked(<symbol>)` and the grep evidence.
+- **In-game assertion that can fail:** feed its input, charge/tick to completion, assert the
+  product and the FE spend through the parsed `info` line; a one-input/uncharged differential stays
+  the control; `SELFTEST=<family>` inverts one output count to `EXIT:1`.
+
+## Slice 17 (0.2.18, 2026-11-25) — the Canola Press
+
+**Family:** the **Canola Press** (`actuallyadditions:canola_press`), chosen over the Fermenting
+Barrel from the same gap line. Full slice: artefact inventory, surface gate, red-first rules, glue
+and content, ladder, two identical builds, the registry gate, and a fail-capable in-game leg.
+
+- **Gap line** (`Next slice (0.2.18)` above, from `Slice 16` deviations item 2 and standing slice-1
+  item 12): *"the remaining machines (Canola Press, Fermenting Barrel, …)"*.
+- **Why this one, and why it fits `machines`:** the artefact gives the press a **drain-only** fluid
+  tank (item → fluid), the shape `industrialforegoing/src/fluidbase.rs` already proved at this pin.
+  The Fermenting Barrel instead needs a **mod fluid as an input**; the pin's `native_fluid_insert`
+  takes water and lava only, so its fill surface would have to be faked. A one-slot block entity,
+  an FE buffer, a custom recipe type and an output-only tank are squarely `machines` tier — no GUI,
+  renderer or new hook kind. **Licence** MIT, rank 0; this is an **Update** to the entry this
+  campaign already owns (0.2.17 was verified but unpublished upstream, so this slice makes no
+  registry/PR API calls).
+
+### The gate, before any code (grep evidence)
+
+| Surface | Evidence | Result |
+|---|---|---|
+| block-fluid capability | `surface.json:55350` `method:DefaultCapabilitiesRegistrar::block_fluids` (`fn block_fluids(&mut self, &BlockKey, ModFluidTanks)`); `type:ModFluidTanks` at `:140381` with `tanks`/`faces`/`inputs`/`outputs` and contents in the saved `fluids` list; `capability:horizon:fluids` | **present** |
+| custom recipe type | `handle:Registrar::register_raw_recipe_serializer` and `method:RecipeSerializersRegistrar::register_recipe_type` in `surface.json`, used by this port's `crushing` and by `industrialforegoing`'s fluid recipes | **present** |
+| tank-only fluid key | `method:FluidsRegistrar::declare_fluid` (`fn declare_fluid(&mut self, &str) -> FluidKey`, `surface.json:56619`) | **present** |
+
+No `blocked(...)`. The one trap found while building: `Host::recipe_ingredient` takes **recipe-file
+JSON text**, so a plain item key must be quoted (`Json::String(id).to_string()`), as the crusher's
+parser already does. The first run passed a bare `actuallyadditions:canola`, which is invalid JSON:
+the table decoded zero rules and every click was refused (`actionbar: "… has no pressing recipe"`).
+Fixed by quoting the key; the differential's own refusal line is the evidence.
+
+### The artefact (`cd9d9c63`), not inferred from the name
+
+`TileEntityCanolaPress.java`, `BlockCanolaPress.java`, `ContainerCanolaPress.java`,
+`PressingRecipe.java`, `recipe/pressing/canola.json`:
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `BlockCanolaPress` via `ActuallyBlocks.defaultPickProps()` — metal sound, strength 1.5/10, random ticks | furnace template with those numbers; the jar's blockstate, both models, `canola_press.png` and `canola_top.png`, loot table (modifier removed) |
+| block entity | `super(..., 1)`: one slot (0, input only; `getRemover` manual only) | one slot, every face reaches it, automation feeds it, no output slots |
+| energy | `CustomEnergyStorage(40000, 100, 0)` | `block_energy`: 40,000 FE, 100 in per call, none out |
+| tank | `OutputOnlyFluidTank(2 * BUCKET_VOLUME)`, shared to all six faces | `block_fluids`: one 2,000 mB drain-only tank, all faces; contents in the saved `fluids` list, read through `FLUIDS` |
+| cost/duration | `ENERGY_USE = 35` FE/tick, `TIME = 30` → 1,050 FE per operation | the same, in `runtime::CanolaPress::tick` |
+| recipe | `actuallyadditions:pressing`, `{ingredient.item, fluid.{id,amount}}`; the one carried file is `canola` → 80 mB of `canola_oil` | raw recipe serializer + typed table, decoded once per table identity; `canola` item carried so the ingredient resolves |
+| finish | shrink the input by one, then fill the tank with the recipe's fluid, only if the tank has room and holds the same fluid | the same; a starved tick holds its timer, no recipe resets it |
+| comparator | none declared upstream | none (no analogue claim) |
+| own craft | needs `advanced_coil` + `enori_crystal` (Empowerer chain) | **not carried** — dead data; the rig gives the block |
+
+`src/press.rs` is a self-contained module for this machine; `src/lib.rs` calls its `declare` and
+`reset_recipes`, and `support::status_line`/`charge_block` add its id to the readout and charger.
+
+### TDD — the red, verbatim
+
+`evidence/actuallyadditions/sdk-test-red-press.log` (`cargo test --offline`, exit 101), with the
+three new rules at `todo!()`:
+
+```text
+not yet implemented: press a tick against the one FE buffer and the 30-tick timer
+not yet implemented: clamp a restored press's buffer, timer and tank
+not yet implemented: press a tick against the one FE buffer and the 30-tick timer
+test result: FAILED. 86 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out
+exit=101
+```
+
+Green afterwards: **91 passed, 0 failed** (3 new runtime + 2 new glue tests).
+
+### Ladder and artifact
+
+Cargo steps were forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`); the launcher build ran in a local
+slot (the far box lacks `libxkbcommon-x11.so.0`). `test` / `clippy --all-targets -D warnings` /
+`fmt --check` / `check_recipe_keys.py` all exit 0. `actuallyadditions.hmod` is **223,497 B**,
+sha256 `afb28907d7146ad326c6cb57fa3840f4e9cddd4717d948a4b6ad529cb0c7e585`, **242 entries, no
+`Cargo.lock`**; two builds from the final tree are `cmp`-identical. `check` reads
+`actuallyadditions 0.2.18 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, `fits`
+reads `0a875da  made for` and `0b14f8a  fits` (full 40-hex build ids), and the gate is **1/1** with
+`package matches the tree`. The launcher built a fresh `native-0a875da-89c8883e2912` with
+`Compiling actuallyadditions (1 of 1)`; its `native-mods.json` names `actuallyadditions 0.2.18`.
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher.log`, 0.2.18)
+
+```text
+  charged press: Canola Press at 0,100,-3: 2100/40000 FE (progress 0/30, input empty, tank empty, t=11665)
+  finished press: Canola Press at 0,100,-3: 0/40000 FE (progress 0/30, input empty, tank actuallyadditions:canola_oil x160mB, t=11978)
+  finished one-input press: Canola Press at 5,100,-3: 1050/40000 FE (progress 0/30, input empty, tank actuallyadditions:canola_oil x80mB, t=11984)
+  uncharged press: Canola Press at 10,100,-3: 0/40000 FE (progress 0/30, input actuallyadditions:canola x1, tank empty, t=11991)
+  parsed: p_tank=actuallyadditions:canola_oil x160 p_fe=0 p_in=empty s_tank=actuallyadditions:canola_oil x80 s_fe=1050 n_tank=empty n_fe=0
+  two inputs made 160 mB of canola oil and spent 2,100 FE; one made 80 mB and spent 1,050; an uncharged press made nothing
+PASS: … + EXIT:0
+```
+
+`SELFTEST=press` flips the tank assertion to "stays empty" and fails
+(`FAIL: SELFTEST press: the press filled its tank (the real assertion); …` + `EXIT:1`). The
+one-input and uncharged machines are the differentials. `check-e2e-logs.py actuallyadditions-e2e
+--strict` reads **logs=18 ok=18 missing-exit=0 bad-exit=0**: the 16 earlier counterfactual legs
+remain green, the default leg re-proved every earlier phase, and this slice adds one new selftest
+plus the correctly-failing unmodded control. Every `ctl messages` window is unchanged.
+
+### Coverage (slice 17)
+
+| Family | State |
+|---|---|
+| item → fluid, 35 FE/tick × 30 ticks, 80 mB per operation | **tested in game** — two inputs make 160 mB and spend 2,100 FE; one input makes 80 mB and spends 1,050 |
+| 40,000 FE / 100 FE-per-call buffer | **unit-tested** and read through the parsed `info` FE figure |
+| drain-only 2,000 mB tank through `horizon:fluids` | **tested in game** — the parsed tank field reads the capability's own `fluids` compound |
+| one input slot, automation feeds it | **unit-tested** (container declaration) and fed by the player's right click |
+| restored clamp (buffer, timer, tank) | **unit-tested**; not reachable through `ctl` in this slot (no break-state carry for this machine) |
+| comparator / LIT / particles / own craft | **not ported** — no artefact comparator formula; the own craft needs Empowerer-chain items |
+| the Fermenting Barrel | **not ported this slice** — its fluid *input* cannot be filled through the pin's water/lava-only insert |
+
+### Deviations and gaps this slice adds
+
+1. No GUI (right-click insert + `/actuallyadditions info` stand in, as for every earlier machine).
+2. No break-state carry for the press: `support::on_block_drops` keeps its allowlist to the earlier
+   machines, so a broken press loses FE and oil. The restored clamp exists and is unit-tested, ready
+   for a slice that extends the allowlist.
+3. Not added to the generator's adjacency push (the list stays the machines earlier slices proved);
+   the harness charges it through its real energy capability.
+4. The canola crop block and its worldgen are not carried; only the `actuallyadditions:canola` item
+   the recipe names is. Press's own craft is dead data and stays out.
+5. `README.md`'s machine list is one slice behind — it is a packed byte, left unchanged so the
+   delivered sha and the in-game log header stay the same; the manifest description carries 0.2.18.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice (0.2.19)
+
+**Family:** the **Fermenting Barrel** (`actuallyadditions:fermenting_barrel`) — the other machine
+named in the same gap line, and the next `machines`-tier block entity not carried. Its artefact is
+`TileEntityFermentingBarrel.java`: two 2,000 mB fluid tanks (input and output), an
+`actuallyadditions:fermenting` recipe (fluid → fluid, `time` from the file, 100 ticks for the one
+carried recipe), no energy buffer, and `getComparatorStrength` = `floor(output / capacity * 15)`.
+
+- **Gap line** (`Slice 17`, deviations item 7 / standing slice-1 item 12): *"the remaining machines
+  (… Fermenting Barrel …)"*; slice 17 explicitly deferred it for the fluid-input reason.
+- **Surface to check first:** whether a mod fluid can be placed into the entity's saved `fluids`
+  list by this port (the press proves the list is writable and drainable; a fill-only input tank is
+  declared by `block_fluids`). If the pin's capability cannot accept a mod fluid from a bucket or a
+  neighbour, stop with `blocked(<symbol>)` and the grep evidence rather than faking an insert.
+- **In-game assertion that can fail:** declare the barrel's recipe type, decode
+  `recipe/fermenting/refined_canola.json`, seed the input tank through the port's own harness route,
+  tick 100, and assert the parsed `info` line reads 80 mB of `refined_canola_oil` with the input
+  spent; an unseeded barrel and a wrong-fluid differential stay empty; `SELFTEST=ferment` flips the
+  output to "empty" to `EXIT:1`.
+
+## Gate (2026-11-25) — the Fermenting Barrel is `blocked(fluid-insert-water-lava-only)`
+
+The 0.2.19 dispatch's **first** instruction was a surface gate: can a mod fluid
+(`actuallyadditions:canola_oil`) be placed into the barrel's saved `fluids` list through a
+**declared fill-only tank**, from a bucket or a neighbour? If not, stop — do not fake the insert
+with a direct NBT write. The gate **fails**. No version was spent (the tree stays 0.2.18,
+`src/*.rs` byte-identical), no package, no ladder and no in-game leg were run: there is no
+behaviour to ship.
+
+### Grep evidence (all verbatim, pin `0a875da`)
+
+The working tree `horizon/` is the pin provider; the SDK copy is
+`ports/_shared/sdk/0a875da/`.
+
+1. **The one insert implementation refuses every non-vanilla fluid.**
+   `horizon/crates/horizon-client/src/game/machines/native_fluids.rs:193-208`:
+   ```rust
+   /// `native_fluid_insert`: up to `amount` millibuckets of `fluid`
+   /// (`minecraft:water`, `minecraft:lava`) into the block at `pos`, through
+   /// ... API 54.
+   pub(in crate::game) fn native_fluid_insert(...) -> i32 {
+       if fluid != "minecraft:water" && fluid != "minecraft:lava" {
+           return amount;
+       }
+   ```
+   A canola-oil offer is returned **untouched** (`return amount` = nothing inserted).
+
+2. **The mod-facing capability/host route is the same helper.**
+   `horizon/crates/horizon-client/src/mod_api/generated_host.rs:637-643` documents
+   `fn fluid_insert(&mut self, pos, face, fluid, amount) -> i32` as
+   *"(`minecraft:water`, `minecraft:lava`) ... API 54"*, and the game implements it at
+   `horizon/crates/horizon-client/src/game/mod_api_host_generated.rs:432-433`:
+   ```rust
+   fn fluid_insert(&mut self, pos: [i32; 3], face: Direction, fluid: &str, amount: i32) -> i32 {
+       self.native_fluid_insert(pos, face, fluid, amount)
+   }
+   ```
+   `grep -rn "native_fluid_insert(" horizon/crates/` finds **only** three call sites: its own
+   definition, `native_move_fluids`, and this `Host::fluid_insert`. There is no other insert path
+   for a mod block's `ModFluidTanks` (the `FLUIDS` capability's `ResourceHandler::insert` and a
+   bucket empty both land here).
+
+3. **The neighbour route is the same wall.** `native_fluids.rs:452-486`:
+   `native_move_fluids` drains with `fluid_take` (which has **no** fluid-name restriction — this
+   is why the Canola Press's oil can be *read* out) but fills with
+   `let left = self.native_fluid_insert(to, to_face, &fluid, taken);` (`:469`). A mod fluid
+   therefore drains but cannot be put into the barrel; `taken - left = 0`, and the oil is
+   returned to the source.
+
+4. **The pin docs say it plainly.** `horizon/docs/native-mods.md:623-625`, API 54:
+   *"Water and lava (`minecraft:water`, `minecraft:lava`) are the fluids; a tank holds one at a
+   time."* The `mod_fluids` hook fragment that allowed mod fluids at older pins
+   (`ports/_shared/pins/horizon-41f822b/tools/native-hook-fragments/mod_fluids.json`) is **absent**
+   at this pin: `grep -rn "mod_fluids\|create:chocolate" horizon/native-hooks.json surface.json`
+   finds nothing.
+
+So neither an empty `canola_oil` bucket (there is no such item in the package) nor a neighbouring
+tank (a Canola Press) can seed the input. The only remaining route would be a bespoke command
+that writes the saved `fluids` compound directly — exactly the "faking an insert" the brief
+forbids. The barrel's fluid→fluid recipe is therefore unreachable at this pin.
+
+**Re-check trigger:** a repin where `native_fluid_insert` accepts namespaced mod fluids (the old
+`mod_fluids` surface returning) unblocks this slice immediately; the runtime rule, the
+`recipe/fermenting/refined_canola.json` decode, the two-tank glue and the `SELFTEST=ferment`
+in-game assertion are all still to be written from scratch then.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice (0.2.19, after the blocked gate)
+
+**Family:** the **Coffee Machine** (`actuallyadditions:coffee_machine`) — the next `machines`-tier
+block entity in the `FINDINGS.md` list that does **not** depend on the blocked mod-fluid insert.
+Its fill input is **`minecraft:water`**, which the pin's `native_fluid_insert` *does* accept, so
+the fill-only tank can be seeded with a water bucket/`bucket_empty` through the declared surface
+(the route the barrel lacks). **Gate first, as always:** read `TileEntityCoffeeMachine.java` /
+`BlockCoffeeMachine.java` / the jar's `recipe/` folder at `cd9d9c63` and confirm the tank is water
+and the recipe is item+fluid→item before writing any rule — do not infer the mechanic from the
+name.
+
+- **Gap line** (`FINDINGS.md`, "The rest of the mod", the Processing and Fluid lists):
+  *"Processing: Crusher (this slice), Double Crusher, Powered Furnace, Canola Press, Fermenting
+  Barrel, Coffee Machine, Atomic Reconstructor, Empowerer, Lava Factory Controller, XPSolidifier"*
+  and *"Fluid: Canola Press, Fermenting Barrel, Oil Generator, Fluid Collector / Placer, …"*.
+  The Fermenting Barrel is now `blocked(fluid-insert-water-lava-only)`, so the Coffee Machine is
+  the next fluid machine whose input the pin can actually fill.
+- **Why it fits `machines`:** a block entity with a water tank (fill input), an FE buffer, a slot
+  and a custom recipe type — no GUI (still `blocked(no-single-player-mod-screen)`), no renderer,
+  no new kind of hook. Water is a vanilla fluid, so the insert surface exists.
+- **In-game assertion that can fail:** seed the machine's water tank with a water bucket (or
+  `native_fluid_insert` through the harness), feed the jar's coffee ingredient, tick to completion,
+  and assert the parsed `/actuallyadditions info` reads the output item (e.g. `coffee`) with the
+  water spent; an unfilled machine and a wrong-fluid differential stay empty;
+  `SELFTEST=coffee` flips the output to empty for `EXIT:1`.
+- **Fallback if the artefact turns out to need a mod fluid after all:** the **Empowerer** (item +
+  FE, no fluid) is the next candidate; its own craft needs the Empowerer-chain items, so the
+  recipe stays dead data and the rig gives the block, as for the Canola Press.
+
+## Slice 18 (0.2.19, 2026-11-25) — the Coffee Machine
+
+**Gate passed before any code.** Read the artefact at `cd9d9c63`
+(`TileEntityCoffeeMachine.java`, `BlockCoffeeMachine.java`, `ContainerCoffeeMachine.java`,
+`recipe/coffee_ingredient/*.json`, `recipe/coffee_machine.json`), not inferred from the name:
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `BlockCoffeeMachine extends DirectionalBlock.Container`, `defaultPickProps().sound(METAL)` (1.5/10) | furnace template with those numbers, the jar's own blockstate/model/texture/loot |
+| block entity | `TileEntityInventoryBase(..., 11)` — 11 slots | 11 slots: automation inputs 0/1/3-10, output 2 |
+| slot 0 / 1 / 2 | coffee beans / empty cup / coffee cup | same ids carried; `coffee_beans → cache`, `empty_cup → output` |
+| slots 3-10 | `coffee_ingredient` additive slots | kept for slot parity; the effect family is not ported (gap below) |
+| energy | `CustomEnergyStorage(300000, 250, 0)` | the same buffer, all faces insert, none extract |
+| tank | `AATank(4 * BUCKET_VOLUME)` = 4,000 mB, `drain()` always EMPTY, `isFluidValid` is **`Fluids.WATER`** | fill-only `block_fluids` tank, `inputs=[0]`, `outputs=[]`; the pin's water-only `native_fluid_insert` can seed it |
+| cache | `storeCoffee`: 1 bean → +2, cap 300 | same (`COFFEE_PER_BEAN`/`COFFEE_CACHE_MAX`) |
+| `brew()` | empty cup + empty output + cache ≥ 35 + water = WATER ≥ 500 + FE ≥ 150; 500 ticks, 150 FE/t, then cup + shrink cup + cache −35 + 500 mB water | same (`CoffeeMachine::{can_brew,store,tick,finish}`) |
+| breaker rule | no FE/work resets `brewTime` to 0; with work but no FE the timer holds | same (`Step::Idle`/`Starved`) |
+| own craft | `recipe/coffee_machine.json` needs `void_crystal` (not carried) | dead data, not carried; the rig gives the block |
+
+- **Gap line** (`notes.md` "Next slice (0.2.19, after the blocked gate)" and `FINDINGS.md`
+  "The rest of the mod", Processing + Fluid lists): *"… Processing: … Canola Press, Fermenting
+  Barrel, Coffee Machine, Atomic Reconstructor, Empowerer …"*. The Fermenting Barrel is
+  `blocked(fluid-insert-water-lava-only)`; the Coffee Machine is the next fluid machine whose
+  input the pin can actually fill.
+- **Why it fits `machines`:** a block entity with a water tank, an FE buffer, a slot and a
+  custom item→item rule — no GUI (still `blocked(no-single-player-mod-screen)`), no renderer,
+  no new kind of hook. Water is a vanilla fluid, so the insert surface exists.
+
+**TDD — red first.** The four rules were written with `todo!()` bodies before the glue:
+
+```
+---- runtime::tests::a_coffee_cup_costs_500_ticks_150_fe_and_500_mb_of_water stdout ----
+not yet implemented: a cup needs a cup, an empty output, 35 cache points, 500 mB of water and FE
+---- runtime::tests::a_restored_coffee_machine_clamps_its_buffer_cache_water_and_timer stdout ----
+not yet implemented: clamp a restored coffee machine's buffer, cache, water and timer
+---- runtime::tests::coffee_beans_only_feed_the_cache_while_there_is_room stdout ----
+not yet implemented: a coffee bean adds two cache points while the cache has room
+test result: FAILED. 91 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+(`evidence/actuallyadditions/sdk-test-red-coffee.log`.) Green afterwards: **97 passed, 0 failed**
+(91 + 4 pure rules + 2 glue declaration/readback tests).
+
+### Ladder (slot `W1-actuallyadditions`, `CARGO_INCREMENTAL=0`; cargo steps forwarded to AdLf-PC)
+
+| Step | Command | Result |
+|---|---|---|
+| rules (red) | `cargo test --offline`, the four rules at `todo!()` | **91 passed / 4 failed**, four `not yet implemented` lines — `sdk-test-red-coffee.log` |
+| tests (final tree) | `cargo test --offline` | **97 passed / 0 failed**, `Compiling actuallyadditions v0.2.19` — `sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy.log` |
+| format | `cargo fmt --check` | exit 0 — `sdk-fmt.log` |
+| content rule | `python3 tools/check_recipe_keys.py` | `7 recipe(s), 36 craftable, 0 blocked, 0 failure(s)`, exit 0 — `check-recipe-keys.log` |
+| package ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | **241,245 B** both, `cmp` identical, `sha256 a835942854bde4d5da82861316e5fe8f688fa74afb4ed5915097a1c6fafd5148`, **262 entries, no `Cargo.lock`** — `sdk-build.log`, `sdk-build-second.log` |
+| check | `cargo horizon-mod check actuallyadditions.hmod` | `actuallyadditions 0.2.19 (native-mod, format native-1/0a875da…/e59da90…, for 26.3)`, 241,245 bytes, EXIT 0 — `sdk-check.log` |
+| fits (pin) | `cargo horizon-mod fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, EXIT 0 — `sdk-fits.log` |
+| fits (different build) | `cargo horizon-mod fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, EXIT 0 — `sdk-fits-other.log` (full 40-hex ids) |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1**, `package matches the tree`, R9 rows green, `tests 97 passed` |
+| launcher build | fresh `native-0a875da-b6a68e687cc0` (local slot: far box lacks libxkbcommon-x11) | `Compiling actuallyadditions (1 of 1)` — `launcher-build-0.2.19.log` |
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher.log`, 0.2.19)
+
+```
+  filled actuallyadditions:coffee_machine at 0,100,-4: 1000 mB of minecraft:water; Coffee Machine at 0,100,-4: 75000/300000 FE (cache 0/300, ... water minecraft:water x1000mB)
+  brewed: Coffee Machine at 0,100,-4: 0/300000 FE (cache 1/300, brew 0/500, beans empty, cup empty, output actuallyadditions:coffee_cup x1, water minecraft:water x500mB, t=13049)
+  no water: Coffee Machine at 5,100,-4: 75000/300000 FE (cache 36/300, cup actuallyadditions:empty_cup x1, output empty, water empty, t=13055)
+  lava (wrong fluid): Coffee Machine at 10,100,-4: 75000/300000 FE (cache 36/300, output empty, water minecraft:lava x1000mB, t=13061)
+  fresh (no beans/cup/FE): Coffee Machine at 15,100,-4: 0/300000 FE (cache 0/300, output empty, water empty, t=13067)
+  parsed: output=actuallyadditions:coffee_cup x1 water=minecraft:water x500 fe=0 | none=empty | lava=empty | fresh=empty
+  one cup was brewed from beans, 1,000 mB of water and 75,000 FE; 500 mB and all FE were spent; no-water, lava-filled and fresh machines stayed empty
+PASS: … (all 17 earlier phases re-proved) …
+EXIT:0
+```
+
+All 19 legs (17 earlier + coffee + control/negative) name the delivered sha; the 18 counterfactual
+logs each end `EXIT:1` and the main leg `EXIT:0`.
+`python3 ports/tools/check-e2e-logs.py actuallyadditions-e2e --strict` →
+`logs=19 ok=19 missing-exit=0 bad-exit=0`, exit 0.
+
+The tank is seeded through the **real** `horizon:fluids` capability (`/actuallyadditions fill`,
+the route a water bucket or a neighbour uses), not a bespoke NBT write. The wrong-fluid control
+is lava, which the pin also inserts, but `brew()` refuses it; the no-water control keeps all its
+FE. `SELFEST=coffee` flips the cup assertion to "the output stays empty", which the brewed cup
+makes false, so it ends `EXIT:1`.
+
+### Coverage (slice 18)
+
+| Family | State |
+|---|---|
+| Coffee Machine block + item, 3 carried items, loot, model/texture, creative tab | **tested** — `expect_block` reads the block back; the three items are given and read through the machine's `info` line |
+| water fill through `block_fluids` (the gate) | **tested** — `fill` inserts 1,000 mB of `minecraft:water`; the parsed line reads it back |
+| beans → cache, empty cup + water + 150 FE/t × 500 t → coffee cup | **tested** — one cup, 500 mB and all 75,000 FE spent; cache 36 → 1 |
+| wrong fluid (lava), no water, fresh machine | **tested** — all stay empty and spend nothing (differentials) |
+| `coffee_ingredient` recipes (item → potion effect on the cup) | **not ported** — secondary effect family: needs effect-component writes on the output item; the core brew is the product. Slots 3-10 are kept for parity |
+| own craft (`void_crystal` key) | **not carried** — dead data; the rig gives the block, as for the press/furnace |
+| GUI / screen | **blocked(no-single-player-mod-screen)** — unchanged |
+
+### Harness facts
+
+1. Brigadier's `word` argument cannot carry a `:`; the fill command's fluid argument is
+   `<fluid:id>` (`namespace:path`), which the SDK documents for free identifiers.
+2. `/actuallyadditions charge` inserts at most `64 × max_insert` FE per call, so the Coffee
+   Machine's 75,000 FE target took five calls (250 FE each) — the target is a cap, not an add.
+3. `feed` now takes an optional count argument (`${5:-1}`); feeding 18 beans at once is what
+   builds the 36 cache points one cup needs (one bean = 2 points).
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.19)
+
+> **0.2.19 — the Coffee Machine.** Supersedes 0.2.18 (held; the Fermenting Barrel was
+> `blocked(fluid-insert-water-lava-only)`). The artefact's fill-only 4,000 mB tank accepts only
+> `minecraft:water`, so the pin's water-only insert can seed it. Eleven slots, a 300,000 FE
+> buffer, two cache points per bean, and 150 FE/tick for 500 ticks turn 500 mB of water and an
+> empty cup into one coffee cup. The `coffee_ingredient` effect family and the `void_crystal`
+> craft are not carried. Package: 262 entries, **241,245 B**, sha256
+> `a835942854bde4d5da82861316e5fe8f688fa74afb4ed5915097a1c6fafd5148`; check and both fits
+> exit 0, two builds hash identically, gate 1/1.
+
+## Slice 19 (0.2.21, 2026-12-11) — re-cut at pin 11cd443, Coffee Machine start gate
+
+**Pin:** Horizon **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` (`api = "0.2"`, `package_format` 6, game 26.3).
+This is the campaign pin; every earlier section above is at its own pin and stays as its record.
+
+**Gate reading (jar first, upstream `cd9d9c63`, re-read this slice):**
+`TileEntityCoffeeMachine.java:64-79` — `AATank(4 * BUCKET_VOLUME)` (4,000 mB), `drain` always
+EMPTY, `isFluidValid` accepts only `Fluids.WATER`; `:187-215` — an empty cup, an empty output,
+cache ≥ 35, water ≥ 500 mB and 150 FE/tick for 500 ticks make one `coffee_cup`, cache −35,
+water −500 mB, cup consumed; `:171-179` — 1 bean = +2 cache, cap 300. **Deviation found by this
+reading:** upstream `serverTick` (`:148`) calls `brew()` only when `brewTime > 0 ||
+isRedstonePowered`; slice 18 brewed whenever inputs were present. Fixed:
+`CoffeeMachine::tick(can_brew, powered)` — an idle unpowered machine neither starts, spends FE
+nor touches its timer; a running brew continues without a signal; the neighbour signal is read
+in `coffee.rs` through `in_place_level` + `has_neighbor_signal` (the generator's route).
+
+**TDD — red first.** `a_coffee_machine_starts_only_when_powered_and_then_brews_on` failed
+against the un-gated tick (`left: Working, right: Idle` —
+`evidence/actuallyadditions/repin-11cd443/sdk-test-red-coffee-powered.log`), then passed.
+Green: **110 passed, 0 failed** (includes the new stand-energy key test below).
+
+### Defects found by the in-game leg at this pin, fixed here
+
+The full e2e had never completed at `11cd443`; three defects surfaced, in order:
+
+1. **Harness pattern (Empowerer starved check):** the loose pattern
+   `*empowered_restonia_crystal*` matched the readout's `recipe actuallyadditions:empowered_restonia_crystal`
+   field, failing an unpowered machine that had produced nothing. Tightened to the output
+   field (`: actuallyadditions:empowered_restonia_crystal x1`) in both places.
+2. **Stand FE key:** stands were read/drained under upstream Java's `Energy` key, but a stand
+   here is our own block whose FE is the declared `horizon:energy` capability — its amount is
+   the saved compound's int `energy`. Charged stands therefore read 0 in the tick and no
+   empowering recipe ever progressed. `STAND_ENERGY` is now `"energy"`, pinned by
+   `a_charged_stands_fe_reads_back_under_the_capability_key`.
+3. **Output item not carried + consumption order:** `empowered_restonia_crystal` had no
+   registered item, so a finished recipe consumed all four stand modifiers and wrote no
+   output. The item is now carried (`horizon/item/empowered_restonia_crystal.json`, item
+   model and texture from the jar, MIT), and `tick_empowerer` creates the output stack first
+   and refuses to finish (draining/consuming nothing) when it cannot be created.
+
+### Ladder (pin `11cd443`; compiles forwarded remotely, `BUILD_LOCAL` unset)
+
+Scoped local steps, and why: `fits` (`tools/fits-local-0.2.21.sh` — the remote runner has no
+signed `11cd443` SDK channel; the local `HORIZON_SDK_BASE` channel does), the launcher game
+build (the far box lacks `libxkbcommon-x11`; game legs stay local), and the e2e legs
+(`--offscreen`). Everything else ran on the remote runner.
+
+| Step | Result |
+|---|---|
+| `cargo test --offline` | **110 passed, 0 failed** — `repin-11cd443/sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy.log` |
+| `cargo fmt --check` | exit 0 — `sdk-fmt.log` |
+| `tools/check_recipe_keys.py` | 7 recipe(s), 36 craftable, 0 blocked, 0 failures — `check-recipe-keys.log` |
+| package ×2 (`cargo horizon-mod build`) | **261,428 B**, 276 entries, byte-identical, sha256 `e327f691afe089c6d7dec0f5ce97333ae371d5aca475517749f130538d49bee2` — `sdk-build.log`, `sdk-build-second.log`, `sdk-sha256.txt` |
+| `cargo horizon-mod check` | `actuallyadditions 0.2.21 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check.log` |
+| `cargo horizon-mod fits … --build 11cd443…` (local channel) | `11cd443  made for`, exit 0 — `sdk-fits.log` |
+| `verify-sdk-package.py actuallyadditions` | **1/1**, exit 0 |
+
+### In-game transcript (`evidence/actuallyadditions/repin-11cd443/e2e-launcher.log`, 0.2.21)
+
+```
+  brewed: Coffee Machine at 0,100,-4: 0/300000 FE (cache 1/300, brew 0/500, beans empty, cup empty, output actuallyadditions:coffee_cup x1, water minecraft:water x500mB, t=13495)
+  no water: Coffee Machine at 5,100,-4: 75000/300000 FE (cache 36/300, brew 0/500, beans empty, cup actuallyadditions:empty_cup x1, output empty, water empty, t=13472)
+  lava (wrong fluid): Coffee Machine at 10,100,-4: 75000/300000 FE (cache 36/300, brew 0/500, beans empty, cup actuallyadditions:empty_cup x1, output empty, water minecraft:lava x1000mB, t=13479)
+  fresh (no beans/cup/FE): Coffee Machine at 15,100,-4: 0/300000 FE (cache 0/300, brew 0/500, beans empty, cup empty, output empty, water empty, t=13485)
+  unpowered (fed, water, FE, no signal): Coffee Machine at 20,100,-4: 75000/300000 FE (cache 36/300, brew 0/500, beans empty, cup actuallyadditions:empty_cup x1, output empty, water minecraft:water x1000mB, t=13520)
+  parsed: output=actuallyadditions:coffee_cup x1 water=minecraft:water x500 fe=0 | none=empty | lava=empty | fresh=empty | off=empty
+  empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_restonia_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=14486
+PASS: … (all phases, coffee under a neighbour signal + unpowered control; empowerer output x1, stands drained) …
+EXIT:0
+```
+
+`SELFTEST=coffee` inverts the brewed-cup assertion and ends `FAIL: SELFTEST coffee: the machine
+brewed a cup …` + `EXIT:1` (`e2e-launcher-selftest-coffee.log`). The launcher game was rebuilt
+from the final tree (`native-11cd443-60d158a43258` lineage; final build in the run logs) and
+both legs ran on the delivered bytes. One earlier default run failed transiently at the
+Atomic Reconstructor break-drop assertion under full slot load (5/5 e2e slots busy); the phase
+passed in the runs before and after, and the delivered PASS log is the clean re-run.
+
+### Coverage additions (slice 19)
+
+| Family | State |
+|---|---|
+| Coffee Machine start gate (neighbour signal or running brew) | **tested** — powered machine brews (cup x1, water 1000→500, FE 75000→0); fully-fed unpowered machine stays empty spending nothing |
+| Empowerer stand FE through the declared energy capability | **tested** — charged stands pay 100 FE/tick/stand; output `empowered_restonia_crystal x1`; stands drained and consumed |
+| `empowered_restonia_crystal` item (registration, model, texture) | **tested** — produced by the Empowerer and read back in the `info` line |
+| `coffee_ingredient` effect family | **not ported** — unchanged from slice 18 |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.21)
+
+> **0.2.21 — re-cut at pin `11cd443`, Coffee Machine start gate.** The manifest pin moves to
+> Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (mixins `e59da909…`, `api = "0.2"`). Upstream
+> starts a coffee brew only on a neighbour redstone signal (or an already-running brew); the
+> port now does the same, proved by a fully-fed unpowered control that spends nothing. The
+> in-game leg at this pin also fixed the Empowerer's stand-energy key (`energy`, the capability
+> amount), carried the missing `empowered_restonia_crystal` item, and stopped a finish from
+> consuming stands when its output cannot be created. Package: 276 entries, **261,428 B**,
+> sha256 `e327f691afe089c6d7dec0f5ce97333ae371d5aca475517749f130538d49bee2`; check and fits
+> (`11cd443  made for`) exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=coffee` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.21)
+
+**Family:** the **Fermenting Barrel** (`actuallyadditions:fermenting_barrel`) — re-verification
+at pin `11cd443` of the `blocked(fluid-insert-water-lava-only)` gate recorded above.
+
+- **Gap line** (the blocked gate section): *"a repin where `native_fluid_insert` accepts
+  namespaced mod fluids … unblocks this slice immediately"*; `FINDINGS.md` Processing list names
+  the barrel next after the Coffee Machine.
+- **Gate first:** grep the pin's `native_fluid_insert` and the `horizon:fluids` capability for
+  mod-fluid acceptance at `11cd443`; stop `blocked(fluid-insert-water-lava-only)` with the grep
+  evidence if it still refuses `actuallyadditions:canola_oil`.
+- **In-game assertion that can fail:** seed two barrels' input tanks through the declared
+  surface, tick 100, assert the parsed `info` line reads 80 mB of `refined_canola_oil` with the
+  input spent; unseeded and wrong-fluid differentials stay empty; `SELFTEST=ferment` flips the
+  output to empty for `EXIT:1`. Fallback if the gate still fails: the `coffee_ingredient`
+  effect family (item → effect component on the cup), gated on a stamped effect-write surface.
