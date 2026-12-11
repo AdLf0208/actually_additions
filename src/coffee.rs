@@ -11,23 +11,27 @@
 //! the pin's `native_fluid_insert` (water/lava only) can seed it through the real
 //! `horizon:fluids` capability — unlike the Fermenting Barrel's mod-fluid input, which is
 //! `blocked(fluid-insert-water-lava-only)`. The `coffee_ingredient` effect family (item →
-//! potion effect on the cup) and the block's own craft (needs `void_crystal`) are not carried.
+//! potion effect on the cup) is carried since slice 21 (0.2.23): effects ride the cup stack's
+//! `minecraft:custom_data` and apply on drink. The block's own craft (needs `void_crystal`)
+//! is not carried.
 
 use std::sync::OnceLock;
 
 use mod_api::{
-    self, BlockClick, BlockEntityEvent, BlockEntityPart, BlockEntityTickEvent,
-    BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, Compound, FLUIDS, FluidResource,
-    FluidStack, HostTransaction, InteractionResult, ItemKey, ItemPart, ItemPlace, ItemResource,
-    ItemStack, LevelRef, LevelSide, ModContainer, ModEnergyBuffer, ModFluidTanks,
-    OnBlockPlacedByEvent, Registrar, ServerHost, Tag, Text,
+    self, ActiveEffect, BlockClick, BlockEntityEvent, BlockEntityPart, BlockEntityTickEvent,
+    BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, ClientHost, Compound, FLUIDS,
+    FluidResource, FluidStack, Host, HostTransaction, InteractionResult, ItemKey, ItemPart,
+    ItemPlace, ItemResource, ItemStack, LevelRef, LevelSide, LivingEntityUseItemFinishEvent,
+    ModContainer, ModEnergyBuffer, ModFluidTanks, OnBlockPlacedByEvent, Registrar, ServerHost, Tag,
+    Text, UseAnimation, UseAnimationEvent, UseDurationEvent,
 };
 
 use mod_api::Identifier;
 
 use crate::runtime::{
     COFFEE_CACHE_MAX, COFFEE_CAPACITY, COFFEE_MAX_INSERT, COFFEE_TANK_CAPACITY_MB, COFFEE_TICKS,
-    CoffeeMachine, Step, clamp_energy, restored_coffee_machine,
+    CoffeeMachine, Step, StoredCoffeeEffect, add_coffee_effects, clamp_energy,
+    coffee_ingredient_recipe, drink_effects, restored_coffee_machine,
 };
 
 /// The Coffee Machine block (`ActuallyBlocks.COFFEE_MACHINE`).
@@ -40,8 +44,16 @@ const SLOT_BEANS: usize = 0;
 const SLOT_CUP: usize = 1;
 /// Slot 2: the finished coffee cup.
 const SLOT_OUTPUT: usize = 2;
-/// Slots 3-10: optional `coffee_ingredient` additives (not ported; kept for slot parity).
+/// Slots 3-10: optional `coffee_ingredient` additives (slice 21, 0.2.23).
 const SLOT_INGREDIENT_START: usize = 3;
+/// The last ingredient slot (`TileEntityCoffeeMachine.brew` loops `3..inv.getSlots()`).
+const SLOT_INGREDIENT_END: usize = 11;
+/// Upstream `ItemCoffee`: the cup is a food with `durability(3)` — three drinks, then an
+/// empty cup. Also vanilla's food/drink use time, 32 ticks.
+const COFFEE_CUP_MAX_DAMAGE: u32 = 3;
+/// The vanilla component the cup's effects live in, upstream's own carrier
+/// (`MethodHandler.addEffectToStack` writes `DataComponents.CUSTOM_DATA`).
+const CUSTOM_DATA: &str = "minecraft:custom_data";
 /// Upstream `super(..., 11)` in the tile entity constructor.
 const COFFEE_SLOTS: usize = 11;
 /// Vanilla's stack limit, for an item this world does not know.
@@ -51,7 +63,7 @@ const BEANS: &str = "actuallyadditions:coffee_beans";
 /// The one item that may enter slot 1 (`ActuallyItems.EMPTY_CUP`).
 const CUP: &str = "actuallyadditions:empty_cup";
 /// The output (`ActuallyItems.COFFEE_CUP`).
-const COFFEE_CUP: &str = "actuallyadditions:coffee_cup";
+pub(crate) const COFFEE_CUP: &str = "actuallyadditions:coffee_cup";
 
 /// Declare the Coffee Machine: its block entity type and Part, eleven slots, a 300,000 FE
 /// buffer and a fill-only 4,000 mB water tank on every face.
@@ -68,6 +80,10 @@ pub(crate) fn declare(r: &mut dyn Registrar) {
     let item = r.item_key(COFFEE_MACHINE);
     r.item_part(item, CoffeeItemPart);
     let _ = COFFEE_ITEM.set(item);
+
+    // Slice 21 (0.2.23): the finished cup is drunk over 32 ticks (`ItemCoffee`'s food).
+    let cup = r.item_key(COFFEE_CUP);
+    r.item_part(cup, CoffeeCupPart);
 
     if let Err(error) = r.block_entity_part(&kind, CoffeePart) {
         let _ = error;
@@ -197,6 +213,252 @@ pub(crate) fn write_coffee(saved: &mut Tag, state: &CoffeeMachine) {
     write_tank(saved, &state.water_fluid, state.water_mb);
 }
 
+/// The effects a cup stack carries, read from its `minecraft:custom_data` in upstream's
+/// shape (`MethodHandler.getEffectsFromStack`): `Counter` plus `"1"`, `"2"`, … each
+/// `{ID, Duration, Amplifier}`, read back counter-first. An absent or malformed entry is
+/// skipped (upstream defaults a missing id to speed; the port's stacks only ever carry
+/// well-formed entries, and a hand-edited one must not invent an effect).
+pub(crate) fn stored_effects_of(stack: &ItemStack) -> Vec<StoredCoffeeEffect> {
+    let Some(patch) = stack.components() else {
+        return Vec::new();
+    };
+    let Some(Tag::Compound(data)) = patch.as_nbt().get(&CUSTOM_DATA.into()) else {
+        return Vec::new();
+    };
+    let counter = match data.get(&"Counter".into()) {
+        Some(Tag::Int(value)) => (*value).max(0),
+        _ => return Vec::new(),
+    };
+    const KEYS: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "8"];
+    let mut stored = Vec::new();
+    for index in (1..=counter).rev() {
+        let Some(key) = KEYS.get((index - 1) as usize) else {
+            continue;
+        };
+        let Some(Tag::Compound(entry)) = data.get(&(*key).into()) else {
+            continue;
+        };
+        let (Some(Tag::String(id)), Some(Tag::Int(duration)), Some(amplifier)) = (
+            entry.get(&"ID".into()),
+            entry.get(&"Duration".into()),
+            match entry.get(&"Amplifier".into()) {
+                Some(Tag::Int(value)) => Some(*value),
+                Some(Tag::Byte(value)) => Some(i32::from(*value)),
+                _ => None,
+            },
+        ) else {
+            continue;
+        };
+        stored.push(StoredCoffeeEffect {
+            effect: id.to_string_lossy(),
+            duration_seconds: *duration,
+            amplifier,
+        });
+    }
+    stored
+}
+
+/// `stack` carrying `stored` in its `minecraft:custom_data`, upstream
+/// `MethodHandler.addEffectToStack`'s shape. A cup with no effects is returned plain: no
+/// ingredient means no component, exactly the differential the e2e reads.
+fn cup_with_effects(mut stack: ItemStack, stored: &[StoredCoffeeEffect]) -> ItemStack {
+    if stored.is_empty() {
+        return stack;
+    }
+    const KEYS: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "8"];
+    let mut data = Compound::new();
+    data.insert("Counter".into(), Tag::Int(stored.len() as i32));
+    for (index, effect) in stored.iter().enumerate() {
+        let Some(key) = KEYS.get(index) else {
+            break;
+        };
+        let mut entry = Compound::new();
+        entry.insert("ID".into(), Tag::String(effect.effect.as_str().into()));
+        entry.insert("Duration".into(), Tag::Int(effect.duration_seconds));
+        entry.insert("Amplifier".into(), Tag::Int(effect.amplifier));
+        data.insert((*key).into(), Tag::Compound(entry));
+    }
+    let mut patch = Compound::new();
+    patch.insert(CUSTOM_DATA.into(), Tag::Compound(data));
+    let _ = stack.apply_components(&patch);
+    stack
+}
+
+/// Spend one ingredient from `slot` after a worked merge: shrink by one, returning the
+/// crafting remainder for the one ingredient that has one (a milk bucket leaves a bucket;
+/// upstream `StackUtil.shrinkForContainer`).
+fn spend_ingredient(
+    host: &mut dyn ServerHost,
+    items: &mut [Option<ItemStack>],
+    slot: usize,
+    item_id: &str,
+) {
+    let Some(stack) = items.get_mut(slot).and_then(Option::take) else {
+        return;
+    };
+    if let Some(left) = stack.shrink(1) {
+        items[slot] = Some(left);
+        return;
+    }
+    if item_id == "minecraft:milk_bucket"
+        && let Some(id) = Identifier::parse("minecraft:bucket").ok()
+        && let Some(key) = host.item_key(&id)
+        && let Some(bucket) = ItemStack::new(key, 1)
+    {
+        items[slot] = Some(bucket);
+    }
+}
+
+/// One line naming the effects a cup carries, for the harness readouts.
+pub(crate) fn effects_of(stack: &ItemStack) -> String {
+    let stored = stored_effects_of(stack);
+    if stored.is_empty() {
+        return "none".to_owned();
+    }
+    stored
+        .iter()
+        .map(|effect| {
+            format!(
+                "{} {}s amp{}",
+                effect.effect, effect.duration_seconds, effect.amplifier
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Upstream `ItemCoffee.finishUsingItem` + `applyPotionEffectsFromStack`, on
+/// `LivingEntityUseItemEvent.Finish`: the drinking player gains each stored effect at
+/// `duration_seconds * 20` ticks, and the cup takes one damage of its three — the third
+/// drink leaves an empty cup in the hand. Server only (the client predicts the same
+/// vanilla finish; the world changes here).
+pub(crate) fn on_use_finish(
+    host: &mut dyn ServerHost,
+    event: &mut LivingEntityUseItemFinishEvent<'_>,
+) {
+    if event.entity.is_some() {
+        return;
+    }
+    let stack = event.stack;
+    if stack.item().id(&*host) != COFFEE_CUP {
+        return;
+    }
+    let stored = stored_effects_of(stack);
+    if !stored.is_empty()
+        && let Some(player) = host.players().acting_player()
+        && let Some(living) = host.living(player.entity())
+    {
+        for drink in drink_effects(&stored) {
+            if let Some(key) = host.effect_key(&drink.effect) {
+                let effect = ActiveEffect::new(
+                    key,
+                    drink.duration_seconds,
+                    drink.amplifier,
+                    false,
+                    true,
+                    true,
+                );
+                let _ = living.add_effect(host, &effect);
+            }
+        }
+    }
+    let damage = stack.damage();
+    if damage + 1 >= COFFEE_CUP_MAX_DAMAGE {
+        if let Some(id) = Identifier::parse(CUP).ok()
+            && let Some(key) = host.item_key(&id)
+            && let Some(empty) = ItemStack::new(key, stack.count())
+        {
+            *event.result = Some(empty);
+        }
+    } else {
+        let mut patch = Compound::new();
+        patch.insert("minecraft:damage".into(), Tag::Int((damage + 1) as i32));
+        let mut next = stack.clone();
+        if next.apply_components(&patch).is_ok() {
+            *event.result = Some(next);
+        }
+    }
+}
+
+/// The cup Part: drunk over 32 ticks with the drink animation (`ItemCoffee`'s food:
+/// `alwaysEdible`, nutrition 8, `UseAnim.DRINK`). The food's nutrition is not applied —
+/// recorded as a deviation in `notes.md`; the effect family is this slice's scope.
+pub(crate) struct CoffeeCupPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for CoffeeCupPart {
+    fn use_duration(&self, _host: &dyn Host, event: &mut UseDurationEvent<'_>) {
+        event.duration = 32;
+    }
+
+    fn use_animation(&self, _host: &dyn ClientHost, event: &mut UseAnimationEvent<'_>) {
+        *event.animation = UseAnimation::Drink;
+    }
+}
+
+/// `/actuallyadditions take <pos> <slot>`: move a whole stack out of a Coffee Machine slot
+/// into the acting player's inventory, components intact (the GUI's output slot, which
+/// `blocked(no-single-player-mod-screen)` keeps closed). One transaction: the slot pays
+/// the full stack or nothing moves.
+pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return "no level".to_owned();
+    };
+    let Some(kind) = level.block(&*host, pos).map(|key| key.id(&*host)) else {
+        return "no block".to_owned();
+    };
+    if kind != COFFEE_MACHINE {
+        return format!(
+            "{kind} at {},{},{} has no take slot",
+            pos[0], pos[1], pos[2]
+        );
+    }
+    let Some(player) = host.players().acting_player() else {
+        return "no acting player".to_owned();
+    };
+    let source = ItemPlace::BlockEntity {
+        level,
+        pos,
+        side: None,
+        slot: slot as usize,
+    };
+    let Some(resource) = source.resource(&mut *host) else {
+        return format!("slot {slot} at {},{},{} is empty", pos[0], pos[1], pos[2]);
+    };
+    let count = source.amount(&mut *host);
+    let taken_id = resource
+        .to_stack(1)
+        .map(|stack| stack.item().id(&*host))
+        .unwrap_or_default();
+    let taken_effects = resource
+        .to_stack(1)
+        .map(|stack| effects_of(&stack))
+        .unwrap_or_default();
+    let uuid = player.uuid();
+    let moved = host.transaction(|host, tx| -> Result<i32, ()> {
+        if source.extract(host, tx, &resource, count) != count {
+            return Err(());
+        }
+        for slot in 0..36 {
+            let place = ItemPlace::PlayerSlot { player: uuid, slot };
+            if place.insert(host, tx, &resource, count) == count {
+                return Ok(slot);
+            }
+        }
+        Err(())
+    });
+    match moved {
+        Ok(player_slot) => format!(
+            "took {taken_id} x{count} (effects {taken_effects}) from {kind} at {},{},{} slot {slot} into player slot {player_slot}",
+            pos[0], pos[1], pos[2]
+        ),
+        _ => format!(
+            "could not take slot {slot} at {},{},{} into the player's inventory",
+            pos[0], pos[1], pos[2]
+        ),
+    }
+}
+
 /// The report line the harness parses. Every field is a parsed value, never an error string.
 pub(crate) fn line(
     pos: [i32; 3],
@@ -276,10 +538,26 @@ fn tick_coffee(
             && let Some(key) = host.item_key(&id)
             && let Some(output) = ItemStack::new(key, 1)
         {
-            items[SLOT_OUTPUT] = Some(output);
+            // Upstream `brew()` at the finish: every ingredient slot with a
+            // `coffee_ingredient` recipe adds its effects to the output cup and is spent
+            // only when the merge worked (`recipeHolder.value().effect(output)`).
+            let mut stored: Vec<StoredCoffeeEffect> = Vec::new();
+            for slot in SLOT_INGREDIENT_START..SLOT_INGREDIENT_END.min(items.len()) {
+                let Some(stack) = items[slot].as_ref() else {
+                    continue;
+                };
+                let item_id = stack.item().id(&*host);
+                let Some(recipe) = coffee_ingredient_recipe(&item_id) else {
+                    continue;
+                };
+                if !add_coffee_effects(&mut stored, recipe) {
+                    continue;
+                }
+                spend_ingredient(host, items, slot, &item_id);
+            }
+            items[SLOT_OUTPUT] = Some(cup_with_effects(output, &stored));
         }
     }
-    // The ingredient slots are not ported; if a stack is put there it is left untouched.
     debug_assert!(items.len() >= SLOT_INGREDIENT_START);
     write_coffee(saved, &state);
     state != before
@@ -311,28 +589,34 @@ fn coffee_click(
         return Some(InteractionResult::Success);
     };
     let id = held.item().id(&*host);
-    let slot = if id == BEANS {
-        Some(SLOT_BEANS)
-    } else if id == CUP {
-        Some(SLOT_CUP)
-    } else {
-        // The ingredient slots exist for parity; an item with no `coffee_ingredient` recipe
-        // would be dead weight, so only a recognized additive could enter them. This slice
-        // carries no additive recipes, so there is nothing to insert there.
-        None
-    };
-    let Some(slot) = slot else {
-        let line = format!("{id} has no use in the Coffee Machine");
-        if let Some(player) = host.player(click.player) {
-            let _ = player.action_bar(host, Text::literal(line));
-        }
-        return Some(InteractionResult::Success);
-    };
     let hand = ItemPlace::PlayerHand {
         player: click.player,
         hand: click.hand,
     };
-    insert_from_hand(host, level, pos, held, &hand, slot);
+    if let Some(slot) = if id == BEANS {
+        Some(SLOT_BEANS)
+    } else if id == CUP {
+        Some(SLOT_CUP)
+    } else {
+        None
+    } {
+        insert_from_hand(host, level, pos, held, &hand, slot);
+        return Some(InteractionResult::Success);
+    }
+    if coffee_ingredient_recipe(&id).is_some() {
+        // Slots 3-10, first that takes it (upstream's container acceptor opens every
+        // ingredient slot to a recognised `coffee_ingredient`).
+        for slot in SLOT_INGREDIENT_START..SLOT_INGREDIENT_END {
+            if insert_from_hand(host, level, pos, held, &hand, slot) > 0 {
+                break;
+            }
+        }
+        return Some(InteractionResult::Success);
+    }
+    let line = format!("{id} has no use in the Coffee Machine");
+    if let Some(player) = host.player(click.player) {
+        let _ = player.action_bar(host, Text::literal(line));
+    }
     Some(InteractionResult::Success)
 }
 

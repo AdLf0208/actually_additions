@@ -2673,6 +2673,12 @@ pub(crate) fn declare_commands(commands: &mut Vec<Command>) {
         "actuallyadditions fill <pos:block_pos> <fluid:id> <amount:integer>",
         OPERATOR_LEVEL,
     ));
+    // `take` moves a Coffee Machine output stack into the player's inventory (the GUI slot
+    // `blocked(no-single-player-mod-screen)` keeps closed), components intact.
+    commands.push(Command::op(
+        "actuallyadditions take <pos:block_pos> <slot:integer>",
+        OPERATOR_LEVEL,
+    ));
 }
 
 /// The level `/actuallyadditions info` is registered at: 2, the game master level
@@ -2929,6 +2935,16 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             } else {
                 crate::coffee::fill_block(host, *pos, fluid, *amount)
             };
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "take" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::Integer(slot)) = event.command.argument("slot") else {
+                return Flow::Continue;
+            };
+            let line = crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0));
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,
@@ -3719,8 +3735,12 @@ mod tests {
         declare_commands(&mut commands);
         assert_eq!(
             commands.len(),
-            4,
-            "info, charge, the auto-split toggle and the Coffee Machine's fluid fill"
+            5,
+            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill and its output take"
+        );
+        assert_eq!(
+            commands[4].usage, "actuallyadditions take <pos:block_pos> <slot:integer>",
+            "the harness take of a machine slot into the player's inventory"
         );
         assert_eq!(
             commands[0].usage, "actuallyadditions info <pos:block_pos>",

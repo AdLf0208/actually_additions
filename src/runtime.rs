@@ -991,9 +991,10 @@ pub fn restored_canola_press(energy: i32, progress: i32, fluid: &str, mb: i32) -
 
 /// The Coffee Machine's saved state (`TileEntityCoffeeMachine.java:83-88` at `cd9d9c63`): a
 /// 300,000 FE buffer, a coffee-point cache, a fill-only water tank and one 500-tick brew timer.
-/// The eight ingredient slots and the `coffee_ingredient` effect recipes are a separate family;
-/// this slice ports the core cup: beans → cache, water + cache + FE → coffee cup, started —
-/// as upstream `serverTick` requires — by a neighbour signal or an already-running brew.
+/// The eight ingredient slots carry the `coffee_ingredient` effect recipes (slice 21, 0.2.23:
+/// `COFFEE_INGREDIENTS` below); this state covers the core cup: beans → cache, water + cache +
+/// FE → coffee cup, started — as upstream `serverTick` requires — by a neighbour signal or an
+/// already-running brew.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CoffeeMachine {
     pub energy: i32,
@@ -1088,6 +1089,172 @@ pub fn restored_coffee_machine(
             (brew_time as u32).min(COFFEE_TICKS - 1)
         },
     }
+}
+
+/// One effect a `coffee_ingredient` recipe puts on the cup (`EffectInstance` in
+/// `CoffeeIngredientRecipe.java`): the effect id, its duration in **seconds** as the jar's
+/// recipe files write it, and its amplifier. Drinking multiplies the seconds by 20
+/// (`ItemCoffee.applyPotionEffectsFromStack`: `effect.getDuration() * 20` ticks).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoffeeEffect {
+    pub effect: &'static str,
+    pub duration_seconds: i32,
+    pub amplifier: i32,
+}
+
+/// One carried `recipe/coffee_ingredient/*.json` from the jar (type
+/// `actuallyadditions:coffee_ingredient`): an ingredient item, the effects it adds, and
+/// `max_amplifier`. The jar's ninth file, `milk_tagged`, keys on the NeoForge `c:milk` tag,
+/// which this port does not carry; the `milk_bucket` recipe below covers the same bucket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoffeeIngredientRecipe {
+    /// The ingredient item id (`ingredient.item` in the recipe file).
+    pub ingredient: &'static str,
+    /// The effects it adds (`effects[]`); empty for milk, whose `effect()` spends the
+    /// bucket and adds nothing (`ItemCoffee.MilkIngredient`).
+    pub effects: &'static [CoffeeEffect],
+    /// `max_amplifier` from the recipe file.
+    pub max_amplifier: i32,
+}
+
+/// The eight item-keyed `coffee_ingredient` recipes the jar ships, byte-derived from
+/// `data/actuallyadditions/recipe/coffee_ingredient/*.json`.
+pub const COFFEE_INGREDIENTS: &[CoffeeIngredientRecipe] = &[
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:blaze_powder",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:strength",
+            duration_seconds: 15,
+            amplifier: 0,
+        }],
+        max_amplifier: 4,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:fermented_spider_eye",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:invisibility",
+            duration_seconds: 25,
+            amplifier: 0,
+        }],
+        max_amplifier: 2,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:ghast_tear",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:regeneration",
+            duration_seconds: 5,
+            amplifier: 0,
+        }],
+        max_amplifier: 3,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:golden_carrot",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:night_vision",
+            duration_seconds: 30,
+            amplifier: 0,
+        }],
+        max_amplifier: 2,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:magma_cream",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:fire_resistance",
+            duration_seconds: 20,
+            amplifier: 0,
+        }],
+        max_amplifier: 2,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:milk_bucket",
+        effects: &[],
+        max_amplifier: 0,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:pufferfish",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:water_breathing",
+            duration_seconds: 10,
+            amplifier: 0,
+        }],
+        max_amplifier: 2,
+    },
+    CoffeeIngredientRecipe {
+        ingredient: "minecraft:sugar",
+        effects: &[CoffeeEffect {
+            effect: "minecraft:speed",
+            duration_seconds: 30,
+            amplifier: 0,
+        }],
+        max_amplifier: 4,
+    },
+];
+
+/// The `coffee_ingredient` recipe for an item id, as `ItemCoffee.getIngredientRecipeFromStack`
+/// finds the first matching recipe: only the exact ingredient items above qualify.
+#[must_use]
+pub fn coffee_ingredient_recipe(item: &str) -> Option<&'static CoffeeIngredientRecipe> {
+    COFFEE_INGREDIENTS
+        .iter()
+        .find(|recipe| recipe.ingredient == item)
+}
+
+/// An effect as stored on a cup (`MethodHandler.addEffectToStack`): effect id, duration in
+/// seconds, amplifier. This is the shape the cup's `minecraft:custom_data` carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredCoffeeEffect {
+    pub effect: String,
+    pub duration_seconds: i32,
+    pub amplifier: i32,
+}
+
+/// Add one ingredient's effects to a cup's stored list, upstream
+/// `MethodHandler.addRecipeEffectToStack` + `addEffectProperties(stack, effect, false, true)`:
+/// a new effect is appended as-is; an effect already present merges only while its amplifier
+/// is below `max_amplifier - 1`, gaining `effect.amplifier` (or 1 when that is 0) and keeping
+/// its duration. Returns whether the ingredient was spent (`worked` upstream): a merge at the
+/// cap is not spent, and milk — no effects — is always spent.
+pub fn add_coffee_effects(
+    stored: &mut Vec<StoredCoffeeEffect>,
+    recipe: &CoffeeIngredientRecipe,
+) -> bool {
+    let mut worked = recipe.effects.is_empty();
+    for effect in recipe.effects {
+        match stored.iter_mut().find(|held| held.effect == effect.effect) {
+            Some(held) if held.amplifier < recipe.max_amplifier - 1 => {
+                held.amplifier += if effect.amplifier > 0 {
+                    effect.amplifier
+                } else {
+                    1
+                };
+                worked = true;
+            }
+            Some(_) => {}
+            None => {
+                stored.push(StoredCoffeeEffect {
+                    effect: effect.effect.to_owned(),
+                    duration_seconds: effect.duration_seconds,
+                    amplifier: effect.amplifier,
+                });
+                worked = true;
+            }
+        }
+    }
+    worked
+}
+
+/// What drinking a cup applies (`ItemCoffee.applyPotionEffectsFromStack`): each stored effect
+/// with its duration in seconds multiplied by 20 ticks.
+#[must_use]
+pub fn drink_effects(stored: &[StoredCoffeeEffect]) -> Vec<StoredCoffeeEffect> {
+    stored
+        .iter()
+        .map(|effect| StoredCoffeeEffect {
+            effect: effect.effect.clone(),
+            duration_seconds: effect.duration_seconds * 20,
+            amplifier: effect.amplifier,
+        })
+        .collect()
 }
 
 /// The Fermenting Barrel's saved state (`TileEntityFermentingBarrel.java:207-209` at
@@ -3803,6 +3970,96 @@ mod tests {
         assert_eq!(COFFEE_CAPACITY, 300_000);
         assert_eq!(COFFEE_MAX_INSERT, 250);
         assert_eq!(COFFEE_TANK_CAPACITY_MB, 4_000);
+    }
+
+    #[test]
+    fn a_fermented_spider_eye_is_a_coffee_ingredient_giving_invisibility() {
+        let recipe = coffee_ingredient_recipe("minecraft:fermented_spider_eye")
+            .expect("the jar's fermented_spider_eye coffee recipe");
+        assert_eq!(recipe.max_amplifier, 2);
+        assert_eq!(
+            recipe.effects,
+            &[CoffeeEffect {
+                effect: "minecraft:invisibility",
+                duration_seconds: 25,
+                amplifier: 0,
+            }]
+        );
+        assert!(
+            coffee_ingredient_recipe("minecraft:stone").is_none(),
+            "an item with no coffee_ingredient recipe is not an ingredient"
+        );
+        assert!(
+            coffee_ingredient_recipe("actuallyadditions:coffee_beans").is_none(),
+            "beans feed the cache, they are not an ingredient"
+        );
+    }
+
+    #[test]
+    fn ingredient_effects_merge_by_amplifier_and_stop_at_the_recipe_cap() {
+        let eye = coffee_ingredient_recipe("minecraft:fermented_spider_eye").expect("eye recipe");
+        let mut stored: Vec<StoredCoffeeEffect> = Vec::new();
+        assert!(
+            add_coffee_effects(&mut stored, eye),
+            "the first eye is spent"
+        );
+        assert_eq!(
+            stored,
+            vec![StoredCoffeeEffect {
+                effect: "minecraft:invisibility".to_owned(),
+                duration_seconds: 25,
+                amplifier: 0,
+            }]
+        );
+        assert!(
+            add_coffee_effects(&mut stored, eye),
+            "the second eye merges"
+        );
+        assert_eq!(
+            stored,
+            vec![StoredCoffeeEffect {
+                effect: "minecraft:invisibility".to_owned(),
+                duration_seconds: 25,
+                amplifier: 1,
+            }],
+            "merging raises the amplifier by one and keeps the duration (addEffectProperties addDur=false, addAmp=true)"
+        );
+        assert!(
+            !add_coffee_effects(&mut stored, eye),
+            "at max_amplifier the eye is not spent (amplifier 1 is not < max 2 - 1)"
+        );
+        assert_eq!(stored[0].amplifier, 1);
+    }
+
+    #[test]
+    fn a_cup_with_no_ingredient_carries_nothing_and_drinking_multiplies_seconds_by_twenty() {
+        assert!(drink_effects(&[]).is_empty(), "no ingredient, no effect");
+        let stored = vec![StoredCoffeeEffect {
+            effect: "minecraft:invisibility".to_owned(),
+            duration_seconds: 25,
+            amplifier: 0,
+        }];
+        assert_eq!(
+            drink_effects(&stored),
+            vec![StoredCoffeeEffect {
+                effect: "minecraft:invisibility".to_owned(),
+                duration_seconds: 500,
+                amplifier: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn milk_is_consumed_by_the_brew_but_adds_no_effect() {
+        let milk = coffee_ingredient_recipe("minecraft:milk_bucket").expect("milk recipe");
+        assert_eq!(milk.max_amplifier, 0);
+        assert!(milk.effects.is_empty());
+        let mut stored: Vec<StoredCoffeeEffect> = Vec::new();
+        assert!(
+            add_coffee_effects(&mut stored, milk),
+            "upstream's MilkIngredient.effect always returns true: the bucket is spent"
+        );
+        assert!(stored.is_empty(), "milk adds no effect");
     }
 
     #[test]

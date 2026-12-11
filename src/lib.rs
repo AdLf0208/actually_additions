@@ -28,9 +28,9 @@
 //! | `world-lifecycle` (v1) | [`Mod::world_lifecycle`] (drop the recipe cache, the push queue and the comparator mirror) |
 //! | comparator output (hook 64) | `BlockPart::has_analog_output` + `BlockPart::analog_output` on the three machines, mirroring the artefact's formulas from their saved buffers |
 use mod_api::{
-    self, BlockDropsEvent, Flow, Hooks, HostSide, LevelHost, LevelTickPostEvent,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
-    WorldLifecycleEvent,
+    self, BlockDropsEvent, CanEatEvent, Flow, Hooks, Host, HostSide, LevelHost, LevelTickPostEvent,
+    LivingEntityUseItemFinishEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
+    RunModCommandEvent, ServerHost, WorldLifecycleEvent,
 };
 
 pub mod barrel;
@@ -94,6 +94,25 @@ impl Hooks for Mod {
         barrel::reset_recipes();
         support::clear_push_queue();
         support::clear_analog_cache();
+    }
+
+    /// A use ran its time: a drunk coffee cup applies the effects it carries and takes one
+    /// of its three damage (`ItemCoffee.finishUsingItem`), server side.
+    fn living_entity_use_item_finish(
+        &self,
+        host: HostSide<'_>,
+        event: &mut LivingEntityUseItemFinishEvent<'_>,
+    ) {
+        let HostSide::Server(host) = host else {
+            return;
+        };
+        coffee::on_use_finish(host, event);
+    }
+
+    /// The cup is `alwaysEdible` upstream (`ItemCoffee`'s food): a full player may drink.
+    fn can_eat(&self, host: &dyn Host, event: &mut CanEatEvent<'_>) -> Option<bool> {
+        let stack = event.stack?;
+        (stack.item().id(host) == coffee::COFFEE_CUP).then_some(true)
     }
 
     /// A block broke: a machine's item keeps its saved state (FE, burn, progress), which vanilla

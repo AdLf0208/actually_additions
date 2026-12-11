@@ -4419,3 +4419,221 @@ invisibility, amplifier 0, duration 25, `max_amplifier` 2); upstream applies eff
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the barrel comparator,
   break-state carries for press/coffee/barrel, the remaining machines (Oil Generator,
   Fluid Collector/Placer, Lava Factory Controller, XP Solidifier).
+
+## Slice 21 (0.2.23, 2026-12-11) — the `coffee_ingredient` effect family
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` (`api = "0.2"`, `package_format` 6, game 26.3).
+
+- **Family / gap line** (slice 20's `## Next slice (0.2.23)` above): *"a `coffee_ingredient`
+  item in slots 3–10 adds its effects to the brewed cup, and drinking the cup applies them"*.
+- **Why it fits `machines`:** a rule inside the Coffee Machine this port already ships (its
+  ingredient slots, output stack, and the cup item's own use) — no GUI, no renderer.
+
+### The gates, measured at this pin before coding (both OPEN)
+
+The ferment slice measured the apply surface open in principle and left cup storage unmeasured.
+Both halves, re-measured at `11cd443`:
+
+| Half | Surface | Evidence | Verdict |
+|---|---|---|---|
+| (a) cup-stack storage | component write + read-back on `ItemStack` | `ports/_shared/sdk/11cd443/crates/horizon-mod-vocab/src/item/item_stack.rs:341` `apply_components` (merge a patch; a malformed patch leaves the stack unchanged); `:334` `components()`, `:31` `Components::as_nbt`; `:280-297` `set_component_value` accepts any namespaced id (only `minecraft:damage` is special-cased), so `"minecraft:custom_data"` writes through | **open** |
+| (b) drink application | use-finish hook + `add_effect` | hook `living_entity_use_item_finish` (`crates/horizon-mod-vocab/generated/mod_api_generated.rs:933`), event `:12092-12100` (`stack`, `entity: Option<i32>`, `hand`, `duration`, `result: &mut Option<ItemStack>`); player dispatch passes `entity: None` (`crates/horizon-client/src/game/items/item_use.rs:221-225`); `living_add_effect` (`crates/horizon-mod-vocab/src/host/living.rs:357`, generated as `LivingRef::add_effect`); `ActiveEffect` (`crates/horizon-mod-vocab/src/entity/types.rs:277-303`, `duration` in **ticks**) | **open** |
+
+No `blocked(<symbol>)` was needed on either half; the slice therefore ships behaviour, not a
+fallback record.
+
+### Jar derivations (re-derived from the artefact at `cd9d9c63` + the pack jar this slice)
+
+- **Recipes:** `data/actuallyadditions/recipe/coffee_ingredient/*.json` in
+  `actuallyadditions-1.3.26+mc1.21.1.jar` — nine files. Eight are item-keyed and are carried as
+  the pure table `COFFEE_INGREDIENTS` in `src/runtime.rs` (byte-derived, verified against the jar):
+  blaze powder → strength 15 s (cap 4), **fermented spider eye → invisibility 25 s, amplifier 0,
+  `max_amplifier` 2**, ghast tear → regeneration 5 s (cap 3), golden carrot → night vision 30 s
+  (cap 2), magma cream → fire resistance 20 s (cap 2), milk bucket → no effects (cap 0),
+  pufferfish → water breathing 10 s (cap 2), sugar → speed 30 s (cap 4). The ninth,
+  `milk_tagged`, keys on the NeoForge `c:milk` tag; this package declares no `c:milk` tag, and the
+  `milk_bucket` row covers the bucket (recorded deviation below).
+- **Slots:** `TileEntityCoffeeMachine.brew()` loops `for (int i = 3; i < inv.getSlots(); i++)` over
+  the eleven slots — slots **3–10** are the ingredient slots. The container acceptor likewise
+  opens slots `>= 3` to a recognised ingredient.
+- **Merge (`MethodHandler.addRecipeEffectToStack`, `MethodHandler.java:74-94`):** a new effect is
+  appended as-is; an effect already on the cup merges only while its amplifier is below
+  `max_amplifier - 1`, gaining the recipe effect's amplifier (or 1 when that is 0) and **keeping
+  its duration** (`addEffectProperties(stack, effect, false, true)`, `:110-117`). The ingredient
+  is spent only when the merge worked (`recipeHolder.value().effect(output)`, then
+  `StackUtil.shrinkForContainer`).
+- **Storage (`MethodHandler.addEffectToStack`, `:141-154`):** the effects ride the stack's
+  `DataComponents.CUSTOM_DATA` as `{Counter: n, "1": {ID, Duration, Amplifier}, …}` (duration in
+  seconds); `getEffectsFromStack` (`:158-177`) reads counter-first, descending. The port writes
+  and reads exactly that shape in `minecraft:custom_data`.
+- **Drink (`ItemCoffee.java:51-55, 61-71`):** `finishUsingItem` copies the stack, applies each
+  stored effect as `duration × 20` ticks with its amplifier, then damages the cup by 1; at the
+  third drink (`durability(3)`, `:38`) the hand gets an empty cup. The food is nutrition 8,
+  `alwaysEdible` (`:35`); the use is 32 ticks with the drink animation.
+
+### TDD — red first, then green
+
+Four pure rules were written against absent symbols (`evidence/actuallyadditions/repin-11cd443/sdk-test-red-coffee-ingredient.log`, 18 errors, exit 101):
+
+```text
+error[E0422]: cannot find struct, variant or union type `CoffeeEffect` in this scope
+error[E0425]: cannot find function `coffee_ingredient_recipe` in this scope
+error[E0425]: cannot find function `add_coffee_effects` in this scope
+error[E0425]: cannot find function `drink_effects` in this scope
+error: could not compile `actuallyadditions` (lib test) due to 18 previous errors
+```
+
+Green afterwards: **119 passed, 0 failed** (115 prior + `a_fermented_spider_eye_is_a_coffee_ingredient_giving_invisibility`,
+`ingredient_effects_merge_by_amplifier_and_stop_at_the_recipe_cap`,
+`a_cup_with_no_ingredient_carries_nothing_and_drinking_multiplies_seconds_by_twenty`,
+`milk_is_consumed_by_the_brew_but_adds_no_effect`) — `sdk-test-0.2.23.log`.
+
+### What shipped
+
+- `src/runtime.rs`: `CoffeeEffect` / `CoffeeIngredientRecipe` / `COFFEE_INGREDIENTS` (the jar
+  table), `coffee_ingredient_recipe`, `StoredCoffeeEffect`, `add_coffee_effects` (the merge rule
+  above), `drink_effects` (seconds × 20).
+- `src/coffee.rs`: the brew finish now walks slots 3–10, merges each recognised ingredient into
+  the output cup's stored list and spends it only on a worked merge (a milk bucket leaves its
+  bucket, `StackUtil.shrinkForContainer`'s remainder); the click accepts a recognised ingredient
+  into slots 3–10; `cup_with_effects` writes the `minecraft:custom_data` shape above (a cup with
+  no effects stays plain — no component) and `stored_effects_of` reads it back; `CoffeeCupPart`
+  declares the 32-tick drink use; `on_use_finish` applies the stored effects through
+  `LivingRef::add_effect` and damages the cup (third drink → empty cup); `take_block` is the
+  harness readout that moves a machine slot into the player's inventory, components intact.
+- `src/lib.rs`: `living_entity_use_item_finish` → `coffee::on_use_finish`; `can_eat` answers true
+  for the cup (`alwaysEdible`).
+
+### Upstream defects fixed
+
+1. **Milk is spent by the brew.** On the recipe path upstream, a milk recipe's `effect()` returns
+   false (`MethodHandler.java:74-94`: an empty effects list never sets `worked`), so the bucket is
+   neither spent nor effective — wholly inert. The mod's own older API path says the opposite:
+   `ItemCoffee.MilkIngredient.effect()` (`ItemCoffee.java:102-126`) returns `true`, i.e. milk *is*
+   consumed. The port follows the intended behaviour: milk is consumed (leaving a bucket) and
+   adds no effect. Pinned by `milk_is_consumed_by_the_brew_but_adds_no_effect`.
+2. None found in the eye path: slots, merge, storage shape, ×20 and the three-drink cup all match
+   the code above.
+
+### Deviations
+
+1. **Nutrition is not applied.** Upstream's food (nutrition 8, saturation 5) rides
+   `super.finishUsingItem`; this cup is a plain content item with no food component, so drinking
+   applies the stored effects and the damage but does not feed. `can_eat` still answers true, so a
+   full player may drink, as `alwaysEdible` intends.
+2. **`milk_tagged` (`c:milk`) is not carried** — no `c:milk` tag is declared; the `milk_bucket`
+   item recipe covers the bucket itself.
+3. **A malformed stored entry is skipped**, where upstream defaults a missing/unknown effect id to
+   speed (`MethodHandler.java:165-170`). The port only ever writes well-formed entries; a
+   hand-edited stack invents no effect.
+4. **`/actuallyadditions take <pos> <slot>` is a harness addition** (the GUI's output slot, which
+   `blocked(no-single-player-mod-screen)` keeps closed): it moves the stack with its components
+   intact and names the effects it carries, which is the parsed readout the leg asserts.
+
+### Ladder (pin `11cd443`; compiles forwarded, `BUILD_LOCAL` unset except the scoped local steps below)
+
+Scoped local steps (`BUILD_LOCAL=1`), and why: one `cargo fmt` write-back pass (the forwarded
+runner's copy cannot format this tree), the package build + `check`/`fits` (delivered bytes must
+land in-tree; the local signed `11cd443` channel), the launcher game build (the far box lacks
+`libxkbcommon-x11`), and the e2e legs (`--offscreen`). Everything else ran on the remote runner.
+
+| Step | Result |
+|---|---|
+| rules (red) | 18 compile errors naming the absent coffee rules, exit 101 — `sdk-test-red-coffee-ingredient.log` |
+| `cargo test --offline` | **119 passed, 0 failed** — `sdk-test-0.2.23.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy-0.2.23.log` |
+| `cargo fmt --check` | exit 0 — `sdk-fmt-0.2.23.log` |
+| `tools/check_recipe_keys.py` | `7 recipe(s), 37 craftable, 0 blocked, 0 failure(s)` — `check-recipe-keys-0.2.23.log` |
+| package ×2 (`cargo horizon-mod build`) | **280,750 B**, 285 entries, byte-identical, sha256 `35866d1f58a5785f9ae8da015cb70dc8ccb0e7439991ff806e28e5c080489e0a` — `sdk-build-0.2.23.log`, `sdk-build-second-0.2.23.log`, `sdk-sha256-0.2.23.txt` |
+| `cargo horizon-mod check` | `actuallyadditions 0.2.23 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.23.log` |
+| `cargo horizon-mod fits … --build 11cd443…` (local channel) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.23.log` |
+| `verify-sdk-package.py actuallyadditions` | **1/1**, exit 0 |
+| launcher build (local slot) | `native-11cd443-275105cf88f2`, `Compiling actuallyadditions (1 of 1)`, 0.2.23 |
+
+### In-game transcript (`evidence/actuallyadditions/repin-11cd443/e2e-launcher-0.2.23.log`, 0.2.23)
+
+```text
+  ingredient slot after brewing: slot 3 at 0,100,-20 is empty
+  took: took actuallyadditions:coffee_cup x1 (effects minecraft:invisibility 25s amp0) from actuallyadditions:coffee_machine at 0,100,-20 slot 2 into player slot 0
+  effects after drinking the eye cup: {"effects":{"active":[{"amplifier":0,"duration":477,"id":"invisibility"}],"thrown":[]},"health":20.0}
+  drank the eye cup in survival: invisibility 477 ticks amp 0 (25 s x 20)
+  took: took actuallyadditions:coffee_cup x1 (effects none) from actuallyadditions:coffee_machine at 5,100,-20 slot 2 into player slot 0
+  effects after drinking the plain cup: {"effects":{"active":[],"thrown":[]},"health":20.0}
+PASS: … (all earlier phases incl. coffee core/ferment under a neighbour signal; …) …
+EXIT:0
+```
+
+477 ticks is the 500-tick (25 × 20) effect less the ticks between the drink finishing and the
+`ctl effects` read; the leg asserts `(400, 500]` with amplifier 0. The cup's storage is asserted
+by parsed readouts at both ends: the take line names the carried effect on the stack, and
+`ctl effects` names the applied one on the player. The first default run failed before either
+drink assertion: the player was still aiming at the machine, so the right click was the block's
+`useItemOn` and the cup's long use never started (the pin starts a mod item's use only on an air
+click, `use_hand.rs:485`); the leg now aims at the sky before drinking, and failed `use-item`
+replies abort the leg (`ports/bhc/tools/e2e.sh`'s `use_held` pattern). `SELFTEST=coffee-ingredient`
+flips the carried-effect assertion — `FAIL: SELFTEST coffee-ingredient: the cup carries
+invisibility (the real assertion); …` + `EXIT:1` (`e2e-launcher-selftest-coffee-ingredient-0.2.23.log`).
+Both logs are copied to `ports/_shared/evidence/actuallyadditions-e2e/` under the same names.
+Coffee core (start gate, water, cache, lava/fresh/unpowered differentials) and ferment legs are
+green in the same default run. Evidence hygiene: `repin-11cd443/e2e-launcher.log` had reappeared
+as a byte-identical duplicate (same sha256 `918ff03e…`, 406 lines, no `EXIT:`) of the preserved
+`truncated-e2e-launcher-0.2.21.log`; the duplicate was removed so the strict log gate measures
+real exits (`logs=11 ok=11`), as in slice 20.
+
+### Coverage (slice 21)
+
+| Family | State |
+|---|---|
+| fermented spider eye in slots 3–10 → cup carries invisibility (parsed `custom_data` via the take readout) | **tested** — `(effects minecraft:invisibility 25s amp0)`, eye slot empty after brewing |
+| drinking the eye cup (survival, 32-tick use) applies invisibility 25 × 20 ticks | **tested** — `ctl effects` active invisibility, 477 ticks amp 0 at read-back |
+| no-ingredient cup carries nothing and drinking it applies nothing | **tested** — `(effects none)`, `ctl effects` active empty |
+| ingredient recognition (stone/beans are not ingredients; eye/milk are) | **unit-tested**; in game the eye is accepted by the click into slot 3 |
+| merge arithmetic + recipe cap (2 eyes → amp 1; a third is not spent) | **unit-tested** (`ingredient_effects_merge_by_amplifier_and_stop_at_the_recipe_cap`); one eye brewed in game |
+| milk consumed, bucket remainder, no effect | **unit-tested** (defect fix above); not brewed in game |
+| the other six item recipes (strength/regen/night-vision/fire-resistance/water-breathing/speed) | **unit-tested** as table rows; the eye is the in-game representative (same code path) |
+| `milk_tagged` (`c:milk`) | **not carried** — no `c:milk` tag declared; `milk_bucket` covers the bucket |
+| cup nutrition/saturation (food 8/5.0) | **not ported** — deviation above; effects + damage are ported |
+| cup durability (3 drinks → empty cup), tooltip effect lines | damage write is in `on_use_finish`; the third-drink swap is **unit-adjacent code, not asserted in game** (one drink per cup in the leg); tooltips not ported |
+| GUI / screen | **blocked(no-single-player-mod-screen)** — unchanged; `/actuallyadditions take` stands in |
+| everything 0.2.22 shipped (coffee core, ferment, empowerer, press, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+### Changelog (0.2.23)
+
+> **0.2.23 — the `coffee_ingredient` effect family.** An ingredient in the Coffee Machine's slots
+> 3–10 now rides the brewed cup: all eight of the jar's item-keyed recipes (a fermented spider
+> eye gives invisibility 25 s, its amplifier rising toward the recipe's cap as more eyes merge),
+> stored on the cup's `minecraft:custom_data` in upstream's own shape and applied on drink at
+> twenty ticks a second (32-tick use, three drinks to an empty cup); a cup brewed with no
+> ingredient carries nothing and applies nothing. Both halves of the gate measured open at pin
+> `11cd443` (component write/read-back on the stack; `living_entity_use_item_finish` +
+> `LivingRef::add_effect`). Milk is consumed leaving its bucket (upstream's recipe path leaves it
+> wholly inert; its older API path consumes it — the port consumes it). Package: 285 entries,
+> **280,750 B**, sha256 `35866d1f58a5785f9ae8da015cb70dc8ccb0e7439991ff806e28e5c080489e0a`;
+> check and fits exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=coffee-ingredient` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.24)
+
+**Family:** the **Oil Generator** — the next machine in this port's recorded remainder
+(slice 20's out-of-scope list: *"the remaining machines (Oil Generator, Fluid Collector/Placer,
+Lava Factory Controller, XP Solidifier)"*).
+
+- **Gap line** (slice 20, "Out of scope"): *"the remaining machines (Oil Generator, Fluid
+  Collector/Placer, Lava Factory Controller, XP Solidifier)"*; slice 21 coverage closes the
+  coffee fallback (`coffee_ingredient` now **tested**), so the next fluid machine is the queue head.
+- **Gate first:** read `TileEntityOilGenerator` / its block + the jar's oil recipes at `cd9d9c63`
+  and confirm the pin's fluid surface for its tank (the ferment slice proved mod fluids insert
+  into a mod block's tanks at `11cd443`: `native_fluids.rs:89-98` `game_holds`); stop
+  `blocked(<symbol>)` with file:line evidence if its fluid path is closed.
+- **In-game assertion that can fail:** place the generator, seed its tank through
+  `/actuallyadditions fill` with the jar's fuel fluid, tick, and assert the parsed `/actuallyadditions info`
+  line's FE rises by the jar's per-tick rate with the fuel spent; differentials: the same machine
+  unseeded and seeded with water stay at their initial FE and spend nothing;
+  `SELFTEST=oil-generator` flips the FE-rise assertion to `EXIT:1`. Coffee/ferment legs stay green
+  in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the barrel comparator,
+  break-state carries for press/coffee/barrel, Fluid Collector/Placer, Lava Factory Controller,
+  XP Solidifier.
