@@ -312,6 +312,7 @@ def main() -> int:
     known_fluids = {
         "minecraft:water", "minecraft:lava",
         "actuallyadditions:canola_oil", "actuallyadditions:refined_canola_oil",
+        "actuallyadditions:crystallized_oil", "actuallyadditions:empowered_oil",
     }
     for path in fermenting:
         recipe = read_json(path)
@@ -342,6 +343,47 @@ def main() -> int:
             failures.append(
                 f"{recipe_id}: unresolved {', '.join(unresolved)}"
                 " (the barrel would never match; declare the fluid or add a blocker)"
+            )
+
+    # The Oil Generator's `actuallyadditions:liquid_fuel` table is read by the generator's own
+    # matcher at runtime (`recipe/liquid_fuel/*.json`: a fuel fluid, its charge amount, the
+    # burn ticks and the total energy). An unresolved fluid id makes a recipe that can never
+    # load, and a non-positive amount/burn time makes one that can never burn. All four fluids
+    # are tank-only keys declared in code (press.rs / barrel.rs / oil.rs).
+    liquid_fuel_dir = args.port / "data" / MOD / "recipe" / "liquid_fuel"
+    liquid_fuels = sorted(liquid_fuel_dir.glob("*.json")) if liquid_fuel_dir.is_dir() else []
+    for path in liquid_fuels:
+        recipe = read_json(path)
+        recipe_id = f"{MOD}:liquid_fuel/{path.stem}"
+        extra_known.add(recipe_id)
+        unresolved = []
+        spec = recipe.get("fuel") if isinstance(recipe.get("fuel"), dict) else {}
+        fluid_id = spec.get("id")
+        if not isinstance(fluid_id, str):
+            unresolved.append("a fuel without an id")
+        elif fluid_id not in known_fluids and fluid_id not in vanilla:
+            unresolved.append(f"fuel {fluid_id}")
+        amount = spec.get("amount")
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+            failures.append(f"{recipe_id}: fuel 'amount' must be a positive integer, got {amount!r}")
+        for key in ("burn_time",):
+            value = recipe.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                failures.append(f"{recipe_id}: '{key}' must be a positive integer, got {value!r}")
+        total = recipe.get("total_energy")
+        if not isinstance(total, int) or isinstance(total, bool) or total < 0:
+            failures.append(f"{recipe_id}: 'total_energy' must be a non-negative integer, got {total!r}")
+        if not unresolved:
+            craftable.add(recipe_id)
+            print(f"ok       {recipe_id}: every fluid resolves (liquid_fuel)")
+            continue
+        symbol = blocked.get(recipe_id, {}).get("blocked")
+        if symbol:
+            print(f"blocked  {recipe_id}: {symbol} — {', '.join(unresolved)}")
+        else:
+            failures.append(
+                f"{recipe_id}: unresolved {', '.join(unresolved)}"
+                " (the generator would never load it; declare the fluid or add a blocker)"
             )
 
     for recipe_id, record in blocked.items():

@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "actuallyadditions"
 name = "Actually Additions"
-version = "0.2.23"
+version = "0.2.24"
 description = """A port of Actually Additions 1.3.26 for Horizon, slices 1-9: the Coal Generator, the Crusher, the
 state a broken machine keeps, the crafting chain's pieces, the Black Quartz Ore, and the Atomic
 Reconstructor's laser conversion — for blocks and for dropped items — with its redstone pulse mode.
@@ -33,6 +33,7 @@ The Canola Press is a one-slot machine with a 40,000 FE buffer (100 FE a call in
 The Coffee Machine has eleven slots, a 300,000 FE buffer and a fill-only 4,000 mB tank that takes only water: two cache points per coffee bean, and — started by a neighbour redstone signal, as upstream requires — 150 FE a tick for 500 ticks turn 500 mB of water and an empty cup into one coffee cup. A `coffee_ingredient` in slots 3–10 (a fermented spider eye gives invisibility, 25 s, its amplifier rising toward the recipe's cap as more eyes are spent) adds its effects to the brewed cup's `minecraft:custom_data`, and drinking the cup — 32 ticks, three drinks to an empty cup — applies them at twenty ticks a second; a cup brewed with no ingredient carries nothing and applies nothing.
 The Empowerer crafts its base item with four display stands three blocks out, each stand paying its share of the recipe's FE a tick and losing its modifier item.
 The Fermenting Barrel has two 2,000 mB tanks and no slots or FE buffer: tank 0 fills with a fermenting recipe's fluid, tank 1 drains, and 80 mB of canola oil becomes 80 mB of refined canola oil in 100 ticks. At pin 11cd443 the fluid capability takes mod fluids into a mod block's tanks, which opens the input this machine's own gate had closed at the old pin. Its own crafting recipe keys on crystals this package does not ship, so it is not carried.
+The Oil Generator has a fill-only 2,000 mB tank and a 50,000 FE buffer that takes no inserts and gives 500 FE a call: a 50 mB charge of a liquid fuel is spent up front and then pays its rate a tick (canola oil 40 FE/t for 100 ticks, refined canola oil 80 FE/t for 120, crystallized oil 100 FE/t for 280, empowered oil 120 FE/t for 400); while redstone-powered it starts no new charge, and its comparator reads floor(FE / 50000 * 15). Its own craft (six cobblestone, two iron casings, one canola) crafts in a vanilla crafting table.
 Not yet ported: the GUI, the remaining machines (…), the rest of redstone control (only the reconstructor toggles), energy relays, the booklet."""
 authors = ["Ellpeck", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,

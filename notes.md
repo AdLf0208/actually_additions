@@ -4637,3 +4637,222 @@ Lava Factory Controller, XP Solidifier)"*).
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the barrel comparator,
   break-state carries for press/coffee/barrel, Fluid Collector/Placer, Lava Factory Controller,
   XP Solidifier.
+
+## Slice 22 (0.2.24, 2026-12-11) — the Oil Generator
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` (`api = "0.2"`, `package_format` 6, game 26.3).
+
+- **Family / gap line** (slice 21's `## Next slice (0.2.24)` above): *"the remaining machines
+  (Oil Generator, Fluid Collector/Placer, Lava Factory Controller, XP Solidifier)"*.
+- **Why it fits `machines`:** a block entity with a fill-only fluid tank, an FE buffer and a
+  custom recipe type — the Coal Generator's shape with the Fermenting Barrel's tank. No GUI
+  (`blocked(no-single-player-mod-screen)`), no renderer.
+
+### The gate, re-measured at 11cd443 (OPEN — every part)
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| mod-BE tank fill | `game_holds` Mod arm + `fluid_tank_insert` | `pins/horizon-11cd443/crates/horizon-client/src/game/blocks/machines/native_fluids.rs:89-98` (mod tanks "take vanilla's fluids and a mod's own"), `:350-394`; SDK doc `ports/_shared/sdk/11cd443/crates/horizon-mod-vocab/src/host/fluids_energy.rs:56-60` | **open** (ferment proved it in game at 0.2.22) |
+| bucket click + declared handler | declared `block_fluids` fill-only tank; bucket empties through the same capability | `src/oil.rs` (`fluids()`, `fill_block`); upstream `BlockOilGenerator.useItemOn` tries `tryUseItemOnTank` first | **open**; the harness drives `/actuallyadditions fill` (the same capability insert) — no oil bucket items are carried, as for the press's oil |
+| `/actuallyadditions fill` | existing command + dispatch | `src/support.rs` `run_command` fill arm | **open** (oil arm added) |
+| BE tick + redstone gate | `BlockEntityPart` ticks + neighbour signal | coffee/coal-generator routes (`in_place_level` + `has_neighbor_signal`) | **open** |
+| energy buffer | `Registrar::block_energy` | press/coffee declarations | **open** |
+| parsed info readout | `status_line` dispatch | `src/support.rs` | **open** (oil arm added) |
+| comparator | `has_analog_output`/`analog_output` + tick mirror | 0.2.15 precedent | **open** |
+
+No `blocked(<symbol>)` on any part. One upstream restriction the pin cannot express in the
+tank declaration: upstream's fill predicate accepts only recipe fluids
+(`TileEntityOilGenerator.java:38`, `fluid -> getRecipeForFluid(fluid) != null`), while the
+pin's handler accepts any component-less fluid into a fillable tank. The port enforces the
+predicate in the tick's recipe match instead (the barrel's `validInput` pattern): a
+water-filled generator holds its water and makes nothing.
+
+### Jar derivations (re-derived from the artefact at `cd9d9c63` + the pack jar this slice)
+
+- **Buffer:** `CustomEnergyStorage(50000, 0, OIL_GENERATOR_TRANSFER.get())`
+  (`TileEntityOilGenerator.java:37`); the config default is **500** FE a call
+  (`CommonConfig.java:55`, range 100..MAX).
+- **Tank:** `FluidTank(2 * BUCKET_VOLUME)` = 2,000 mB, fill-only (`drain` always EMPTY).
+- **Tick (`serverTick:118-142`):** a burning charge (`currentBurnTime > 0 &&
+  currentEnergyProduce > 0`) ticks down and pays `produce` FE (clamped to the buffer) —
+  *even under a redstone signal*; otherwise, when not redstone-powered, a recipe matching the
+  tank's fluid with `energy < max` and `tank >= fuel.amount` spends the charge amount up
+  front and sets `produce = total_energy / burn_time`; otherwise produce/burn/burn_max zero.
+  A powered, idle machine is left exactly as it is.
+- **Fuels** (`recipe/liquid_fuel/*.json`, 50 mB a charge): canola oil 4,000 FE / 100 ticks =
+  **40 FE/t**; refined canola oil 9,600 / 120 = **80 FE/t**; crystallized oil 28,000 / 280 =
+  **100 FE/t**; empowered oil 48,000 / 400 = **120 FE/t**.
+- **Comparator:** `(int)(energy / max * 15)` (`getComparatorStrength:144-147`) — the Coal
+  Generator's formula at this buffer's 50,000.
+- **Block:** `defaultPickProps().sound(METAL).randomTicks()`, FACING only; own craft
+  `CIC/CAC/CIC` (six `#c:cobblestones`, two iron casings, one canola) — every key this package
+  already ships, so the recipe is carried and crafted.
+- **Break:** upstream's item keeps the energy and the fluid (its two components); burn and
+  produce are sync-only (excluded from `SAVE_BLOCK`).
+
+### TDD — red first, then green
+
+Five pure rules were written against absent behaviour (`evidence/actuallyadditions/repin-11cd443/sdk-test-red-oil.log`, exit 101):
+
+```text
+not yet implemented: the liquid-fuel rate: total_energy over burn_time
+not yet implemented: clamp a restored oil generator's buffer, burn and tank
+not yet implemented: the oil generator tick: burn, load a charge, or zero
+test result: FAILED. 119 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+Green afterwards: **126 passed, 0 failed** (119 prior + the four jar rates, the exact-charge
+burn, the inert differentials incl. powered-idle vs powered-burning, the buffer clamp, the
+restored clamp/comparator, and two glue declaration/readback tests in `src/oil.rs`) —
+`sdk-test-0.2.24.log`, `Compiling actuallyadditions v0.2.24`.
+
+### What shipped
+
+- `src/runtime.rs`: `OIL_GENERATOR_CAPACITY`/`MAX_EXTRACT`/`TANK_CAPACITY_MB`, `LiquidFuel`
+  (`per_tick`), `OilGenerator` (`tick(powered, recipe)` with upstream's exact branch order),
+  `restored_oil_generator`, and the `ComparatorMachine::OilGenerator` variant
+  (`floor(energy/50000*15)`).
+- `src/oil.rs` (new): the `actuallyadditions:liquid_fuel` recipe type + raw serializer, the
+  `crystallized_oil`/`empowered_oil` tank-only fluid keys (canola oil is the press's, refined
+  canola oil the barrel's), the block entity type, the fill-only 2,000 mB tank
+  (`inputs=[0]`, no drains), the 50,000/0/500 buffer, the decoded fuel table, the tick, the
+  saved-state round-trip, the info line, the `/actuallyadditions fill` seeding route, the
+  comparator publish, and the item restore clamp.
+- `src/lib.rs`/`src/support.rs`: registration, recipe reset, the `status_line` and `fill`
+  arms, and the oil arm of the comparator mirror.
+- Content (`tools/assemble_content.py`, 15 new files + the pickaxe tag and creative tab): the
+  blockstate (furnace template, both `lit` values bound), both models, the two animated
+  textures, the loot table (copy_components modifiers removed), the four `liquid_fuel`
+  recipes byte for byte, and the Oil Generator's own craft. Re-running assemble changed no
+  other carried byte (272 files before, 287 after; the tab and the pickaxe tag are the only
+  modified files besides the new ones).
+- `tools/check_recipe_keys.py` now checks the liquid_fuel table's fluid ids, charge amounts,
+  burn times and total energies (`8 recipe(s), 42 craftable, 0 blocked, 0 failure(s)`).
+
+### Deviations
+
+1. **The fill predicate lives in the tick, not the tank declaration** (gate note above): the
+   pin's handler accepts any fluid, so water can sit in the tank — inert, exactly there.
+2. **No GUI** (right-click empty hand reads the status; `/info` is the readout; a held bucket
+   is left to the engine's capability route, as upstream's `tryUseItemOnTank` is).
+3. **No break-state carry:** upstream's broken generator keeps its FE and fuel; this port's
+   allowlist still covers only the earlier machines (the press/coffee/barrel precedent). The
+   item Part still clamps a restored state if one is ever carried.
+4. **No adjacency push:** FE leaves through the real 500-FE extract capability; the coal
+   generator's `level_tick_post` push stays coal-only (the press precedent).
+5. **No oil bucket items** and no fluid blockstates: the four fuels are declared tank-only
+   keys (the press's canola oil precedent); seeding is the fill command / a neighbour.
+6. **`lit` is never set** and the smoke random-tick particles are not ported, as for every
+   earlier machine (the furnace template's `lit` light would apply if it were).
+
+### Ladder (pin `11cd443`; compiles forwarded, `BUILD_LOCAL` unset except the scoped local steps below)
+
+Scoped local steps (`BUILD_LOCAL=1`), and why: one `cargo fmt` write-back pass (the forwarded
+runner's copy cannot format this tree), the package build + `check`/`fits` (delivered bytes
+must land in-tree; the local signed `11cd443` channel), the launcher game build (the far box
+lacks `libxkbcommon-x11`), and the e2e legs (`--offscreen`). Everything else ran on the
+remote runner.
+
+| Step | Result |
+|---|---|
+| rules (red) | 5 named oil failures, exit 101 — `sdk-test-red-oil.log` |
+| `cargo test --offline` | **126 passed, 0 failed** — `sdk-test-0.2.24.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy-0.2.24.log` |
+| `cargo fmt --check` | exit 0 — `sdk-fmt-0.2.24.log` |
+| `tools/check_recipe_keys.py` | `8 recipe(s), 42 craftable, 0 blocked, 0 failure(s)` — `check-recipe-keys-0.2.24.log` |
+| package ×2 (`cargo horizon-mod build`) | **298,406 B**, 301 entries, byte-identical, sha256 `5a6d425a9506b512c79a56dbeef6422610879b5699f7acde41b21ad3fbc905e2` — `sdk-build-0.2.24.log`, `sdk-build-second-0.2.24.log`, `sdk-sha256-0.2.24.txt` |
+| `cargo horizon-mod check` | `actuallyadditions 0.2.24 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.24.log` |
+| `cargo horizon-mod fits … --build 11cd443…` (local channel) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.24.log` |
+| `verify-sdk-package.py actuallyadditions` | **1/1**, exit 0 |
+| launcher build (local slot) | `native-11cd443-478d34afb924` (`Compiling actuallyadditions (1 of 1)`, 0.2.24) — `launcher-build-0.2.24.log` |
+
+### In-game transcript (`evidence/actuallyadditions/repin-11cd443/e2e-launcher-0.2.24.log`, 0.2.24)
+
+```text
+  mid-burn canola: Oil Generator at 0,100,-24: 3240/50000 FE (comparator 0, burning 19/100 ticks, produce 40 FE/t, tank empty, t=16700)
+  mid-burn refined: Oil Generator at 5,100,-24: 6480/50000 FE (comparator 1, burning 39/120 ticks, produce 80 FE/t, tank empty, t=16712)
+  parsed produce: canola=40 refined=80
+  finished canola: Oil Generator at 0,100,-24: 4000/50000 FE (comparator 1, burning 0/0 ticks, produce 0 FE/t, tank empty, t=17028)
+  finished refined: Oil Generator at 5,100,-24: 9600/50000 FE (comparator 2, burning 0/0 ticks, produce 0 FE/t, tank empty, t=17040)
+  unseeded: Oil Generator at 10,100,-24: 0/50000 FE (comparator 0, burning 0/0 ticks, produce 0 FE/t, tank empty, t=17052)
+  wrong fluid: Oil Generator at 15,100,-24: 0/50000 FE (comparator 0, burning 0/0 ticks, produce 0 FE/t, tank minecraft:water x50mB, t=17064)
+  short charge: Oil Generator at 20,100,-24: 0/50000 FE (comparator 0, burning 0/0 ticks, produce 0 FE/t, tank actuallyadditions:canola_oil x49mB, t=17076)
+  powered: Oil Generator at 25,100,-24: 0/50000 FE (comparator 0, burning 0/0 ticks, produce 0 FE/t, tank actuallyadditions:canola_oil x50mB, t=17088)
+  parsed: canola_fe=4000 canola_tank=empty refined_fe=9600 refined_tank=empty | none_fe=0 none_tank=empty | wrong_fe=0 wrong_tank=minecraft:water x50 | short_fe=0 short_tank=actuallyadditions:canola_oil x49 | powered_fe=0 powered_tank=actuallyadditions:canola_oil x50
+```
+```text
+PASS: … (all earlier phases incl. coffee-ingredient and ferment) …
+EXIT:0
+```
+
+`SELFTEST=oil-generator` flips the canola FE assertion to "the buffer stays at 0", which the
+burned charge makes false — `FAIL: SELFTEST oil-generator: one 50 mB canola charge made
+4000 FE (the real assertion); the flipped assertion 'the buffer stays at 0' fails, so the real
+one can fail` + `EXIT:1` (`e2e-launcher-selftest-oil-generator-0.2.24.log`). Both logs are
+copied to `ports/_shared/evidence/actuallyadditions-e2e/` under the same names.
+Coffee/ferment legs are green in the same default run. Two earlier attempts at the default
+leg failed before this clean one: the first at this slice's own craft control (coal in the
+centre is the Coal Generator's pattern, so it crafted — the control now uses a stick), the
+second at the pre-existing reconstructor break-drop assertion under full slot load (the
+0.2.21 transient); the delivered logs are the clean re-runs on the same bytes.
+
+### Coverage (slice 22)
+
+| Family | State |
+|---|---|
+| oil generator block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block back at six positions; the id is give-able through the package |
+| mod-fluid fill through `horizon:fluids` (the gate) | **tested** — `fill` inserts canola and refined canola oil; the mid-burn lines read `produce 40/80 FE/t` |
+| 50 mB canola oil → exactly 4,000 FE (40 FE/t × 100 t), fuel spent | **tested** — parsed final FE 4000, tank empty |
+| 50 mB refined canola oil → exactly 9,600 FE (80 FE/t × 120 t), fuel spent | **tested** — parsed final FE 9600, tank empty |
+| unseeded generator | **tested** — FE 0, tank empty |
+| wrong fluid (water in the tank) | **tested** — FE 0, water x50 unspent |
+| insufficient fuel (49 mB < one charge) | **tested** — FE 0, canola x49 unspent |
+| redstone-powered, idle (seeded) | **tested** — FE 0, canola x50 unspent (upstream starts no charge) |
+| a burning charge under redstone | **unit-tested** — keeps paying FE while powered, as upstream's first branch has it |
+| crystallized (100 FE/t) / empowered (120 FE/t) oils | **unit-tested** (the rate table); the two in-game charges prove the same code path at two more rates |
+| full-buffer clamp + no load into a full buffer, restored clamp | **unit-tested**; no break-state carry in game (deviation above) |
+| comparator `floor(energy/50000*15)` | **unit-tested**; the mirror is the 0.2.15 route, not re-staged in game this slice |
+| own craft (`CIC/CAC/CIC`) | **tested** — phase L of `tools/craft_check.py`: unlocks, crafts one machine (all nine consumed), a stick centre stays empty |
+| GUI / screen | **blocked(no-single-player-mod-screen)** — unchanged |
+| `lit` / smoke particles | **not ported** — as for every earlier machine |
+| everything 0.2.23 shipped (coffee_ingredient, ferment, coffee core, empowerer, press, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.24)
+
+> **0.2.24 — the Oil Generator.** A fill-only 2,000 mB tank and a 50,000 FE buffer that takes
+> no inserts and gives 500 FE a call, declared through the pin's fluid and energy capabilities
+> (the ferment slice's gate: mod fluids insert into a mod block's tanks at `11cd443`). The
+> jar's four `liquid_fuel` recipes are carried and decoded at runtime: a 50 mB charge is spent
+> up front and pays its rate a tick — canola oil 40 FE/t for 100 ticks (4,000 FE), refined
+> canola oil 80 FE/t for 120 (9,600), crystallized oil 100 FE/t for 280, empowered oil
+> 120 FE/t for 400; while redstone-powered it starts no new charge, and a charge already
+> burning runs on. Its own craft crafts in a vanilla crafting table, and its comparator reads
+> `floor(FE/50000*15)`. Package: 301 entries, **298,406 B**, sha256 `5a6d425a9506b512c79a56dbeef6422610879b5699f7acde41b21ad3fbc905e2`;
+> check and fits exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=oil-generator` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.25)
+
+**Family:** the **Fluid Collector / Fluid Placer** pair — the next machines in slice 20's
+recorded remainder (*"the remaining machines (Oil Generator, Fluid Collector/Placer, Lava
+Factory Controller, XP Solidifier)"*, with the Oil Generator now shipped at 0.2.24).
+
+- **Gap line** (slice 20, "Out of scope"): *"the remaining machines (Oil Generator, Fluid
+  Collector/Placer, Lava Factory Controller, XP Solidifier)"*.
+- **Gate first:** read `TileEntityFluidCollector` / `TileEntityFluidPlacer` and their blocks
+  at `cd9d9c63` and confirm the pin's surfaces they need (world fluid read/write around the
+  block; the collector's energy buffer and tank, the placer's fluid-to-world placement) at
+  `11cd443`; stop `blocked(<symbol>)` with file:line evidence for any absent part rather than
+  faking a fluid source/sink.
+- **In-game assertion that can fail:** place a collector beside a water source (or the placer
+  over an empty cell), seed/charge it through `/actuallyadditions fill`/`charge`, tick, and
+  assert the parsed `/actuallyadditions info` line's tank/FE accounting moves by the jar's
+  rate with the world fluid spent (resp. placed — read back with `ctl block`); differentials:
+  the same machine with no source fluid / an empty tank stays inert;
+  `SELFTEST=fluid-collector` (resp. `-placer`) flips the accounting assertion to `EXIT:1`.
+  Oil-generator/coffee/ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), break-state carries for
+  press/coffee/barrel/oil, Lava Factory Controller, XP Solidifier.

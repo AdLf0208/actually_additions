@@ -832,7 +832,7 @@ pub(crate) fn clear_analog_cache() {
 
 /// The strength a comparator reads at `pos` in `dimension`, or 0 for a machine that has not
 /// ticked here yet.
-fn analog_at(dimension: &str, pos: [i32; 3]) -> i32 {
+pub(crate) fn analog_at(dimension: &str, pos: [i32; 3]) -> i32 {
     ANALOG
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -844,7 +844,7 @@ fn analog_at(dimension: &str, pos: [i32; 3]) -> i32 {
 
 /// Recompute a machine's strength from its saved buffer and publish it. A change wakes the
 /// comparators beside it; an equal value does nothing, so an idle machine costs no updates.
-fn publish_analog(
+pub(crate) fn publish_analog(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
@@ -855,6 +855,7 @@ fn publish_analog(
         ComparatorMachine::Generator => read_generator(saved).energy,
         ComparatorMachine::Crusher => read_crusher(saved).energy,
         ComparatorMachine::Reconstructor => read_reconstructor(saved).energy,
+        ComparatorMachine::OilGenerator => crate::oil::read_oil(saved).energy,
     };
     let strength = analog_strength(machine, energy);
     let dimension = level.dimension().id(&*host).unwrap_or_default();
@@ -2768,6 +2769,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
         && kind != crate::barrel::BARREL
+        && kind != crate::oil::OIL
     {
         return NO_MACHINE.to_owned();
     }
@@ -2845,6 +2847,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     }
     if kind == crate::barrel::BARREL {
         return crate::barrel::line(&*host, pos, &crate::barrel::read_barrel(&saved), t);
+    }
+    if kind == crate::oil::OIL {
+        return crate::oil::line(pos, &crate::oil::read_oil(&saved), t);
     }
     if kind == crate::coffee::COFFEE_MACHINE {
         let slots = [slot(0), slot(1), slot(2)];
@@ -2926,14 +2931,15 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             else {
                 return Flow::Continue;
             };
-            let is_barrel = host
+            let kind_at = host
                 .level(host.dimension())
-                .and_then(|level| block_id(&*host, level, *pos))
-                .is_some_and(|kind| kind == crate::barrel::BARREL);
-            let line = if is_barrel {
-                crate::barrel::fill_block(host, *pos, fluid, *amount)
-            } else {
-                crate::coffee::fill_block(host, *pos, fluid, *amount)
+                .and_then(|level| block_id(&*host, level, *pos));
+            let line = match kind_at.as_deref() {
+                Some(crate::barrel::BARREL) => {
+                    crate::barrel::fill_block(host, *pos, fluid, *amount)
+                }
+                Some(crate::oil::OIL) => crate::oil::fill_block(host, *pos, fluid, *amount),
+                _ => crate::coffee::fill_block(host, *pos, fluid, *amount),
             };
             let _ = host.commands().feedback(Text::literal(line));
         }

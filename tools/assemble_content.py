@@ -98,6 +98,19 @@ EMPTY_CUP = "empty_cup"
 # crafting recipe keys on `enori_crystal` and `wood_casing` (not carried), so it is not
 # shipped; the in-game rig gives the block, as for the other behaviour machines.
 FERMENTING_BARREL = "fermenting_barrel"
+# Slice 22 (0.2.24): the Oil Generator (`BlockOilGenerator` / `TileEntityOilGenerator`).
+# Metal (strength 1.5/10, `defaultPickProps().sound(METAL)`, facing only), no item slots,
+# a fill-only 2,000 mB tank and a 50,000 FE buffer (0 in / 500 out, the config default).
+# Its fuels are the jar's four `recipe/liquid_fuel/*.json` (50 mB a charge), and its own
+# craft (`CIC/CAC/CIC`, a canola in the centre) resolves from ids this package already
+# ships, so it is carried and crafted in game.
+OIL_GENERATOR = "oil_generator"
+LIQUID_FUEL_RECIPES = (
+    "canola_oil",
+    "crystallized_canola_oil",
+    "empowered_canola_oil",
+    "refined_canola_oil",
+)
 # The crafting chain's first two pieces (slice 3, 0.2.4): the Iron Casing is a
 # block upstream (`Blocks.IRON_CASING`, `ActuallyBlocks.java:42`), so it carries
 # a blockstate, a block model, an item model and a loot table like any block;
@@ -522,6 +535,72 @@ def main() -> None:
         data / "recipe/fermenting/refined_canola.json",
     )
 
+    # The Oil Generator (slice 22, 0.2.24): the jar's blockstate, models and animated
+    # textures, its loot table with the copy_components modifiers removed, and a furnace
+    # declaration with upstream's metal numbers. The four liquid_fuel recipes and its own
+    # craft are carried byte for byte; the fluids are declared tank-only keys in code
+    # (oil.rs declares crystallized/empowered oil; canola/refined are the press's/barrel's).
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{OIL_GENERATOR}.json",
+            assets / f"{source}/{OIL_GENERATOR}.json",
+        )
+    for texture in (
+        "oil_generator_front_animation.png",
+        "oil_generator_front_animation.png.mcmeta",
+        "oil_generator_top_animation.png",
+        "oil_generator_top_animation.png.mcmeta",
+    ):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{OIL_GENERATOR}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+    write(
+        data / f"loot_table/blocks/{OIL_GENERATOR}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{OIL_GENERATOR}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    # The furnace template adds `lit`; bind both values to the jar's facing models, as for
+    # the coal generator below.
+    blockstate = json.loads((assets / f"blockstates/{OIL_GENERATOR}.json").read_text())
+    variants = blockstate["variants"]
+    for facing, model in list(variants.items()):
+        if "lit" not in facing:
+            variants[f"{facing},lit=false"] = model
+            variants[f"{facing},lit=true"] = model
+            del variants[facing]
+    write(assets / f"blockstates/{OIL_GENERATOR}.json", json.dumps(blockstate, indent=2) + "\n")
+    for recipe in LIQUID_FUEL_RECIPES:
+        copy(
+            CARRY / f"data/actuallyadditions/recipe/liquid_fuel/{recipe}.json",
+            data / f"recipe/liquid_fuel/{recipe}.json",
+        )
+    copy(
+        CARRY / f"data/actuallyadditions/recipe/{OIL_GENERATOR}.json",
+        data / f"recipe/{OIL_GENERATOR}.json",
+    )
+
     # The crafting chain's first two pieces.
     copy(
         CARRY / f"assets/actuallyadditions/blockstates/{CASING}.json",
@@ -634,6 +713,7 @@ def main() -> None:
                         CASING,
                         ORE,
                         RECONSTRUCTOR,
+                        OIL_GENERATOR,
                     )
                 ]
             },
@@ -988,7 +1068,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"],
             },
             indent=2,
         )

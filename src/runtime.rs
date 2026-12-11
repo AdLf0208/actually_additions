@@ -65,6 +65,14 @@ pub const COFFEE_PER_BEAN: i32 = 2;
 /// Upstream `TileEntityFermentingBarrel`: two tanks of `FluidType.BUCKET_VOLUME * 2`.
 pub const FERMENTING_BARREL_TANK_CAPACITY_MB: i32 = 2_000;
 
+/// Upstream `TileEntityOilGenerator`: `CustomEnergyStorage(50000, 0, OIL_GENERATOR_TRANSFER)`.
+pub const OIL_GENERATOR_CAPACITY: i32 = 50_000;
+/// The extract limit: `CommonConfig.Machines.OIL_GENERATOR_TRANSFER`'s default, 500 FE a call
+/// (`CommonConfig.java:55` at `cd9d9c63`).
+pub const OIL_GENERATOR_MAX_EXTRACT: i32 = 500;
+/// Upstream `FluidTank(2 * FluidType.BUCKET_VOLUME)`: a 2,000 mB fill-only fuel tank.
+pub const OIL_GENERATOR_TANK_CAPACITY_MB: i32 = 2_000;
+
 // ---------------------------------------------------------------------------
 // The JSON reader the recipe files need
 // ---------------------------------------------------------------------------
@@ -502,6 +510,7 @@ pub enum ComparatorMachine {
     Generator,
     Crusher,
     Reconstructor,
+    OilGenerator,
 }
 
 impl ComparatorMachine {
@@ -512,6 +521,7 @@ impl ComparatorMachine {
             "actuallyadditions:coal_generator" => Some(Self::Generator),
             "actuallyadditions:crusher" | "actuallyadditions:crusher_double" => Some(Self::Crusher),
             "actuallyadditions:atomic_reconstructor" => Some(Self::Reconstructor),
+            "actuallyadditions:oil_generator" => Some(Self::OilGenerator),
             _ => None,
         }
     }
@@ -527,6 +537,7 @@ pub fn analog_strength(machine: ComparatorMachine, energy: i32) -> i32 {
             comparator_strength(energy, GENERATOR_CAPACITY)
         }
         ComparatorMachine::Reconstructor => reconstructor_comparator(energy),
+        ComparatorMachine::OilGenerator => comparator_strength(energy, OIL_GENERATOR_CAPACITY),
     }
 }
 
@@ -1371,6 +1382,136 @@ pub fn restored_fermenting_barrel(
         input_mb,
         output_fluid,
         output_mb,
+    }
+}
+
+/// One `actuallyadditions:liquid_fuel` recipe (`LiquidFuelRecipe.java` at `cd9d9c63`): a fuel
+/// fluid, the millibuckets spent per charge (`fuel.amount`, 50 in every jar file), how many ticks
+/// the charge burns for (`burn_time`) and the FE it makes in all (`total_energy`). The jar's four
+/// rows: canola oil 4000/100, refined canola oil 9600/120, crystallized oil 28000/280, empowered
+/// oil 48000/400.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiquidFuel {
+    pub fluid: String,
+    pub amount_mb: i32,
+    pub burn_time: u32,
+    pub total_energy: i32,
+}
+
+impl LiquidFuel {
+    /// Upstream's `currentEnergyProduce = totalEnergy / burnTime` (integer division, paid once
+    /// per burning tick).
+    #[must_use]
+    pub fn per_tick(&self) -> i32 {
+        if self.burn_time == 0 {
+            return 0;
+        }
+        self.total_energy / self.burn_time as i32
+    }
+}
+
+/// The Oil Generator's saved state (`TileEntityOilGenerator.java` at `cd9d9c63`): the FE buffer,
+/// the burn countdown, the FE a tick the current charge makes, and the fill-only tank. Upstream
+/// spends a whole recipe charge of fuel up front (`tank.getFluid().shrink(fuelUsage)`) and then
+/// pays `produce` FE on each burning tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OilGenerator {
+    pub energy: i32,
+    pub burn: u32,
+    pub burn_max: u32,
+    /// FE made per burning tick for the charge now in the tank (`currentEnergyProduce`).
+    pub produce: i32,
+    /// The tank's fluid id, or `minecraft:empty` when it holds nothing.
+    pub fluid: String,
+    pub mb: i32,
+}
+
+impl Default for OilGenerator {
+    fn default() -> Self {
+        Self {
+            energy: 0,
+            burn: 0,
+            burn_max: 0,
+            produce: 0,
+            fluid: "minecraft:empty".to_owned(),
+            mb: 0,
+        }
+    }
+}
+
+impl OilGenerator {
+    /// Whether a charge is burning (`currentBurnTime > 0 && currentEnergyProduce > 0`).
+    #[must_use]
+    pub fn burning(&self) -> bool {
+        self.burn > 0 && self.produce > 0
+    }
+
+    /// One server tick, upstream's `serverTick` order exactly: a burning charge ticks down and
+    /// pays FE (even under a redstone signal); otherwise, when not redstone-powered, a matching
+    /// recipe with room in the buffer and enough fuel in the tank loads a charge (spending its
+    /// amount now); otherwise the burn state zeroes. A powered, idle machine is left alone.
+    /// `recipe` is the liquid-fuel recipe matching the tank's fluid, when this world has one.
+    pub fn tick(&mut self, powered: bool, recipe: Option<&LiquidFuel>) {
+        if self.burning() {
+            self.burn -= 1;
+            self.energy = (self.energy + self.produce).min(OIL_GENERATOR_CAPACITY);
+        } else if !powered {
+            let loads = recipe.is_some_and(|fuel| {
+                fuel.amount_mb > 0
+                    && fuel.burn_time > 0
+                    && self.fluid == fuel.fluid
+                    && self.mb >= fuel.amount_mb
+                    && self.energy < OIL_GENERATOR_CAPACITY
+            });
+            match recipe {
+                Some(fuel) if loads => {
+                    self.mb -= fuel.amount_mb;
+                    if self.mb <= 0 {
+                        self.mb = 0;
+                        self.fluid = "minecraft:empty".to_owned();
+                    }
+                    self.produce = fuel.per_tick();
+                    self.burn_max = fuel.burn_time;
+                    self.burn = fuel.burn_time;
+                }
+                _ => {
+                    self.produce = 0;
+                    self.burn = 0;
+                    self.burn_max = 0;
+                }
+            }
+        }
+        // Powered and not burning: upstream leaves the state exactly as it is.
+    }
+}
+
+/// Clamp an Oil Generator restored from its item: buffer into capacity, burn into its max, tank
+/// into capacity (an empty tank names no fluid).
+#[must_use]
+pub fn restored_oil_generator(
+    energy: i32,
+    burn: i32,
+    burn_max: i32,
+    produce: i32,
+    fluid: &str,
+    mb: i32,
+) -> OilGenerator {
+    let burn_max = burn_max.max(0) as u32;
+    let (fluid, mb) = if mb <= 0 {
+        ("minecraft:empty".to_owned(), 0)
+    } else {
+        (
+            fluid.to_owned(),
+            mb.clamp(0, OIL_GENERATOR_TANK_CAPACITY_MB),
+        )
+    };
+    OilGenerator {
+        energy: clamp_energy(energy, OIL_GENERATOR_CAPACITY),
+        burn: (burn.max(0) as u32).min(burn_max),
+        burn_max,
+        produce: produce.max(0),
+        fluid,
+        mb,
     }
 }
 
@@ -3940,6 +4081,191 @@ mod tests {
         assert_eq!(
             restored_fermenting_barrel(-1, "minecraft:empty", -1, "minecraft:empty", -1, 100),
             FermentingBarrel::default()
+        );
+    }
+
+    #[test]
+    fn a_liquid_fuels_rate_is_its_total_energy_over_its_burn_time() {
+        let fuel = |fluid: &str, total_energy: i32, burn_time: u32| LiquidFuel {
+            fluid: fluid.to_owned(),
+            amount_mb: 50,
+            burn_time,
+            total_energy,
+        };
+        // The jar's four `recipe/liquid_fuel/*.json` rows, byte-derived.
+        assert_eq!(
+            fuel("actuallyadditions:canola_oil", 4_000, 100).per_tick(),
+            40
+        );
+        assert_eq!(
+            fuel("actuallyadditions:refined_canola_oil", 9_600, 120).per_tick(),
+            80
+        );
+        assert_eq!(
+            fuel("actuallyadditions:crystallized_oil", 28_000, 280).per_tick(),
+            100
+        );
+        assert_eq!(
+            fuel("actuallyadditions:empowered_oil", 48_000, 400).per_tick(),
+            120
+        );
+    }
+
+    #[test]
+    fn an_oil_generator_burns_a_fifty_mb_charge_into_four_thousand_fe() {
+        let canola = LiquidFuel {
+            fluid: "actuallyadditions:canola_oil".to_owned(),
+            amount_mb: 50,
+            burn_time: 100,
+            total_energy: 4_000,
+        };
+        let mut oil = OilGenerator {
+            fluid: "actuallyadditions:canola_oil".to_owned(),
+            mb: 50,
+            ..OilGenerator::default()
+        };
+        // Tick 1 loads the charge: the 50 mB are spent up front, nothing is made yet.
+        oil.tick(false, Some(&canola));
+        assert_eq!(oil.mb, 0, "the charge is spent when it loads");
+        assert_eq!(oil.fluid, "minecraft:empty");
+        assert_eq!((oil.burn, oil.burn_max, oil.produce), (100, 100, 40));
+        assert_eq!(oil.energy, 0);
+        // The next 100 ticks pay 40 FE each; the 101st zeroes the spent charge.
+        for _ in 0..100 {
+            oil.tick(false, Some(&canola));
+        }
+        assert_eq!(oil.energy, 4_000);
+        assert_eq!(oil.burn, 0);
+        oil.tick(false, Some(&canola));
+        assert_eq!(
+            (oil.produce, oil.burn, oil.burn_max),
+            (0, 0, 0),
+            "an empty tank zeroes the burn state on the tick after the charge ends"
+        );
+        assert_eq!(
+            oil.energy, 4_000,
+            "no second charge loads from an empty tank"
+        );
+    }
+
+    #[test]
+    fn an_oil_generator_is_inert_without_its_fuel_and_keeps_burning_under_redstone() {
+        let canola = LiquidFuel {
+            fluid: "actuallyadditions:canola_oil".to_owned(),
+            amount_mb: 50,
+            burn_time: 100,
+            total_energy: 4_000,
+        };
+        let seeded = |fluid: &str, mb: i32| OilGenerator {
+            fluid: fluid.to_owned(),
+            mb,
+            ..OilGenerator::default()
+        };
+        // Wrong fluid: no recipe matches water, so nothing loads and the water stays.
+        let mut wrong = seeded("minecraft:water", 50);
+        for _ in 0..10 {
+            wrong.tick(false, None);
+        }
+        assert_eq!(
+            (wrong.energy, wrong.mb, wrong.fluid.as_str()),
+            (0, 50, "minecraft:water")
+        );
+        // Too little fuel for one charge: 49 mB never loads.
+        let mut short = seeded("actuallyadditions:canola_oil", 49);
+        for _ in 0..10 {
+            short.tick(false, Some(&canola));
+        }
+        assert_eq!(
+            (short.energy, short.mb),
+            (0, 49),
+            "49 mB is not a 50 mB charge"
+        );
+        // Redstone-powered and idle: upstream starts no charge while powered.
+        let mut powered = seeded("actuallyadditions:canola_oil", 50);
+        for _ in 0..10 {
+            powered.tick(true, Some(&canola));
+        }
+        assert_eq!(
+            (powered.energy, powered.mb),
+            (0, 50),
+            "a powered machine does not start"
+        );
+        // But a charge already burning keeps burning under the same signal.
+        let mut burning = seeded("actuallyadditions:canola_oil", 50);
+        burning.tick(false, Some(&canola));
+        for _ in 0..10 {
+            burning.tick(true, Some(&canola));
+        }
+        assert_eq!(
+            burning.energy, 400,
+            "10 burning ticks at 40 FE, signal or not"
+        );
+        assert_eq!(burning.burn, 90);
+    }
+
+    #[test]
+    fn an_oil_generator_clamps_into_its_buffer_and_refuses_to_load_into_a_full_one() {
+        let canola = LiquidFuel {
+            fluid: "actuallyadditions:canola_oil".to_owned(),
+            amount_mb: 50,
+            burn_time: 100,
+            total_energy: 4_000,
+        };
+        // Burning into 10 FE of headroom stores only the 10.
+        let mut nearly_full = OilGenerator {
+            energy: OIL_GENERATOR_CAPACITY - 10,
+            burn: 3,
+            burn_max: 100,
+            produce: 40,
+            fluid: "minecraft:empty".to_owned(),
+            mb: 0,
+        };
+        nearly_full.tick(false, Some(&canola));
+        assert_eq!(nearly_full.energy, OIL_GENERATOR_CAPACITY);
+        assert_eq!(nearly_full.burn, 2);
+        // A full buffer never loads a charge: the fuel stays in the tank.
+        let mut full = OilGenerator {
+            energy: OIL_GENERATOR_CAPACITY,
+            fluid: "actuallyadditions:canola_oil".to_owned(),
+            mb: 50,
+            ..OilGenerator::default()
+        };
+        full.tick(false, Some(&canola));
+        assert_eq!(
+            (full.energy, full.mb, full.burn),
+            (OIL_GENERATOR_CAPACITY, 50, 0)
+        );
+    }
+
+    #[test]
+    fn a_restored_oil_generator_clamps_its_buffer_burn_and_tank() {
+        assert_eq!(
+            restored_oil_generator(99_999, 250, 100, 40, "actuallyadditions:canola_oil", 5_000),
+            OilGenerator {
+                energy: OIL_GENERATOR_CAPACITY,
+                burn: 100,
+                burn_max: 100,
+                produce: 40,
+                fluid: "actuallyadditions:canola_oil".to_owned(),
+                mb: OIL_GENERATOR_TANK_CAPACITY_MB,
+            }
+        );
+        assert_eq!(
+            restored_oil_generator(-1, -1, -1, -1, "actuallyadditions:canola_oil", -1),
+            OilGenerator::default()
+        );
+        assert_eq!(
+            ComparatorMachine::from_block("actuallyadditions:oil_generator"),
+            Some(ComparatorMachine::OilGenerator)
+        );
+        assert_eq!(
+            analog_strength(ComparatorMachine::OilGenerator, 25_000),
+            7,
+            "floor(25000 / 50000 * 15)"
+        );
+        assert_eq!(
+            analog_strength(ComparatorMachine::OilGenerator, OIL_GENERATOR_CAPACITY),
+            15
         );
     }
 

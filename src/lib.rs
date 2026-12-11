@@ -36,6 +36,7 @@ use mod_api::{
 pub mod barrel;
 pub mod coffee;
 pub mod empowerer;
+pub mod oil;
 pub mod press;
 pub mod runtime;
 pub mod support;
@@ -61,6 +62,9 @@ impl Hooks for Mod {
         // Slice 20 (0.2.22): the Fermenting Barrel — two 2,000 mB tanks (fill input, drain
         // output), no slots, no FE buffer, and the `actuallyadditions:fermenting` recipe type.
         barrel::declare(registrar);
+        // Slice 22 (0.2.24): the Oil Generator — a fill-only 2,000 mB fuel tank, a 50,000 FE
+        // buffer (0 in / 500 out), and the `actuallyadditions:liquid_fuel` recipe type.
+        oil::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).
@@ -92,6 +96,7 @@ impl Hooks for Mod {
         press::reset_recipes();
         empowerer::reset_recipes();
         barrel::reset_recipes();
+        oil::reset_recipes();
         support::clear_push_queue();
         support::clear_analog_cache();
     }

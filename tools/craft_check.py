@@ -41,6 +41,10 @@ Generator recipe at all. The phases:
   K  (0.2.10) the lens (`GGG / GBG / GGG`) crafts from eight `#c:glass_blocks`
      members and one Black Quartz, all nine consumed, leaving one lens in the
      inventory for the slot leg; stone in the glass cells leaves the result empty.
+  L  (0.2.24) the Oil Generator's own recipe (`CIC / CAC / CIC`, a canola in the
+     centre) unlocks and crafts one machine from six cobblestone, two iron
+     casings and one canola, all nine consumed; a stick in the centre leaves
+     the result empty.
 
 `--negative` is the counterfactual: it asserts the *pre-0.2.4* state (the Coal
 Generator's recipe is not unlocked) and therefore must fail on this package,
@@ -471,6 +475,39 @@ def main() -> int:
         result_item="actuallyadditions:lens",
     )
 
+    # L (0.2.24): the Oil Generator's own recipe, `CIC/CAC/CIC` — the Coal Generator's pattern
+    # with canola where the coal goes.
+    oil_unlock = run("command", "recipe give @s actuallyadditions:oil_generator")
+    say(f"  recipe give actuallyadditions:oil_generator -> {json.dumps(oil_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(oil_unlock.get("chat", [])):
+        failures.append("actuallyadditions:oil_generator is not in the recipe book")
+    empty_control(
+        "control: a stick in the centre where the canola goes",
+        [("minecraft:cobblestone", 8), ("actuallyadditions:iron_casing", 4), ("minecraft:stick", 2)],
+        [
+            ("minecraft:cobblestone", C_CELLS),
+            ("actuallyadditions:iron_casing", CASING_CELLS),
+            ("minecraft:stick", [CENTRE]),
+        ],
+    )
+    craft(
+        "oil generator (6 cobblestone + 2 iron casings + 1 canola)",
+        [("minecraft:cobblestone", 8), ("actuallyadditions:iron_casing", 4),
+         ("actuallyadditions:canola", 2)],
+        [
+            ("minecraft:cobblestone", C_CELLS),
+            ("actuallyadditions:iron_casing", CASING_CELLS),
+            ("actuallyadditions:canola", [CENTRE]),
+        ],
+        {
+            "minecraft:cobblestone": 2,
+            "actuallyadditions:iron_casing": 2,
+            "actuallyadditions:canola": 1,
+            "actuallyadditions:oil_generator": 1,
+        },
+        result_item="actuallyadditions:oil_generator",
+    )
+
     try:
         run("close")
     except SystemExit:
@@ -495,7 +532,9 @@ def main() -> int:
           "consumed, staying empty for gold ingots in the iron cells and glowstone dust in the "
           "redstone cells; and the lens (`GGG/GBG/GGG`) crafts from eight glass (a "
           "`c:glass_blocks` member) and one Black Quartz, all nine consumed, while stone in the "
-          "glass cells stays empty")
+          "glass cells stays empty; and the Oil Generator's own recipe (`CIC/CAC/CIC`) unlocks "
+          "and crafts one machine from six cobblestone, two iron casings and one canola, all "
+          "nine consumed, while a stick in the centre stays empty")
     return 0
 
 
