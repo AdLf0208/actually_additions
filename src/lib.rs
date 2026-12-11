@@ -37,6 +37,7 @@ pub mod barrel;
 pub mod coffee;
 pub mod empowerer;
 pub mod fluid;
+pub mod lavafactory;
 pub mod oil;
 pub mod press;
 pub mod runtime;
@@ -70,6 +71,10 @@ impl Hooks for Mod {
         // (drain-only collector, fill-only placer), no FE buffer, a 15-tick cycle firing
         // against the faced cell.
         fluid::declare(registrar);
+        // Slice 24 (0.2.26): the Lava Factory Controller — a 300,000 FE buffer (2,000 in /
+        // nothing out), no tank and no slots, spending 150,000 FE every 200 ticks of complete
+        // four-casing shape to set one lava block above itself.
+        lavafactory::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

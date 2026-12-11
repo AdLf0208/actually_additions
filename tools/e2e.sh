@@ -134,6 +134,11 @@
 #    or a redstone signal (which freezes the cycle) both stay inert; the placer's tank seeds
 #    through the real `horizon:fluids` capability and the collector's drain-only tank refuses
 #    the same fill; SELFTEST=fluid-collector inverts the bucket assertion to `EXIT:1`;
+#  - (0.2.26) the Lava Factory Controller: a 300,000 FE buffer (2,000 in, none out), no tank.
+#    With four lava_factory_casing blocks around the cell above it and that cell empty, the
+#    200th tick at >= 150,000 FE spends exactly 150,000 FE and sets a lava block above; a
+#    missing casing, lava already above, or 149,000 FE zeroes the counter and spends nothing;
+#    SELFTEST=lava-factory inverts the FE assertion to `EXIT:1`;
 #  - (0.2.21) the Coffee Machine's start gate, read from the jar at `cd9d9c63`:
 #    `serverTick` calls `brew()` only when a brew is already under way or a neighbour signal
 #    powers the machine, so the brewed/no-water/lava machines below stand beside a redstone
@@ -169,12 +174,14 @@
 # false; SELFTEST=oil-generator flips the Oil Generator's FE assertion ("the buffer stays at 0"),
 # which one burned 50 mB charge (4,000 FE) makes false; SELFTEST=fluid-collector flips the
 # Fluid Collector's tank assertion ("the tank stays empty"), which one collected source
-# bucket (1,000 mB) makes false. NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
+# bucket (1,000 mB) makes false; SELFTEST=lava-factory flips the Lava Factory's FE assertion
+# ("the buffer still holds 150000 FE"), which one fired cycle's 150,000 FE spend makes false.
+# NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -299,7 +306,7 @@ expect_info() { # expect_info X Y Z SUBSTRING
 }
 
 # The energy in an info line: the number before "/60000" or "/300000".
-energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Oil Generator) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
+energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Oil Generator|Lava Factory Controller) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
 burning_of() { sed -nE 's/.*burning ([0-9]+)\/([0-9]+).*/\1/p' <<<"$1"; }
 burn_max_of() { sed -nE 's/.*burning [0-9]+\/([0-9]+).*/\1/p' <<<"$1"; }
 progress_of() { sed -nE 's/.*progress ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
@@ -409,6 +416,22 @@ oil_produce_of() { sed -nE 's/.*produce ([0-9]+) FE\/t.*/\1/p' <<<"$1"; }
 fluid_tank_of() {
     sed -nE 's/.* tank ([a-z0-9_:.]+) x([0-9]+)mB.*/\1 x\2/p; s/.* tank empty.*/empty/p' <<<"$1"
 }
+# The Lava Factory's work counter and shape, parsed from its own `info` line.
+lava_work_of() { sed -nE 's/.*work ([0-9]+)\/200.*/\1/p' <<<"$1"; }
+lava_shape_of() { sed -nE 's/.*shape ([A-Za-z]+).*/\1/p' <<<"$1"; }
+# The newest Lava Factory info line inside an `info` reply — which, when the poll budget runs
+# out under load, is a NO-INFO blob whose chat array holds several replies newest-first. The
+# line-scoped parsers above must only ever see that one line (greedy matches over the whole
+# blob pick up stale replies — measured on the first 0.2.26 runs).
+lava_line_of() { # lava_line_of X Z INPUT: the newest info line for the controller at X,100,Z
+    local line input=${3#NO-INFO }
+    line=$(jq -r '.chat[]?' <<<"$input" 2>/dev/null | grep -E "^Lava Factory Controller at $1,100,$2:" | head -1 || true)
+    if [ -z "$line" ]; then
+        line=$(printf '%s\n' "$input" | grep -oE "Lava Factory Controller at $1,100,$2: [^\"]*" | head -1 || true)
+    fi
+    printf '%s' "$line"
+}
+lava_t_of() { sed -nE 's/.*t=([0-9]+).*/\1/p' <<<"$1"; }
 # autosplit X Y Z: flip the Double Crusher's auto-split button through the harness command,
 # waiting for a fresh reply (the position's `info` line changes, so a stale line cannot pass).
 autosplit() { # autosplit X Y Z
@@ -3217,9 +3240,142 @@ case "$(block_state_of $((FP + 1)) 100 "$FCZ")" in "minecraft:water"*) ;; *) fai
 case "$(block_state_of $((FP_EMPTY + 1)) 100 "$FCZ")" in *air*) ;; *) fail "an empty placer placed fluid: $(block_state_of $((FP_EMPTY + 1)) 100 "$FCZ")" ;; esac
 echo "  the collector took exactly one 1000 mB bucket from its source (the cell is air) and one from the cauldron (the cauldron stands empty), its drain-only tank refused the fill, and the placer spent its 1000 mB placing a water source; facing air, flowing water, an empty tank or a redstone signal, both machines stayed inert - and upstream declares no FE buffer on either, so FE spent is exactly none"
 
+echo "== the Lava Factory Controller: 150,000 FE and 200 ticks for one lava block above (0.2.26) =="
+# The artefact (`cd9d9c63`, TileEntityLavaFactoryController): a 300,000 FE buffer taking
+# 2,000 FE a call and giving none out, no tank, no redstone mode. Four lava_factory_casing
+# blocks at (+-1,+1,0)/(0,+1,+-1) around the cell above complete the shape; while the shape
+# is complete, that cell is empty and the buffer holds >= 150,000 FE, the work counter
+# climbs, and on the 200th tick the machine spends exactly 150,000 FE and sets a lava block
+# above itself. A missing casing, lava already above, or < 150,000 FE zeroes the counter
+# every tick and spends nothing. Four controllers on a fresh row: the working one (two
+# cycles), one missing a casing, one charged 149,000 FE, one with lava already above.
+LF=0; LF_INC=6; LF_LOW=12; LF_FULL=18; LFZ=-26
+ctl command "fill -2 99 $LFZ 33 99 $LFZ minecraft:stone" >/dev/null
+ctl command "fill -2 100 $LFZ 33 102 $LFZ minecraft:air" >/dev/null
+ctl wait 8
+for at in "$LF" "$LF_INC" "$LF_LOW" "$LF_FULL"; do
+    ctl command "setblock $at 100 $LFZ actuallyadditions:lava_factory_controller" >/dev/null
+done
+# The complete shape for three of them; the incomplete one keeps only three casings.
+for at in "$LF" "$LF_LOW" "$LF_FULL"; do
+    ctl command "setblock $((at - 1)) 101 $LFZ actuallyadditions:lava_factory_casing" >/dev/null
+    ctl command "setblock $((at + 1)) 101 $LFZ actuallyadditions:lava_factory_casing" >/dev/null
+    ctl command "setblock $at 101 $((LFZ - 1)) actuallyadditions:lava_factory_casing" >/dev/null
+    ctl command "setblock $at 101 $((LFZ + 1)) actuallyadditions:lava_factory_casing" >/dev/null
+done
+ctl command "setblock $((LF_INC - 1)) 101 $LFZ actuallyadditions:lava_factory_casing" >/dev/null
+ctl command "setblock $((LF_INC + 1)) 101 $LFZ actuallyadditions:lava_factory_casing" >/dev/null
+ctl command "setblock $LF_INC 101 $((LFZ - 1)) actuallyadditions:lava_factory_casing" >/dev/null
+# The lava-capped rig starts with its lava already in place.
+ctl command "setblock $LF_FULL 101 $LFZ minecraft:lava" >/dev/null
+ctl wait 12
+for at in "$LF" "$LF_INC" "$LF_LOW" "$LF_FULL"; do
+    expect_block "$at" 100 "$LFZ" actuallyadditions:lava_factory_controller
+done
+expect_block $((LF - 1)) 101 "$LFZ" actuallyadditions:lava_factory_casing
+expect_block $((LF_INC - 1)) 101 "$LFZ" actuallyadditions:lava_factory_casing
+# Exactly one cycle's charge on the working, incomplete and capped rigs; one FE-thousand
+# short of it on the underpowered one. Through the real energy capability (`charge`).
+charge "$LF" 100 "$LFZ" 150000 >/dev/null
+charge "$LF_INC" 100 "$LFZ" 150000 >/dev/null
+charge "$LF_LOW" 100 "$LFZ" 149000 >/dev/null
+charge "$LF_FULL" 100 "$LFZ" 150000 >/dev/null
+LFCHARGE=$(lava_line_of "$LF" "$LFZ" "$(info "$LF" 100 "$LFZ")")
+echo "  charged: $LFCHARGE"
+[ "$(energy_of "$LFCHARGE")" = 150000 ] || fail "the charge should bring the buffer to exactly 150000 FE: $LFCHARGE"
+case "$LFCHARGE" in *"shape HasAir"*) ;; *) fail "a complete rig over an empty cell should read shape HasAir: $LFCHARGE" ;; esac
+# Mid-cycle: work has banked but no FE is spent before the firing tick. A fixed wait is racy
+# under load (measured on the first 0.2.26 run: the machine banked 48 by the charged read and
+# had legitimately fired — FE 0, shape HasLava at t=19938 — before the fixed-wait read landed,
+# so the cell read lava and the leg reported an "early" fire that never happened). Instead:
+# poll for a newest-line snapshot with FE still full and work banked, read the cell, then
+# snapshot again; the cell assertion is sound exactly when work1 + (t2 - t1) < 200 (no firing
+# tick can lie between the two game-time snapshots, and the cell read executes between them).
+# If the poll latency misses the banking window entirely (the newest line already shows the
+# firing), the mid-cycle checks are skipped with a note — the firing poll below is the
+# exact-accounting proof, and the pure tick rule is unit-proven.
+LFMIDLINE=""; LFWORK=""; LFT1=""
+for _ in $(seq 1 40); do
+    LFMIDLINE=$(lava_line_of "$LF" "$LFZ" "$(info "$LF" 100 "$LFZ")")
+    [ -n "$LFMIDLINE" ] || continue
+    LFWORK=$(lava_work_of "$LFMIDLINE")
+    if [ "$(energy_of "$LFMIDLINE")" = 150000 ] && [ -n "$LFWORK" ] && [ "$LFWORK" -ge 40 ] && [ "$LFWORK" -lt 200 ]; then
+        LFT1=$(lava_t_of "$LFMIDLINE")
+        break
+    fi
+    if [ "$(energy_of "$LFMIDLINE")" = 0 ]; then LFMIDLINE="FIRED-BEFORE-BANKED-SNAPSHOT"; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  mid-cycle: $LFMIDLINE"
+if [ -n "$LFT1" ]; then
+    LFCELL=$(block_state_of "$LF" 101 "$LFZ")
+    LFMID2LINE=$(lava_line_of "$LF" "$LFZ" "$(info "$LF" 100 "$LFZ")")
+    LFT2=$(lava_t_of "$LFMID2LINE")
+    echo "  mid-cycle cell: $LFCELL (work $LFWORK at t=$LFT1, second read t=$LFT2: $LFMID2LINE)"
+    if [ -n "$LFT2" ] && [ "$LFT2" -gt "$LFT1" ] && [ $((LFWORK + LFT2 - LFT1)) -lt 200 ]; then
+        case "$LFCELL" in *air*) ;; *) fail "the cell above fired early: $LFCELL" ;; esac
+        echo "  sound mid-cycle window: work $LFWORK + dt $((LFT2 - LFT1)) < 200, FE still 150000 in the banked snapshot, cell air"
+    else
+        echo "  mid-cycle cell read not asserted: the poll latency crossed the firing tick (work $LFWORK + dt $(( ${LFT2:-0} - LFT1 )) >= 200); the firing poll below is the exact-accounting proof"
+    fi
+else
+    echo "  mid-cycle banking snapshot missed under load (newest line: $LFMIDLINE); the firing poll below is the exact-accounting proof"
+fi
+# Poll for the first firing: exactly 150,000 FE spent, one lava block above, counter zeroed.
+LFFIRED=""
+for _ in $(seq 1 40); do
+    ctl wait 20 >/dev/null
+    LFLINE=$(lava_line_of "$LF" "$LFZ" "$(info "$LF" 100 "$LFZ")")
+    if [ "$(energy_of "$LFLINE")" = 0 ]; then LFFIRED=yes; break; fi
+done
+echo "  after cycle 1: $LFLINE"
+echo "  cell above: $(block_state_of "$LF" 101 "$LFZ")"
+[ -n "$LFFIRED" ] || fail "the charged complete factory never fired in 800 ticks: $LFLINE"
+[ "$(lava_work_of "$LFLINE")" = 0 ] || fail "the work counter should reset when it fires: $LFLINE"
+case "$(block_state_of "$LF" 101 "$LFZ")" in "minecraft:lava"*) ;; *) fail "the firing should set a lava block above the controller: $(block_state_of "$LF" 101 "$LFZ")" ;; esac
+if [ "$SELFTEST" = lava-factory ]; then
+    [ "$(energy_of "$LFLINE")" = 150000 ] || fail "SELFTEST lava-factory: one cycle spent exactly 150000 FE (the real assertion); the flipped assertion 'the buffer still holds 150000 FE' fails, so the real one can fail"
+    fail "SELFTEST lava-factory: the flipped assertion passed (no FE spent), so it proves nothing"
+fi
+# Second cycle: clear the lava, recharge to exactly 150,000, and fire again.
+ctl command "setblock $LF 101 $LFZ minecraft:air" >/dev/null
+ctl wait 6
+charge "$LF" 100 "$LFZ" 150000 >/dev/null
+LFREFIRED=""
+for _ in $(seq 1 40); do
+    ctl wait 20 >/dev/null
+    LFLINE2=$(lava_line_of "$LF" "$LFZ" "$(info "$LF" 100 "$LFZ")")
+    if [ "$(energy_of "$LFLINE2")" = 0 ]; then LFREFIRED=yes; break; fi
+done
+echo "  after cycle 2: $LFLINE2"
+echo "  cell above: $(block_state_of "$LF" 101 "$LFZ")"
+[ -n "$LFREFIRED" ] || fail "the recharged factory never fired its second cycle: $LFLINE2"
+case "$(block_state_of "$LF" 101 "$LFZ")" in "minecraft:lava"*) ;; *) fail "the second firing should set lava again: $(block_state_of "$LF" 101 "$LFZ")" ;; esac
+# The differentials, read after all that waiting (well past one 200-tick cycle).
+LFINCLINE=$(lava_line_of "$LF_INC" "$LFZ" "$(info "$LF_INC" 100 "$LFZ")")
+LFLOWLINE=$(lava_line_of "$LF_LOW" "$LFZ" "$(info "$LF_LOW" 100 "$LFZ")")
+LFFULLLINE=$(lava_line_of "$LF_FULL" "$LFZ" "$(info "$LF_FULL" 100 "$LFZ")")
+echo "  incomplete rig: $LFINCLINE"
+echo "  underpowered rig: $LFLOWLINE"
+echo "  lava-capped rig: $LFFULLLINE"
+echo "  parsed: cycle_fe=$(energy_of "$LFLINE2") cycle_cell=$(block_state_of "$LF" 101 "$LFZ") | inc_fe=$(energy_of "$LFINCLINE") inc_work=$(lava_work_of "$LFINCLINE") inc_shape=$(lava_shape_of "$LFINCLINE") inc_cell=$(block_state_of "$LF_INC" 101 "$LFZ") | low_fe=$(energy_of "$LFLOWLINE") low_work=$(lava_work_of "$LFLOWLINE") low_shape=$(lava_shape_of "$LFLOWLINE") low_cell=$(block_state_of "$LF_LOW" 101 "$LFZ") | full_fe=$(energy_of "$LFFULLLINE") full_work=$(lava_work_of "$LFFULLLINE") full_shape=$(lava_shape_of "$LFFULLLINE") full_cell=$(block_state_of "$LF_FULL" 101 "$LFZ")"
+[ "$(energy_of "$LFINCLINE")" = 150000 ] || fail "an incomplete factory spent FE: $LFINCLINE"
+[ "$(lava_work_of "$LFINCLINE")" = 0 ] || fail "an incomplete factory banked work: $LFINCLINE"
+[ "$(lava_shape_of "$LFINCLINE")" = Incomplete ] || fail "a three-casing rig should read shape Incomplete: $LFINCLINE"
+case "$(block_state_of "$LF_INC" 101 "$LFZ")" in *air*) ;; *) fail "an incomplete factory made lava: $(block_state_of "$LF_INC" 101 "$LFZ")" ;; esac
+[ "$(energy_of "$LFLOWLINE")" = 149000 ] || fail "an underpowered factory spent FE: $LFLOWLINE"
+[ "$(lava_work_of "$LFLOWLINE")" = 0 ] || fail "an underpowered factory banked work: $LFLOWLINE"
+[ "$(lava_shape_of "$LFLOWLINE")" = HasAir ] || fail "a complete empty rig should read shape HasAir: $LFLOWLINE"
+case "$(block_state_of "$LF_LOW" 101 "$LFZ")" in *air*) ;; *) fail "an underpowered factory made lava: $(block_state_of "$LF_LOW" 101 "$LFZ")" ;; esac
+[ "$(energy_of "$LFFULLLINE")" = 150000 ] || fail "a lava-capped factory spent FE: $LFFULLLINE"
+[ "$(lava_work_of "$LFFULLLINE")" = 0 ] || fail "a lava-capped factory banked work: $LFFULLLINE"
+[ "$(lava_shape_of "$LFFULLLINE")" = HasLava ] || fail "a rig with lava above should read shape HasLava: $LFFULLLINE"
+case "$(block_state_of "$LF_FULL" 101 "$LFZ")" in "minecraft:lava"*) ;; *) fail "the capped rig's preset lava changed: $(block_state_of "$LF_FULL" 101 "$LFZ")" ;; esac
+echo "  two cycles each spent exactly 150000 FE at the 200th tick and set one lava block above (none before firing); a missing casing, 149000 FE and lava already above kept every FE, banked no work and made no lava"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made"

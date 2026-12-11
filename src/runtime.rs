@@ -1713,6 +1713,91 @@ pub fn restored_fluid_machine(
     }
 }
 
+/// The Lava Factory Controller's buffer (`CustomEnergyStorage(300000, 2000, 0)`,
+/// `TileEntityLavaFactoryController.java:32` at `cd9d9c63`).
+pub const LAVA_FACTORY_CAPACITY: i32 = 300_000;
+/// Its per-call insert limit (the same storage's `maxReceive`).
+pub const LAVA_FACTORY_MAX_INSERT: i32 = 2_000;
+/// FE one lava block costs (`ENERGY_USE`, `:31`).
+pub const LAVA_FACTORY_ENERGY_USE: i32 = 150_000;
+/// Ticks of complete-shape work before one lava block is made (`:71`).
+pub const LAVA_FACTORY_WORK_TICKS: u32 = 200;
+
+/// What sits in the cell above the controller (`isMultiblock`'s two branches, `:91-99`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FactoryAbove {
+    /// `level.isEmptyBlock(pos)`: air.
+    Air,
+    /// A lava block already stands there.
+    Lava,
+    /// Anything else (a solid block, water, ...).
+    Other,
+}
+
+/// `TileEntityLavaFactoryController.isMultiblock` (`:86-102`): the four casings above the
+/// controller's diagonals (`(±1,+1,0)`, `(0,+1,±1)`) plus the cell state above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FactoryShape {
+    /// A casing is missing, or the cell above is neither air nor lava.
+    Incomplete,
+    /// Complete, and lava already occupies the cell above: no new lava is made.
+    HasLava,
+    /// Complete, and the cell above is empty: the factory can work.
+    HasAir,
+}
+
+/// The shape verdict from the casing scan and the cell above.
+#[must_use]
+pub fn factory_shape(casings_complete: bool, above: FactoryAbove) -> FactoryShape {
+    if !casings_complete {
+        return FactoryShape::Incomplete;
+    }
+    match above {
+        FactoryAbove::Air => FactoryShape::HasAir,
+        FactoryAbove::Lava => FactoryShape::HasLava,
+        FactoryAbove::Other => FactoryShape::Incomplete,
+    }
+}
+
+/// The Lava Factory Controller's saved state: its FE buffer and the work counter
+/// (`currentWorkTime`, `:34`). It has no tank and no redstone mode upstream.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LavaFactory {
+    /// The buffer's FE (`CustomEnergyStorage(300000, 2000, 0)`).
+    pub energy: i32,
+    /// `currentWorkTime`: qualifying ticks banked toward the next lava block.
+    pub work: u32,
+}
+
+impl LavaFactory {
+    /// One server tick (`serverTick`, `:69-78`): while the buffer holds `ENERGY_USE` and the
+    /// shape is `HasAir` the counter climbs and the 200th tick spends the FE and makes the
+    /// lava (true); anything else zeroes the counter. Returns true when lava was made.
+    pub fn tick(&mut self, shape: FactoryShape) -> bool {
+        if self.energy >= LAVA_FACTORY_ENERGY_USE && shape == FactoryShape::HasAir {
+            self.work += 1;
+            if self.work >= LAVA_FACTORY_WORK_TICKS {
+                self.work = 0;
+                self.energy -= LAVA_FACTORY_ENERGY_USE;
+                return true;
+            }
+        } else {
+            self.work = 0;
+        }
+        false
+    }
+}
+
+/// Clamp a Lava Factory restored from its item: the buffer into capacity and the work counter
+/// below the firing tick (a restored 200 must not fire at once).
+#[must_use]
+pub fn restored_lava_factory(energy: i32, work: i32) -> LavaFactory {
+    LavaFactory {
+        energy: clamp_energy(energy, LAVA_FACTORY_CAPACITY),
+        work: (work.max(0) as u32).min(LAVA_FACTORY_WORK_TICKS - 1),
+    }
+}
+
 /// The bonus result for a `[0.0, 1.0)` roll: upstream's `roll <= chance`.
 #[must_use]
 pub fn bonus_for(recipe: &CrushingRecipe, roll: f32) -> Option<&CrushResult> {
@@ -4647,6 +4732,139 @@ mod tests {
         assert_eq!(
             analog_strength(ComparatorMachine::FluidPlacer, FLUID_TANK_CAPACITY_MB),
             15
+        );
+    }
+
+    #[test]
+    fn the_lava_factory_shape_reads_its_four_casings_and_the_cell_above() {
+        assert_eq!(factory_shape(true, FactoryAbove::Air), FactoryShape::HasAir);
+        assert_eq!(
+            factory_shape(true, FactoryAbove::Lava),
+            FactoryShape::HasLava
+        );
+        assert_eq!(
+            factory_shape(true, FactoryAbove::Other),
+            FactoryShape::Incomplete
+        );
+        for above in [FactoryAbove::Air, FactoryAbove::Lava, FactoryAbove::Other] {
+            assert_eq!(
+                factory_shape(false, above),
+                FactoryShape::Incomplete,
+                "one missing casing makes the whole shape incomplete"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lava_factory_cycle_spends_exactly_150000_fe_per_lava_block() {
+        assert_eq!(LAVA_FACTORY_CAPACITY, 300_000);
+        assert_eq!(LAVA_FACTORY_MAX_INSERT, 2_000);
+        assert_eq!(LAVA_FACTORY_ENERGY_USE, 150_000);
+        assert_eq!(LAVA_FACTORY_WORK_TICKS, 200);
+        // One full buffer is exactly two lava blocks: 200 qualifying ticks a block, 150000 FE
+        // spent on the firing tick and none before it.
+        let mut factory = LavaFactory {
+            energy: LAVA_FACTORY_CAPACITY,
+            work: 0,
+        };
+        for cycle in 0..2 {
+            for tick in 0..LAVA_FACTORY_WORK_TICKS {
+                let made = factory.tick(FactoryShape::HasAir);
+                if tick + 1 < LAVA_FACTORY_WORK_TICKS {
+                    assert!(!made, "cycle {cycle} tick {tick} must not fire early");
+                    assert_eq!(
+                        factory.energy,
+                        LAVA_FACTORY_CAPACITY - cycle * 150_000,
+                        "no FE is spent before the firing tick"
+                    );
+                } else {
+                    assert!(made, "the 200th qualifying tick makes the lava");
+                }
+            }
+            assert_eq!(factory.work, 0, "the counter resets on firing");
+            assert_eq!(
+                factory.energy,
+                LAVA_FACTORY_CAPACITY - (cycle + 1) * 150_000
+            );
+        }
+        // An empty buffer at a complete shape never fires.
+        for _ in 0..LAVA_FACTORY_WORK_TICKS {
+            assert!(!factory.tick(FactoryShape::HasAir));
+        }
+        assert_eq!(factory.energy, 0);
+    }
+
+    #[test]
+    fn an_incomplete_unpowered_or_lava_capped_lava_factory_stays_inert() {
+        // Incomplete shape: the counter is zeroed every tick and no FE is spent.
+        let mut factory = LavaFactory {
+            energy: 300_000,
+            work: 150,
+        };
+        for _ in 0..250 {
+            assert!(!factory.tick(FactoryShape::Incomplete));
+        }
+        assert_eq!(factory.work, 0, "an incomplete tick zeroes the counter");
+        assert_eq!(factory.energy, 300_000, "incomplete spends nothing");
+        // Lava already above: equally inert, FE kept.
+        let mut factory = LavaFactory {
+            energy: 150_000,
+            work: 199,
+        };
+        for _ in 0..250 {
+            assert!(!factory.tick(FactoryShape::HasLava));
+        }
+        assert_eq!(factory.work, 0);
+        assert_eq!(
+            factory.energy, 150_000,
+            "a lava-capped factory spends nothing"
+        );
+        // Underpowered: one FE short of ENERGY_USE never banks a tick.
+        let mut factory = LavaFactory {
+            energy: LAVA_FACTORY_ENERGY_USE - 1,
+            work: 42,
+        };
+        for _ in 0..250 {
+            assert!(!factory.tick(FactoryShape::HasAir));
+        }
+        assert_eq!(factory.work, 0);
+        assert_eq!(factory.energy, LAVA_FACTORY_ENERGY_USE - 1);
+        // Interruption: banked work is lost the tick the shape breaks, so the machine must
+        // restart its 200 ticks from zero.
+        let mut factory = LavaFactory {
+            energy: 150_000,
+            work: 0,
+        };
+        for _ in 0..199 {
+            assert!(!factory.tick(FactoryShape::HasAir));
+        }
+        assert_eq!(factory.work, 199);
+        assert!(!factory.tick(FactoryShape::Incomplete));
+        assert_eq!(
+            factory.work, 0,
+            "one incomplete tick throws the banked work away"
+        );
+        assert!(!factory.tick(FactoryShape::HasAir));
+        assert_eq!(factory.work, 1, "and the count starts again from zero");
+    }
+
+    #[test]
+    fn a_restored_lava_factory_is_clamped_into_its_buffer_and_cycle() {
+        assert_eq!(
+            restored_lava_factory(999_999, 999),
+            LavaFactory {
+                energy: LAVA_FACTORY_CAPACITY,
+                work: LAVA_FACTORY_WORK_TICKS - 1,
+            }
+        );
+        assert_eq!(restored_lava_factory(-5, -5), LavaFactory::default());
+        assert_eq!(
+            restored_lava_factory(150_000, 200),
+            LavaFactory {
+                energy: 150_000,
+                work: 199,
+            },
+            "a restored counter at the firing tick must not begin there"
         );
     }
 

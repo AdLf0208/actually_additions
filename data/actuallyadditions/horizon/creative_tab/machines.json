@@ -28,6 +28,8 @@
     "actuallyadditions:lens_of_disenchanting",
     "actuallyadditions:oil_generator",
     "actuallyadditions:fluid_collector",
-    "actuallyadditions:fluid_placer"
+    "actuallyadditions:fluid_placer",
+    "actuallyadditions:lava_factory_controller",
+    "actuallyadditions:lava_factory_casing"
   ]
 }

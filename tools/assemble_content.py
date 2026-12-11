@@ -115,6 +115,13 @@ OIL_GENERATOR = "oil_generator"
 # gives the blocks.
 FLUID_COLLECTOR = "fluid_collector"
 FLUID_PLACER = "fluid_placer"
+# Slice 24 (0.2.26): the Lava Factory Controller and its casing (`BlockLavaFactoryController`
+# / `ActuallyBlock`, strength 4.5/20 and 1.5/10, both METAL). The controller's craft keys on
+# `advanced_coil` and `empowered_enori_crystal_block`, the casing's on `enori_crystal_block` —
+# ids this package does not ship — so neither craft is carried: a recipe that can never craft
+# is dead data, and the in-game rig gives the blocks.
+LAVA_FACTORY_CONTROLLER = "lava_factory_controller"
+LAVA_FACTORY_CASING = "lava_factory_casing"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -671,6 +678,87 @@ def main() -> None:
             + "\n",
         )
 
+    # The Lava Factory Controller and its casing (slice 24, 0.2.26): the jar's blockstates,
+    # item definitions, models and the controller's animated top texture, their loot tables
+    # with any copy_components stripped, an end_rod declaration for the controller
+    # (`defaultPickProps(4.5, 20).sound(METAL)`, full-cube shapes on every facing, as for the
+    # fluid pair) and a stone declaration for the casing (`miscBlockProperties().sound(METAL)`,
+    # as for the iron casing). Their own crafts are not carried (see the constants above).
+    for factory_block in (LAVA_FACTORY_CONTROLLER, LAVA_FACTORY_CASING):
+        for source in ("blockstates", "items", "models/block", "models/item"):
+            copy(
+                CARRY / f"assets/actuallyadditions/{source}/{factory_block}.json",
+                assets / f"{source}/{factory_block}.json",
+            )
+        table = json.loads(
+            (CARRY / f"data/actuallyadditions/loot_table/blocks/{factory_block}.json").read_text()
+        )
+        for pool in table.get("pools", []):
+            for entry in pool.get("entries", []):
+                functions = [
+                    fn
+                    for fn in entry.get("functions", [])
+                    if fn.get("function") != "minecraft:copy_components"
+                ]
+                if functions:
+                    entry["functions"] = functions
+                else:
+                    entry.pop("functions", None)
+        write(
+            data / f"loot_table/blocks/{factory_block}.json",
+            json.dumps(table, indent=2) + "\n",
+        )
+    for texture in (
+        "lava_factory_top_animation.png",
+        "lava_factory_top_animation.png.mcmeta",
+    ):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    write(
+        data / f"horizon/block/{LAVA_FACTORY_CONTROLLER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:end_rod",
+                "properties": {
+                    "hardness": 4.5,
+                    "explosion_resistance": 20.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:iron_block",
+                },
+                "shapes": {
+                    "property": "facing",
+                    "values": {
+                        facing: [[0, 0, 0, 1, 1, 1]]
+                        for facing in ("down", "up", "north", "south", "west", "east")
+                    },
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    write(
+        data / f"horizon/block/{LAVA_FACTORY_CASING}.json",
+        json.dumps(
+            {
+                "template": "minecraft:stone",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # The crafting chain's first two pieces.
     copy(
         CARRY / f"assets/actuallyadditions/blockstates/{CASING}.json",
@@ -786,6 +874,8 @@ def main() -> None:
                         OIL_GENERATOR,
                         FLUID_COLLECTOR,
                         FLUID_PLACER,
+                        LAVA_FACTORY_CONTROLLER,
+                        LAVA_FACTORY_CASING,
                     )
                 ]
             },
@@ -1140,7 +1230,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"],
             },
             indent=2,
         )

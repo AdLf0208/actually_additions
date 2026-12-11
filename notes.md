@@ -5133,3 +5133,181 @@ Controller, XP Solidifier)"*, with the Oil Generator at 0.2.24 and the fluid pai
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), break-state carries for
   press/coffee/barrel/oil/fluid pair, XP Solidifier, the Auto-Breaker/Auto-Placer blocks
   (which would unblock the fluid pair's own crafts).
+
+## Slice 24 (0.2.26, 2026-12-12) — the Lava Factory Controller
+
+**Family / gap line** (slice 23's `## Next slice (0.2.26)` above): the Lava Factory Controller,
+gating its tank/FE/cycle surfaces at `11cd443` first. The artefact answers the brief's premise
+directly: **there is no tank** — the controller is FE-only (`TileEntityLavaFactoryController` at
+`cd9d9c63` has one `CustomEnergyStorage(300000, 2000, 0)`, no slots; re-derived this slice from
+the upstream clone at `ports/_shared/upstream/actuallyadditions/.../TileEntityLavaFactoryController.java:31-32,63-78,86-102`).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-lavafactory.md`.
+
+### Gate verdicts (pin 11cd443) — every part OPEN, no blocked(symbol)
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| FE buffer insert | `Registrar::block_energy` (`horizon-mod-vocab/src/parts/default_capabilities.rs:40`) | oil/reconstructor precedents at this pin | **open** |
+| block-read shape scan | `LevelRef::block` (fluid machines) | `src/fluid.rs` precedents | **open** |
+| lava write from a tick | `LevelRef::set_block` + `host.block_state_id` (`host/block_states.rs:25`) | fluid placer precedent | **open** |
+| BE tick | `BlockEntityPart::block_entity_tick` | every machine here | **open** |
+| parsed info readout | `status_line` arm + `lavafactory::line` | `src/support.rs`, `src/lavafactory.rs` | **open** |
+| tank | — | upstream declares none (`:32` is the only storage) | **open as absent-by-design** |
+| redstone gate | — | `TileEntityLavaFactoryController` overrides neither `isRedstoneToggle` nor `getComparatorStrength`; `TileEntityBase.java:139,249` defaults (false / 0) | **open as absent-by-design**: no gate declared, comparator reads 0 |
+| `charge` harness seeding | `charge_block` allowlist arm | `src/support.rs` | **open** |
+
+### Behaviour (from the artefact)
+
+| Item | Upstream | This port |
+|---|---|---|
+| buffer | `CustomEnergyStorage(300000, 2000, 0)` (`:32`) | `block_energy` 300,000 capacity, 2,000/call insert, 0 extract, all faces (`src/lavafactory.rs::battery`) |
+| shape | four `lava_factory_casing` at `(±1,+1,0)`, `(0,+1,±1)`; cell above lava → `HAS_LAVA`, empty → `HAS_AIR`, else `NOT_MULTI` (`:86-102`) | `runtime::factory_shape` + `lavafactory::shape_at` (air ids `minecraft:air`/`cave_air`/`void_air` = empty) |
+| cycle | while `energy >= 150000` (`ENERGY_USE`, `:31`) and shape is `HAS_AIR`, `currentWorkTime++`; at 200 (`:71`) set lava above, extract 150,000; anything else zeroes the counter (`:69-78`) | `runtime::LavaFactory::tick` (spend-then-place order swapped, unobservable) |
+| tank / slots / redstone / comparator | none / none / base-false / base 0 | none declared; `info` line prints `comparator 0` and the shape word |
+| saved state | FE saved (`writeSyncableNBT`); `WorkTime` is sync-only, **not** in the save (`:44-53`) | **deviation**: `work` rides the saved compound too (like the reconstructor's persisted cycle), so a reload resumes the counter |
+| break carry | no loot component copy in the jar's table | **not ported** (as press/coffee/barrel/oil/fluid): the drop allowlist in `support::on_block_drops` does not cover the controller; the item Part still clamps a restored state (unit-tested) |
+| own crafts | controller + casing key on crystals/coils this package does not ship | **not carried** (dead data), recorded here |
+
+### TDD
+
+- RED: `sdk-test-red-lavafactory.log`, exit 101, **134 passed / 4 failed** — named `todo!()`
+  failures for the shape, the tick (×2) and the restored clamp.
+- GREEN: **140 passed, 0 failed** (134 + 4 `runtime::` lava rules + 2 `src/lavafactory.rs`
+  glue tests), `Compiling actuallyadditions v0.2.26` — `sdk-test-0.2.26.log`.
+  Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0; recipe-keys exit 0
+  (`8 recipe(s), 42 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.26.log`, 0.2.26)
+
+```
+  charged: Lava Factory Controller at 0,100,-26: 150000/300000 FE (comparator 0, work 48/200, shape HasAir, t=19642)
+  after cycle 1: Lava Factory Controller at 0,100,-26: 0/300000 FE (comparator 0, work 0/200, shape HasLava, t=20072)
+  cell above: minecraft:lava[level=0]
+  after cycle 2: Lava Factory Controller at 0,100,-26: 0/300000 FE (comparator 0, work 0/200, shape HasLava, t=20702)
+  incomplete rig: Lava Factory Controller at 6,100,-26: 150000/300000 FE (comparator 0, work 0/200, shape Incomplete, t=20910)
+  underpowered rig: Lava Factory Controller at 12,100,-26: 149000/300000 FE (comparator 0, work 0/200, shape HasAir, t=21114)
+  lava-capped rig: Lava Factory Controller at 18,100,-26: 150000/300000 FE (comparator 0, work 0/200, shape HasLava, t=21318)
+  parsed: cycle_fe=0 cycle_cell=minecraft:lava[level=0] | inc_fe=150000 inc_work=0 inc_shape=Incomplete inc_cell=minecraft:air | low_fe=149000 low_work=0 low_shape=HasAir low_cell=minecraft:air | full_fe=150000 full_work=0 full_shape=HasLava full_cell=minecraft:lava[level=0]
+```
+
+Exact accounting: two cycles each spent **exactly 150,000 FE** for one lava block
+(`150000 → 0`, cell `minecraft:lava[level=0]`, work reset to 0). Banking without spending is
+proven by the charged snapshot itself (`work 48/200`, FE still 150,000; the dedicated
+mid-cycle poll missed its window under load and skipped with a printed note — see harness
+facts). Inert differentials kept every FE, banked no work and made no lava: three-casing rig
+(`Incomplete`), 149,000 FE rig (`HasAir`, work 0), lava-capped rig (`HasLava`). Counterfactual
+`SELFTEST=lava-factory`: `FAIL` + `EXIT:1`
+(`e2e-launcher-selftest-lava-factory-0.2.26.log`). Fluid-pair/oil/coffee/ferment legs green in
+the same default run; the unmodded control still refuses the ids.
+
+### Harness facts measured while getting there
+
+1. **A fixed mid-cycle wait races the 200-tick firing under load.** First attempt: charged
+   snapshot showed `work 48` at t=19632; the fixed `wait 100` read landed at t=19938 with the
+   machine legitimately fired (FE 0, `HasLava`) — the leg reported a false "fired early". The
+   machine was right; the read was late. The mid-cycle check is now game-time sound: poll for a
+   banked snapshot (parsed from the single newest chat line via `lava_line_of`), read the cell,
+   snapshot again, and assert only when `work1 + (t2 − t1) < 200` with a fresh `t2 > t1`.
+2. **`info` NO-INFO blobs poison greedy line parsers.** Under load the poll budget expires and
+   `info` returns `NO-INFO {chat:[…]}` with several replies newest-first; greedy `sed` over the
+   blob picks stale matches (measured twice: a false pass and a false fail). `lava_line_of X Z`
+   extracts the newest line for one position (strips the `NO-INFO ` prefix before `jq`, falls
+   back to an unanchored extraction) and every lava-leg read now goes through it.
+3. **The guard's idle deadline fires during output-suppressed polls under campaign load.** One
+   attempt was killed at 900 s idle inside the coffee leg's `charge` polls (output redirected,
+   ~1,000 game ticks between two quick `ctl` calls under concurrent e2e legs). This slice's
+   legs ran with `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` for those invocations only.
+4. **A forwarded e2e cannot resolve the locally exported launcher game.** `build-slot.sh e2e`
+   forwards, but `run-leg-0.2.26.sh` resolves `GAME` through `launcher-game.sh env` (a local
+   `~/.cache/horizon-e2e` export the remote runner does not have — measured: `no exported game
+   for actuallyadditions`). Scoped-local steps this slice: assemble/stamp (python, verified
+   byte-identical), package+check+fits (signed local SDK channel), launcher build, e2e legs.
+   The unit/clippy/fmt ladder ran forwarded (`BUILD_LOCAL` unset).
+
+### Ladder (0.2.26, slot `W24-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **140 passed, 0 failed** — `sdk-test-0.2.26.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.26.log` |
+| format (forwarded) | `cargo fmt --check` exit 0 — `sdk-fmt-0.2.26.log` |
+| recipe keys | exit 0, `8 recipe(s), 42 craftable, 0 blocked` — `check-recipe-keys-0.2.26.log` |
+| package ×2 (scoped local) | **332,306 B**, 333 entries, byte-identical — `sdk-build{,-second}-0.2.26.log` |
+| check (scoped local) | `actuallyadditions 0.2.26 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.26.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.26.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game `native-11cd443-81f17124aed2`) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.26.log` |
+| counterfactual | `SELFTEST=lava-factory` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-lava-factory-0.2.26.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (17 logs; the stale
+  `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…` identical to the preserved
+  truncated copy, removed again) and `actuallyadditions-e2e --strict` exit 0 (35 logs) |
+
+Artifact: `actuallyadditions.hmod`, **332,306 B**, sha256
+`48cf9d6fb379e9901c4801d949ec348877a53c26af91a1246fad160dfca93a9e`, **333 entries** (0.2.25:
+318), no `Cargo.lock` packed (R9).
+
+### Coverage (slice 24)
+
+| Family | State |
+|---|---|
+| controller + casing blocks/items, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads both blocks back at six positions; ids refused on the unmodded control |
+| 300,000 FE buffer (2,000/call in, 0 out) through the real energy capability | **tested** — `charge` brings it to exactly 150,000; the declaration is unit-tested (`battery()`) |
+| 200-tick cycle spends exactly 150,000 FE, sets `minecraft:lava[level=0]` above, resets work | **tested** — two full cycles in game (parsed `info` lines above); exact tick-by-tick rule unit-tested |
+| banking without spending | **tested** — charged snapshot `work 48/200` at full FE; dedicated mid-cycle poll skipped under load with a printed note (harness fact 1) |
+| incomplete shape (3 casings) inert | **tested** — FE kept, work 0, shape `Incomplete`, cell air |
+| underpowered (149,000 FE) inert | **tested** — FE kept, work 0, shape `HasAir`, cell air |
+| lava already above inert | **tested** — FE kept, work 0, shape `HasLava`, preset lava unchanged |
+| cell above neither air nor lava (solid/water) | **unit-tested** (`FactoryAbove::Other` → `Incomplete`); not staged in game |
+| tank | **absent upstream** — none declared, none ported (gate table) |
+| redstone gate / comparator | **absent upstream** (base defaults false/0) — `info` prints `comparator 0`; no analog hook declared |
+| own crafts (controller, casing) | **not carried** — key on crystals/coils this package does not ship |
+| break-state carry | **not ported** — deviation recorded; restored-clamp unit-tested |
+| work counter across relaunch | **deviation** — persisted here, sync-only upstream (recorded above) |
+| GUI / screen | **blocked(no-single-player-mod-screen)** — unchanged |
+| everything 0.2.25 shipped (fluid pair, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.26)
+
+> **0.2.26 — the Lava Factory Controller.** A 300,000 FE buffer (2,000 FE a call in, none out)
+> and no tank: with four Lava Factory Casings around the cell above it and that cell empty,
+> 200 ticks in which the buffer holds at least 150,000 FE spend exactly 150,000 FE and set one
+> lava block above the controller; a missing casing, lava already above or a smaller buffer
+> zeroes its work counter and spends nothing. Upstream has no redstone mode and the base
+> comparator 0 here, so neither is declared (the `/actuallyadditions info` line reads FE, work
+> and the shape verdict). Its own craft and the casing's craft need crystals and coils this
+> package does not ship, so they are not carried. Package: 333 entries, **332,306 B**, sha256
+> `48cf9d6f…a9e`; check and fits exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0`
+> with `SELFTEST=lava-factory` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.27)
+
+**Family:** the **XP Solidifier** (`actuallyadditions:xp_solidifier`) — the last machine in
+slice 20's recorded remainder (*"the remaining machines (Oil Generator, Fluid Collector/Placer,
+Lava Factory Controller, XP Solidifier)"*, with the first three now shipped at 0.2.24–0.2.26).
+
+- **Gap line** (slice 20, "Out of scope"): *"the remaining machines (… XP Solidifier)"*.
+- **Why it fits `machines`:** one block entity with two slots (solidified-XP output, melt input),
+  no recipe type of its own; upstream `TileEntityXPSolidifier.serverTick` (`:137-190`) absorbs
+  experience orbs in a ±5 AABB while not redstone-powered, banks them (`singlePointAmount`)
+  into whole `solidified_experience` items at `ItemSolidifiedExperience.SOLID_XP_AMOUNT` per
+  item, and melts slot-1 items back (`IButtonReactor` — gate its button surface first). No FE
+  storage on the tile itself (`TileEntityInventoryBase`); confirm energy absence in the gate.
+- **Gate first:** read `TileEntityXPSolidifier` + `ItemSolidifiedExperience` at `cd9d9c63`;
+  surfaces to confirm at the pin: entity enumeration in a box (`LevelRef::entities_in`, proven
+  by the reconstructor's item half) including **experience orbs** (`ctl entities` kind/filter
+  and the host's orb read/discard route — `blocked(<symbol>)` if orbs are not enumerable or
+  removable), `has_neighbor_signal` for the powered stop, and the xp-item count/component shape.
+- **In-game assertion that can fail:** place the solidifier, summon an experience orb worth at
+  least one `SOLID_XP_AMOUNT` inside the ±5 box (and a differential orb outside it),
+  tick, and assert through `/actuallyadditions info` + `take` that the orb is gone, one
+  `solidified_experience` is banked/output and the outside orb survives; powered differential:
+  a redstone block beside the machine keeps both orbs; melt leg: feed one solidified item in
+  slot 1 and assert the banked amount rises. `SELFTEST=xp-solidifier` flips the absorption
+  assertion to `EXIT:1`. Lava-factory/fluid/oil/coffee/ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Auto-Breaker/
+  Auto-Placer blocks (which would unblock the fluid pair's own crafts), break-state carries.

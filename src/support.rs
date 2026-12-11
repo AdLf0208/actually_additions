@@ -2774,6 +2774,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::oil::OIL
         && kind != crate::fluid::COLLECTOR
         && kind != crate::fluid::PLACER
+        && kind != crate::lavafactory::CONTROLLER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2860,6 +2861,15 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     }
     if kind == crate::fluid::PLACER {
         return crate::fluid::line(pos, &crate::fluid::read_fluid(&saved, true), t);
+    }
+    if kind == crate::lavafactory::CONTROLLER {
+        let shape = crate::lavafactory::shape_at(&mut *host, level, pos);
+        return crate::lavafactory::line(
+            pos,
+            &crate::lavafactory::read_lava_factory(&saved),
+            shape,
+            t,
+        );
     }
     if kind == crate::coffee::COFFEE_MACHINE {
         let slots = [slot(0), slot(1), slot(2)];
@@ -2991,6 +3001,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::press::PRESS
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
+        && kind != crate::lavafactory::CONTROLLER
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
     }
@@ -3003,8 +3014,9 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
     let wanted = u32::try_from(amount.max(0).saturating_sub(before)).unwrap_or(0);
     let mut inserted = 0u32;
     // The buffer takes `max_insert` a call, so one insert is not enough; a buffer that takes
-    // nothing (full, or no capability) ends the loop.
-    for _ in 0..64 {
+    // nothing (full, or no capability) ends the loop. The bound covers the largest buffer
+    // this command fills: the Lava Factory's 300,000 FE at 2,000 a call is 150 inserts.
+    for _ in 0..512 {
         if inserted >= wanted {
             break;
         }
