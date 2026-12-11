@@ -301,6 +301,49 @@ def main() -> int:
                 " (the beam would swap into nothing; declare the item/tag or add a blocker)"
             )
 
+    # The Fermenting Barrel's `actuallyadditions:fermenting` table is read by the barrel's own
+    # matcher at runtime (`recipe/fermenting/*.json`, fluid -> fluid). Like the laser table it
+    # is not a vanilla recipe, so no loader check covers it: an unresolved fluid id makes a
+    # recipe that can never match, and a non-positive amount or time makes one that can never
+    # finish. Both fluids are tank-only keys declared in code (press.rs / barrel.rs), and
+    # `minecraft:water`/`minecraft:lava` are the vanilla pair.
+    fermenting_dir = args.port / "data" / MOD / "recipe" / "fermenting"
+    fermenting = sorted(fermenting_dir.glob("*.json")) if fermenting_dir.is_dir() else []
+    known_fluids = {
+        "minecraft:water", "minecraft:lava",
+        "actuallyadditions:canola_oil", "actuallyadditions:refined_canola_oil",
+    }
+    for path in fermenting:
+        recipe = read_json(path)
+        recipe_id = f"{MOD}:fermenting/{path.stem}"
+        extra_known.add(recipe_id)
+        unresolved = []
+        for side in ("ingredient", "result"):
+            spec = recipe.get(side) if isinstance(recipe.get(side), dict) else {}
+            fluid_id = spec.get("id")
+            if not isinstance(fluid_id, str):
+                unresolved.append(f"a {side} without an id")
+            elif fluid_id not in known_fluids and fluid_id not in vanilla:
+                unresolved.append(f"{side} {fluid_id}")
+            amount = spec.get("amount")
+            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+                failures.append(f"{recipe_id}: {side} 'amount' must be a positive integer, got {amount!r}")
+        time = recipe.get("time")
+        if not isinstance(time, int) or isinstance(time, bool) or time <= 0:
+            failures.append(f"{recipe_id}: 'time' must be a positive integer, got {time!r}")
+        if not unresolved:
+            craftable.add(recipe_id)
+            print(f"ok       {recipe_id}: every fluid resolves (fermenting)")
+            continue
+        symbol = blocked.get(recipe_id, {}).get("blocked")
+        if symbol:
+            print(f"blocked  {recipe_id}: {symbol} — {', '.join(unresolved)}")
+        else:
+            failures.append(
+                f"{recipe_id}: unresolved {', '.join(unresolved)}"
+                " (the barrel would never match; declare the fluid or add a blocker)"
+            )
+
     for recipe_id, record in blocked.items():
         if recipe_id in craftable:
             failures.append(

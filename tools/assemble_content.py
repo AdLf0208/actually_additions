@@ -89,6 +89,15 @@ COFFEE_MACHINE = "coffee_machine"
 COFFEE_BEANS = "coffee_beans"
 COFFEE_CUP = "coffee_cup"
 EMPTY_CUP = "empty_cup"
+# Slice 20 (0.2.22): the Fermenting Barrel (`BlockFermentingBarrel` /
+# `TileEntityFermentingBarrel`). Wood (strength 0.5/5.0, BASS), no item slots, two 2,000 mB
+# tanks and the `actuallyadditions:fermenting` recipe type; the one carried recipe is
+# `recipe/fermenting/refined_canola.json` (80 mB canola oil -> 80 mB refined canola oil in
+# 100 ticks). At pin 11cd443 the `horizon:fluids` handler takes mod fluids into a mod
+# block's tanks, so the input tank can be seeded through the real capability. Its own
+# crafting recipe keys on `enori_crystal` and `wood_casing` (not carried), so it is not
+# shipped; the in-game rig gives the block, as for the other behaviour machines.
+FERMENTING_BARREL = "fermenting_barrel"
 # The crafting chain's first two pieces (slice 3, 0.2.4): the Iron Casing is a
 # block upstream (`Blocks.IRON_CASING`, `ActuallyBlocks.java:42`), so it carries
 # a blockstate, a block model, an item model and a loot table like any block;
@@ -463,6 +472,55 @@ def main() -> None:
             data / f"horizon/item/{item}.json",
             json.dumps({"template": "minecraft:stick"}, indent=2) + "\n",
         )
+
+    # The Fermenting Barrel's carried content (0.2.22). `BlockFermentingBarrel` is wood,
+    # strength 0.5/5.0 with no tool requirement, so a stateless oak-planks template with
+    # those numbers (the jar's blockstate has the one "" variant). Its model's one texture
+    # is the jar's `textures/block/models/fermentation_barrel.png`. The loot's
+    # `copy_components` modifiers name unregistered `actuallyadditions:` component types
+    # and are removed, as for the press and coffee machine. The barrel's own craft keys on
+    # `enori_crystal`/`wood_casing` (not carried), so it is dead data; the rig gives it.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{FERMENTING_BARREL}.json",
+            assets / f"{source}/{FERMENTING_BARREL}.json",
+        )
+    copy(
+        CARRY / "assets/actuallyadditions/textures/block/models/fermentation_barrel.png",
+        assets / "textures/block/models/fermentation_barrel.png",
+    )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{FERMENTING_BARREL}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+    write(
+        data / f"loot_table/blocks/{FERMENTING_BARREL}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{FERMENTING_BARREL}.json",
+        json.dumps(
+            {
+                "template": "minecraft:oak_planks",
+                "properties": {
+                    "hardness": 0.5,
+                    "explosion_resistance": 5.0,
+                    "sounds": "minecraft:oak_planks",
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    # The one fermenting recipe, carried byte for byte: 80 mB of canola oil -> 80 mB of
+    # refined canola oil in 100 ticks. Both fluids are declared tank-only keys in code
+    # (press.rs / barrel.rs), which is what lets the capability name them.
+    copy(
+        CARRY / "data/actuallyadditions/recipe/fermenting/refined_canola.json",
+        data / "recipe/fermenting/refined_canola.json",
+    )
 
     # The crafting chain's first two pieces.
     copy(
@@ -930,7 +988,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"],
             },
             indent=2,
         )

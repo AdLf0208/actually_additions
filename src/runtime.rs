@@ -62,6 +62,9 @@ pub const COFFEE_CACHE_MAX: i32 = 300;
 /// Upstream `storeCoffee`: two cache points per coffee bean, once per tick.
 pub const COFFEE_PER_BEAN: i32 = 2;
 
+/// Upstream `TileEntityFermentingBarrel`: two tanks of `FluidType.BUCKET_VOLUME * 2`.
+pub const FERMENTING_BARREL_TANK_CAPACITY_MB: i32 = 2_000;
+
 // ---------------------------------------------------------------------------
 // The JSON reader the recipe files need
 // ---------------------------------------------------------------------------
@@ -1084,6 +1087,123 @@ pub fn restored_coffee_machine(
         } else {
             (brew_time as u32).min(COFFEE_TICKS - 1)
         },
+    }
+}
+
+/// The Fermenting Barrel's saved state (`TileEntityFermentingBarrel.java:207-209` at
+/// `cd9d9c63`): two 2,000 mB tanks (input, output) and one process timer. Its recipe type is
+/// `actuallyadditions:fermenting` (fluid → fluid, `time` from the file); the one carried
+/// recipe turns 80 mB of `canola_oil` into 80 mB of `refined_canola_oil` in 100 ticks. There
+/// is no energy buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FermentingBarrel {
+    pub progress: u32,
+    /// The input tank's fluid id, or `minecraft:empty` when it holds nothing.
+    pub input_fluid: String,
+    pub input_mb: i32,
+    /// The output tank's fluid id, or `minecraft:empty` when it holds nothing.
+    pub output_fluid: String,
+    pub output_mb: i32,
+}
+
+impl Default for FermentingBarrel {
+    fn default() -> Self {
+        Self {
+            progress: 0,
+            input_fluid: "minecraft:empty".to_owned(),
+            input_mb: 0,
+            output_fluid: "minecraft:empty".to_owned(),
+            output_mb: 0,
+        }
+    }
+}
+
+impl FermentingBarrel {
+    /// Whether a recipe may run against the two tanks, as upstream's `matches(input, output)`
+    /// plus the room check in `serverTick:92-95`: the input holds the recipe's fluid in at
+    /// least its amount, and the output is empty or holds the recipe's fluid with room.
+    #[must_use]
+    pub fn can_work(
+        &self,
+        recipe_input_fluid: &str,
+        recipe_input_mb: i32,
+        recipe_output_fluid: &str,
+        recipe_output_mb: i32,
+    ) -> bool {
+        self.input_mb >= recipe_input_mb
+            && self.input_fluid == recipe_input_fluid
+            && (self.output_mb <= 0
+                || self.output_fluid == "minecraft:empty"
+                || (self.output_fluid == recipe_output_fluid
+                    && self.output_mb.saturating_add(recipe_output_mb)
+                        <= FERMENTING_BARREL_TANK_CAPACITY_MB))
+    }
+
+    /// One server tick. With a matching recipe upstream advances `currentProcessTime` and
+    /// finishes at the recipe's `time` (the caller spends the input and adds the output);
+    /// with none it resets the timer to 0 (`serverTick:97-107`).
+    pub fn tick(&mut self, can_work: bool, time: u32) -> Step {
+        if !can_work || time == 0 {
+            self.progress = 0;
+            return Step::Idle;
+        }
+        self.progress += 1;
+        if self.progress >= time {
+            self.progress = 0;
+            Step::Finished
+        } else {
+            Step::Working
+        }
+    }
+
+    /// Pay for a finished operation: shrink the input by the recipe's amount and add the
+    /// recipe's fluid to the output tank (upstream `:101-102`).
+    pub fn finish(&mut self, input_mb: i32, output_fluid: &str, output_mb: i32) {
+        self.input_mb = (self.input_mb - input_mb).max(0);
+        if self.input_mb <= 0 {
+            self.input_fluid = "minecraft:empty".to_owned();
+        }
+        if self.output_mb <= 0 || self.output_fluid == "minecraft:empty" {
+            self.output_fluid = output_fluid.to_owned();
+            self.output_mb = 0;
+        }
+        self.output_mb = self.output_mb.saturating_add(output_mb);
+    }
+}
+
+/// Clamp a Fermenting Barrel restored from its item: timer to `0..time-1` (a restored timer
+/// must not begin at the finishing tick), and both tanks to capacity.
+#[must_use]
+pub fn restored_fermenting_barrel(
+    progress: i32,
+    input_fluid: &str,
+    input_mb: i32,
+    output_fluid: &str,
+    output_mb: i32,
+    time: u32,
+) -> FermentingBarrel {
+    let tank = |fluid: &str, mb: i32| {
+        if mb <= 0 {
+            ("minecraft:empty".to_owned(), 0)
+        } else {
+            (
+                fluid.to_owned(),
+                mb.clamp(0, FERMENTING_BARREL_TANK_CAPACITY_MB),
+            )
+        }
+    };
+    let (input_fluid, input_mb) = tank(input_fluid, input_mb);
+    let (output_fluid, output_mb) = tank(output_fluid, output_mb);
+    FermentingBarrel {
+        progress: if progress <= 0 || time == 0 {
+            0
+        } else {
+            (progress as u32).min(time - 1)
+        },
+        input_fluid,
+        input_mb,
+        output_fluid,
+        output_mb,
     }
 }
 
@@ -3569,6 +3689,90 @@ mod tests {
                 fluid: "minecraft:empty".to_owned(),
                 ..CanolaPress::default()
             }
+        );
+    }
+
+    #[test]
+    fn a_fermenting_barrel_turns_80_mb_of_canola_oil_into_80_mb_refined_in_100_ticks() {
+        let mut barrel = FermentingBarrel {
+            input_fluid: "actuallyadditions:canola_oil".to_owned(),
+            input_mb: 80,
+            ..FermentingBarrel::default()
+        };
+        let mut finished = Step::Working;
+        for tick in 0..100 {
+            finished = barrel.tick(true, 100);
+            if tick + 1 < 100 {
+                assert_eq!(finished, Step::Working);
+            }
+        }
+        assert_eq!(finished, Step::Finished);
+        barrel.finish(80, "actuallyadditions:refined_canola_oil", 80);
+        assert_eq!(barrel.input_mb, 0);
+        assert_eq!(barrel.input_fluid, "minecraft:empty");
+        assert_eq!(barrel.output_fluid, "actuallyadditions:refined_canola_oil");
+        assert_eq!(barrel.output_mb, 80);
+        assert_eq!(barrel.progress, 0);
+        assert_eq!(FERMENTING_BARREL_TANK_CAPACITY_MB, 2_000);
+    }
+
+    #[test]
+    fn a_fermenting_barrel_with_no_or_wrong_input_is_inert() {
+        let mut barrel = FermentingBarrel {
+            progress: 40,
+            input_fluid: "minecraft:water".to_owned(),
+            input_mb: 80,
+            ..FermentingBarrel::default()
+        };
+        assert_eq!(barrel.tick(false, 100), Step::Idle);
+        assert_eq!(barrel.progress, 0, "no matching recipe resets the timer");
+        let work = |state: &FermentingBarrel| {
+            state.can_work(
+                "actuallyadditions:canola_oil",
+                80,
+                "actuallyadditions:refined_canola_oil",
+                80,
+            )
+        };
+        assert!(!work(&barrel), "water is not the recipe's input fluid");
+        let seeded = |input_mb, output_fluid: &str, output_mb| FermentingBarrel {
+            input_fluid: "actuallyadditions:canola_oil".to_owned(),
+            input_mb,
+            output_fluid: output_fluid.to_owned(),
+            output_mb,
+            ..FermentingBarrel::default()
+        };
+        assert!(!work(&seeded(79, "minecraft:empty", 0)));
+        assert!(!work(&seeded(80, "actuallyadditions:canola_oil", 80)));
+        assert!(
+            !work(&seeded(80, "actuallyadditions:refined_canola_oil", 1_960)),
+            "no room for another 80 mB"
+        );
+        assert!(work(&seeded(80, "minecraft:empty", 0)));
+    }
+
+    #[test]
+    fn a_restored_fermenting_barrel_clamps_progress_and_both_tanks() {
+        assert_eq!(
+            restored_fermenting_barrel(
+                100,
+                "actuallyadditions:canola_oil",
+                5_000,
+                "actuallyadditions:refined_canola_oil",
+                5_000,
+                100
+            ),
+            FermentingBarrel {
+                progress: 99,
+                input_fluid: "actuallyadditions:canola_oil".to_owned(),
+                input_mb: FERMENTING_BARREL_TANK_CAPACITY_MB,
+                output_fluid: "actuallyadditions:refined_canola_oil".to_owned(),
+                output_mb: FERMENTING_BARREL_TANK_CAPACITY_MB,
+            }
+        );
+        assert_eq!(
+            restored_fermenting_barrel(-1, "minecraft:empty", -1, "minecraft:empty", -1, 100),
+            FermentingBarrel::default()
         );
     }
 

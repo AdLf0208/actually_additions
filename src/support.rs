@@ -2761,6 +2761,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::press::PRESS
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
+        && kind != crate::barrel::BARREL
     {
         return NO_MACHINE.to_owned();
     }
@@ -2835,6 +2836,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         let recipe =
             crate::empowerer::matching_public(&*host, base_text.map(|(item, _)| item), &stands);
         return crate::empowerer::line(pos, &state, base_text, stands, recipe.as_ref(), t);
+    }
+    if kind == crate::barrel::BARREL {
+        return crate::barrel::line(&*host, pos, &crate::barrel::read_barrel(&saved), t);
     }
     if kind == crate::coffee::COFFEE_MACHINE {
         let slots = [slot(0), slot(1), slot(2)];
@@ -2916,7 +2920,15 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             else {
                 return Flow::Continue;
             };
-            let line = crate::coffee::fill_block(host, *pos, fluid, *amount);
+            let is_barrel = host
+                .level(host.dimension())
+                .and_then(|level| block_id(&*host, level, *pos))
+                .is_some_and(|kind| kind == crate::barrel::BARREL);
+            let line = if is_barrel {
+                crate::barrel::fill_block(host, *pos, fluid, *amount)
+            } else {
+                crate::coffee::fill_block(host, *pos, fluid, *amount)
+            };
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,

@@ -33,6 +33,7 @@ use mod_api::{
     WorldLifecycleEvent,
 };
 
+pub mod barrel;
 pub mod coffee;
 pub mod empowerer;
 pub mod press;
@@ -57,6 +58,9 @@ impl Hooks for Mod {
         // Slice 19 (0.2.20): the Empowerer — one base slot, no buffer of its own, and the four
         // display stands three blocks out that pay 100 FE each per tick.
         empowerer::declare(registrar);
+        // Slice 20 (0.2.22): the Fermenting Barrel — two 2,000 mB tanks (fill input, drain
+        // output), no slots, no FE buffer, and the `actuallyadditions:fermenting` recipe type.
+        barrel::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).
@@ -87,6 +91,7 @@ impl Hooks for Mod {
         support::reset_recipes();
         press::reset_recipes();
         empowerer::reset_recipes();
+        barrel::reset_recipes();
         support::clear_push_queue();
         support::clear_analog_cache();
     }

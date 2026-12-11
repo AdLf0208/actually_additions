@@ -4218,3 +4218,204 @@ at pin `11cd443` of the `blocked(fluid-insert-water-lava-only)` gate recorded ab
   input spent; unseeded and wrong-fluid differentials stay empty; `SELFTEST=ferment` flips the
   output to empty for `EXIT:1`. Fallback if the gate still fails: the `coffee_ingredient`
   effect family (item → effect component on the cup), gated on a stamped effect-write surface.
+
+## Slice 20 (0.2.22, 2026-12-11) — the Fermenting Barrel: the fluid gate is OPEN at 11cd443
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` (`api = "0.2"`, `package_format` 6, game 26.3).
+
+### The gate, re-measured at 11cd443 (OPEN)
+
+The 0.2.19 gate section above recorded `blocked(fluid-insert-water-lava-only)` at the old pin:
+`native_fluid_insert` returned every non-water/lava offer untouched. At `11cd443` that helper
+no longer exists by that name, and the `horizon:fluids` handler takes mod fluids into a mod
+block's tanks:
+
+| Surface | Evidence at `11cd443` | Verdict |
+|---|---|---|
+| tank fill predicate | `crates/horizon-client/src/game/blocks/machines/native_fluids.rs:89-98` (`game_holds`): "A mod block's saved tanks keep an id and an amount, so they take vanilla's fluids and a mod's own, without components" (`FluidAt::Mod` arm: no components, id != `minecraft:empty`) | **open** |
+| tank insert | same file `:350-394` (`fluid_tank_insert`): a fillable tank, empty or holding that fluid, takes up to capacity and writes `fluid_identity_name` into the saved `fluids` list | **open** |
+| mod-fluid round-trip in the pin's own test | same file `:1092` "The default takes a mod's fluid"; `:1137-1152` moves 300 mB of `othermod:fluid` between mod tanks; `:1177-1180` reads it back after a save/load round-trip | **open** |
+| SDK-facing insert doc | `ports/_shared/sdk/11cd443/crates/horizon-mod-vocab/src/host/fluids_energy.rs:56-60` (`fluid_tank_insert`: "a mod block's fillable tank, empty or holding that fluid, up to its capacity") | **open** |
+| old name | `grep -rn native_fluid_insert pins/horizon-11cd443/crates` finds nothing (renamed/restructured); `horizon:fluids` is `crates/horizon-mod-vocab/src/block/fluid_capability.rs:237` | restructured |
+
+So `actuallyadditions:canola_oil` seeds the barrel's input tank through the real
+`horizon:fluids` capability (the `/actuallyadditions fill` harness command, exactly as a
+bucket empty or a neighbour would). No direct NBT write is used for seeding.
+
+### The fallback gate (recorded either way): `coffee_ingredient` effect-write — OPEN in principle
+
+Not needed this slice (the ferment gate is open), recorded for the next slice that wants it:
+
+| Surface | Evidence at `11cd443` | Verdict |
+|---|---|---|
+| give an effect to a living entity | `crates/horizon-mod-vocab/src/host/living.rs:348-357` (`living_add_effect`: "`LivingEntity.addEffect(instance)`: gives the living entity the effect by the game's own path"), generated as `LivingRef::add_effect` | **open** |
+| effect value type | `crates/horizon-mod-vocab/src/entity/types.rs:266-295` (`ActiveEffect`: id/duration/amplifier/ambient/visible/show_icon, `ActiveEffect::new`) | **open** |
+| inside-write form | `crates/horizon-mod-vocab/src/world/inside_write.rs:81-90` (`AddEffect { effect, duration, amplifier }`) | **open** |
+
+The remaining half for that family is storing the effects on the cup stack (upstream
+`MethodHandler.addEffectToStack` / `getEffectsFromStack`) and applying them on drink
+(`ItemCoffee.java:52-55`); that storage route is the next slice's gate to measure, not
+assumed here.
+
+### The artefact's numbers (re-derived from the jar this slice)
+
+`data/actuallyadditions/recipe/fermenting/refined_canola.json`:
+`{ingredient: {id: actuallyadditions:canola_oil, amount: 80}, result: {id:
+actuallyadditions:refined_canola_oil, amount: 80}, time: 100}` — the recorded 80 mB / 100
+tick pointer is exact. `TileEntityFermentingBarrel.java` at `cd9d9c63`: two tanks of
+`FluidType.BUCKET_VOLUME * 2` = 2,000 mB (`:207-209`); tank 0 fills only with a recipe's
+input fluid (`validInput`, `:196-202`, `:228-230`), tank 1 drains only (`:286-308`); the
+recipe is re-selected every 20 ticks when none is current (`:86-89`); a run needs input
+fluid + amount, output empty-or-same with room (`:92-95`), spends the input amount and
+adds the output amount at `time` (`:98-103`), and resets the timer otherwise (`:104-107`).
+No energy buffer, no item slots. `BlockFermentingBarrel.java:46`: wood, strength 0.5/5.0,
+BASS instrument, no facing property.
+
+### TDD — the red, verbatim
+
+Three rules were written first (struct/constants absent), `cargo test --offline` exit 101 —
+`evidence/actuallyadditions/repin-11cd443/sdk-test-red-ferment.log`:
+
+```text
+error[E0422]: cannot find struct, variant or union type `FermentingBarrel` in this scope
+error[E0425]: cannot find value `FERMENTING_BARREL_TANK_CAPACITY_MB` in this scope
+error[E0425]: cannot find function `restored_fermenting_barrel` in this scope
+error: could not compile `actuallyadditions` (lib test) due to 16 previous errors
+exit=101
+```
+
+Green afterwards: **115 passed**, 0 failed (110 + 3 pure barrel rules + 2 glue declaration/
+round-trip tests in `src/barrel.rs`).
+
+### What shipped
+
+- `src/barrel.rs` (new): the `actuallyadditions:fermenting` recipe type + raw serializer,
+  `refined_canola_oil` declared tank-only, the block entity type, two 2,000 mB tanks
+  (`inputs=[0]`, `outputs=[1]`, faces `[0,1]`), the tick (recipe match → timer → finish),
+  the saved-state round-trip, the `/actuallyadditions info` line, the item restore clamp,
+  and the `/actuallyadditions fill` seeding route for a barrel.
+- `src/runtime.rs`: `FERMENTING_BARREL_TANK_CAPACITY_MB`, `FermentingBarrel`
+  (`tick(can_work, time)`, `finish`, `can_work`), `restored_fermenting_barrel`.
+- Content (`tools/assemble_content.py`, 8 new files + the creative tab): the barrel's
+  blockstate/item/models/texture, its loot table (the `copy_components` modifiers removed,
+  as for the press/coffee), a stateless `minecraft:oak_planks` template at 0.5/5.0 wood,
+  and `recipe/fermenting/refined_canola.json` byte for byte. The barrel's own craft keys on
+  `enori_crystal` + `wood_casing` (not carried), so it is not shipped; the rig gives the block.
+- `tools/check_recipe_keys.py` now checks the fermenting table's fluid ids, amounts and time.
+- Deviations: (1) no GUI (right-click empty hand reads the status; `/info` is the readout);
+  (2) the pin's default handler accepts any fluid into tank 0 — upstream's `validInput`
+  restriction is enforced by the tick's recipe match instead (the wrong-fluid barrel proves
+  it stays inert); (3) no break-state carry for the tanks (the allowlist in
+  `support::on_block_drops` still covers only the earlier machines, as for press/coffee);
+  (4) no comparator hook (upstream's `floor(output/capacity*15)` is not wired); (5) the
+  barrel-hotbar shape is the template's full cube, not upstream's `BARREL_SHAPE`.
+  `src/coffee.rs`'s header still says the barrel is blocked (a packed byte from 0.2.19);
+  left unchanged so the package in this slice is the delivered one — noted here instead.
+
+### Ladder (pin `11cd443`; cargo steps forwarded, `BUILD_LOCAL` unset except the scoped local steps below)
+
+| Step | Result |
+|---|---|
+| rules (red) | 16 compile errors naming the absent barrel rules, exit 101 — `sdk-test-red-ferment.log` |
+| `cargo test --offline` | **115 passed, 0 failed** — `sdk-test-0.2.22.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy-0.2.22.log` |
+| `cargo fmt --check` | exit 0 (after one `rustfmt` pass on the touched files) |
+| `tools/check_recipe_keys.py` | `7 recipe(s), 37 craftable, 0 blocked, 0 failure(s)`, incl. `fermenting/refined_canola` — `check-recipe-keys-0.2.22.log` |
+| package ×2 (`cargo horizon-mod build`) | **273,814 B**, 285 entries, byte-identical (remote and local builds agree), sha256 `40549eafd7ba38ca18d9b0ddba5e0994ce1132b4c895b30176c0b83b7cdd2202` — `sdk-check-fits-0.2.22.log` |
+| `cargo horizon-mod check` | `actuallyadditions 0.2.22 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 |
+| `cargo horizon-mod fits … --build 11cd443…` (local channel) | `11cd443  made for`, exit 0. The other-build fits is not run: the local 11cd443 channel carries no signed SDK for other builds (exit 2, `SHA256SUMS` absent) |
+| `verify-sdk-package.py actuallyadditions` | **1/1**, exit 0 — `verify-gate-0.2.22.log` |
+| launcher build (local slot) | `native-11cd443-d201022a1b5a`, `Compiling actuallyadditions (1 of 1)`, `native-mods.json` names 0.2.22 — `launcher-build-0.2.22.log` |
+
+Scoped local steps (`BUILD_LOCAL=1`), and why: the package build (the delivered `.hmod`
+must land in this tree; the forwarded build's `/tmp` copy does not return), `check`/`fits`
+(the local signed `11cd443` channel; the remote runner has none), the launcher game build
+(the far box lacks `libxkbcommon-x11.so.0`), and the e2e legs (`--offscreen`). Everything
+else ran on the remote runner.
+
+### In-game transcript (`evidence/actuallyadditions/repin-11cd443/e2e-launcher-0.2.22.log`, 0.2.22)
+
+```text
+  block(0,100,-12) = actuallyadditions:fermenting_barrel
+filled actuallyadditions:fermenting_barrel at 0,100,-12: 80 mB of actuallyadditions:canola_oil; Fermenting Barrel at 0,100,-12: progress 0/100, input actuallyadditions:canola_oil x80mB, output empty, t=14492
+  seeded: Fermenting Barrel at 0,100,-12: progress 12/100, input actuallyadditions:canola_oil x80mB, output empty, t=14504
+  fermented: Fermenting Barrel at 0,100,-12: progress 0/100, input empty, output actuallyadditions:refined_canola_oil x80mB, t=14730
+  unseeded: Fermenting Barrel at 5,100,-12: progress 0/100, input empty, output empty, t=14742
+  wrong fluid: Fermenting Barrel at 10,100,-12: progress 0/100, input minecraft:water x80mB, output empty, t=14754
+  parsed: out=actuallyadditions:refined_canola_oil x80 in=empty | none_out=empty none_in=empty | wrong_out=empty wrong_in=minecraft:water x80
+PASS: … (all earlier phases incl. coffee under a neighbour signal, empowerer, press) …
+EXIT:0
+```
+
+`SELFTEST=ferment` flips the output assertion to "stays empty", which the fermented barrel
+makes false — `FAIL: SELFTEST ferment: the barrel produced refined oil (the real assertion);
+…` + `EXIT:1` (`e2e-launcher-selftest-ferment-0.2.22.log`). Both logs are copied to
+`ports/_shared/evidence/actuallyadditions-e2e/` under the same names.
+
+Evidence hygiene note: `repin-11cd443/e2e-launcher.log` was a 406-line killed run from
+2026-12-09 with no `EXIT:` line (pre-existing). It is preserved renamed as
+`truncated-e2e-launcher-0.2.21.log` so the strict log gate measures real exits; the
+0.2.22 default leg above is the current PASS evidence. Both gates, after the rename:
+`check-e2e-logs.py actuallyadditions --strict` → `logs=9 ok=9`, exit 0;
+`check-e2e-logs.py actuallyadditions-e2e --strict` → `logs=27 ok=27`, exit 0;
+`check-slice.py actuallyadditions --strict` → exit 0.
+
+### Coverage (slice 20)
+
+| Family | State |
+|---|---|
+| barrel block + item, loot, model/texture, creative tab | **tested** — `expect_block` reads the block back at three positions; the id is give-able through the package |
+| mod-fluid input through `horizon:fluids` (the gate) | **tested** — `fill` inserts 80 mB of `actuallyadditions:canola_oil`; the parsed line reads it back, progress advances |
+| 80 mB canola oil → 80 mB refined canola oil in 100 ticks, input spent | **tested** — parsed output `refined_canola_oil x80mB`, input `empty` |
+| unseeded barrel | **tested** — output and input stay empty |
+| wrong fluid (water in tank 0) | **tested** — output empty, water unspent (the tick's recipe match is the restriction) |
+| restored clamp (timer, both tanks) | **unit-tested**; no break-state carry in game (deviation above) |
+| comparator `floor(output/2000*15)` | **not ported** — no analogue claim declared |
+| GUI / screen | **blocked(no-single-player-mod-screen)** — unchanged |
+| own craft (`enori_crystal` + `wood_casing`) | **not carried** — dead data; the rig gives the block |
+| everything 0.2.21 shipped (coffee start gate, empowerer, press, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.22)
+
+> **0.2.22 — the Fermenting Barrel, and the fluid gate opens.** At pin `11cd443` the game's
+> `horizon:fluids` handler takes mod fluids into a mod block's tanks (`game_holds`,
+> `native_fluids.rs:89-98`), where the old pin's insert refused everything but water and
+> lava — so the barrel this port had recorded `blocked(fluid-insert-water-lava-only)` now
+> ferments: two 2,000 mB tanks, no slots, no FE, and the jar's one recipe (80 mB of canola
+> oil → 80 mB of refined canola oil in 100 ticks), seeded through the real capability and
+> proved by the parsed readout with unseeded and wrong-fluid differentials inert.
+> Package: 285 entries, **273,814 B**, sha256 `40549eafd7ba38ca18d9b0ddba5e0994ce1132b4c895b30176c0b83b7cdd2202`;
+> check and fits exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=ferment` `FAIL`/`EXIT:1`. The `coffee_ingredient` fallback gate is also open
+> (`LivingRef::add_effect` + `ActiveEffect` at this pin) and is the next slice's to take.
+
+## Next slice (0.2.23)
+
+**Family:** the **`coffee_ingredient` effect family** — the recorded fallback from this
+slice's gate (above): a `coffee_ingredient` item in slots 3–10 adds its effects to the
+brewed cup, and drinking the cup applies them. Jar surface: one carried recipe
+(`recipe/coffee_ingredient/fermented_spider_eye.json`: fermented spider eye →
+invisibility, amplifier 0, duration 25, `max_amplifier` 2); upstream applies effects via
+`MethodHandler.addEffectToStack(stack)` / `getEffectsFromStack(stack)`
+(`ItemCoffee.java:52-55,80,121`) and `player.addEffect(...)` on drink.
+
+- **Gap line** (slice 18/19 coverage): *"`coffee_ingredient` recipes (item → potion effect
+  on the cup) — not ported — secondary effect family: needs effect-component writes on the
+  output item"*; this slice's fallback gate verdict above measures the apply side open.
+- **Gate first:** measure the storage side before writing any rule — how a cup stack carries
+  effects at this pin (a registered component type via `Hooks::component_types`, or the
+  vanilla consumable-effects component), and the drink hook that would apply them
+  (`LivingEntityUseItemFinish` / item `use` finish). Stop with `blocked(<symbol>)` if the
+  storage route is absent rather than substituting a plain item swap.
+- **In-game assertion that can fail:** brew a cup with a fermented spider eye in an
+  ingredient slot, assert the output cup carries invisibility (parsed from the slot/stack
+  readout), drink it through `ctl`, and assert the parsed player effect (invisibility,
+  25 × 20 ticks) is active; differentials: a cup brewed with no ingredient carries nothing
+  and applies nothing; `SELFTEST=coffee-ingredient` flips the carried-effect assertion to
+  `EXIT:1`. Coffee's own core legs (start gate, water, cache) stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the barrel comparator,
+  break-state carries for press/coffee/barrel, the remaining machines (Oil Generator,
+  Fluid Collector/Placer, Lava Factory Controller, XP Solidifier).
