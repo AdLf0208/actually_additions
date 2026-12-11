@@ -856,6 +856,8 @@ pub(crate) fn publish_analog(
         ComparatorMachine::Crusher => read_crusher(saved).energy,
         ComparatorMachine::Reconstructor => read_reconstructor(saved).energy,
         ComparatorMachine::OilGenerator => crate::oil::read_oil(saved).energy,
+        ComparatorMachine::FluidCollector => crate::fluid::read_fluid(saved, false).mb,
+        ComparatorMachine::FluidPlacer => crate::fluid::read_fluid(saved, true).mb,
     };
     let strength = analog_strength(machine, energy);
     let dimension = level.dimension().id(&*host).unwrap_or_default();
@@ -2770,6 +2772,8 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::empowerer::EMPOWERER
         && kind != crate::barrel::BARREL
         && kind != crate::oil::OIL
+        && kind != crate::fluid::COLLECTOR
+        && kind != crate::fluid::PLACER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2850,6 +2854,12 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     }
     if kind == crate::oil::OIL {
         return crate::oil::line(pos, &crate::oil::read_oil(&saved), t);
+    }
+    if kind == crate::fluid::COLLECTOR {
+        return crate::fluid::line(pos, &crate::fluid::read_fluid(&saved, false), t);
+    }
+    if kind == crate::fluid::PLACER {
+        return crate::fluid::line(pos, &crate::fluid::read_fluid(&saved, true), t);
     }
     if kind == crate::coffee::COFFEE_MACHINE {
         let slots = [slot(0), slot(1), slot(2)];
@@ -2939,6 +2949,9 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                     crate::barrel::fill_block(host, *pos, fluid, *amount)
                 }
                 Some(crate::oil::OIL) => crate::oil::fill_block(host, *pos, fluid, *amount),
+                Some(crate::fluid::COLLECTOR) | Some(crate::fluid::PLACER) => {
+                    crate::fluid::fill_block(host, *pos, fluid, *amount)
+                }
                 _ => crate::coffee::fill_block(host, *pos, fluid, *amount),
             };
             let _ = host.commands().feedback(Text::literal(line));

@@ -1,0 +1,35 @@
+{
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "name": "actuallyadditions:fluid_collector",
+          "type": "minecraft:item"
+        }
+      ],
+      "modifier": [
+        {
+          "include": [
+            "actuallyadditions:fluid"
+          ],
+          "source": "block_entity",
+          "type": "minecraft:copy_components"
+        },
+        {
+          "include": [
+            "actuallyadditions:pulse_mode"
+          ],
+          "source": "block_entity",
+          "type": "minecraft:copy_components"
+        }
+      ],
+      "rolls": 1.0
+    }
+  ],
+  "random_sequence": "actuallyadditions:blocks/fluid_collector",
+  "type": "minecraft:block"
+}

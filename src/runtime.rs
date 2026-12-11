@@ -73,6 +73,14 @@ pub const OIL_GENERATOR_MAX_EXTRACT: i32 = 500;
 /// Upstream `FluidTank(2 * FluidType.BUCKET_VOLUME)`: a 2,000 mB fill-only fuel tank.
 pub const OIL_GENERATOR_TANK_CAPACITY_MB: i32 = 2_000;
 
+/// Upstream `TileEntityFluidCollector`: one `AATank(8 * FluidType.BUCKET_VOLUME)` shared by the
+/// Fluid Collector and the Fluid Placer (`TileEntityFluidPlacer extends TileEntityFluidCollector`).
+pub const FLUID_TANK_CAPACITY_MB: i32 = 8_000;
+/// Upstream `doWork` moves exactly one bucket (`FluidType.BUCKET_VOLUME`) a firing.
+pub const FLUID_WORK_MB: i32 = 1_000;
+/// Upstream `currentTime` reloads to 15, so a free-running machine fires every 16th tick.
+pub const FLUID_CYCLE_TICKS: u32 = 15;
+
 // ---------------------------------------------------------------------------
 // The JSON reader the recipe files need
 // ---------------------------------------------------------------------------
@@ -511,6 +519,8 @@ pub enum ComparatorMachine {
     Crusher,
     Reconstructor,
     OilGenerator,
+    FluidCollector,
+    FluidPlacer,
 }
 
 impl ComparatorMachine {
@@ -522,6 +532,8 @@ impl ComparatorMachine {
             "actuallyadditions:crusher" | "actuallyadditions:crusher_double" => Some(Self::Crusher),
             "actuallyadditions:atomic_reconstructor" => Some(Self::Reconstructor),
             "actuallyadditions:oil_generator" => Some(Self::OilGenerator),
+            "actuallyadditions:fluid_collector" => Some(Self::FluidCollector),
+            "actuallyadditions:fluid_placer" => Some(Self::FluidPlacer),
             _ => None,
         }
     }
@@ -538,6 +550,10 @@ pub fn analog_strength(machine: ComparatorMachine, energy: i32) -> i32 {
         }
         ComparatorMachine::Reconstructor => reconstructor_comparator(energy),
         ComparatorMachine::OilGenerator => comparator_strength(energy, OIL_GENERATOR_CAPACITY),
+        // The fluid pair's `energy` argument is the tank amount: `(int)(mb / 8000 * 15)`.
+        ComparatorMachine::FluidCollector | ComparatorMachine::FluidPlacer => {
+            comparator_strength(energy, FLUID_TANK_CAPACITY_MB)
+        }
     }
 }
 
@@ -1510,6 +1526,188 @@ pub fn restored_oil_generator(
         burn: (burn.max(0) as u32).min(burn_max),
         burn_max,
         produce: produce.max(0),
+        fluid,
+        mb,
+    }
+}
+
+/// What one firing of the Fluid Placer does to the world (`TileEntityFluidCollector.doWork`'s
+/// placer branch): place a source block, hiss the fluid away in an ultra-warm dimension, or
+/// nothing at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FluidPlace {
+    /// The target stays as it is and the tank keeps its fluid.
+    Inert,
+    /// A source block of the tank's fluid goes into the target cell.
+    Placed,
+    /// The fluid evaporates (ultra-warm dimension, water) and is still spent.
+    Evaporated,
+}
+
+/// The Fluid Collector's and Fluid Placer's shared saved state
+/// (`TileEntityFluidCollector.java` at `cd9d9c63`): one 8,000 mB tank, the `currentTime` cycle,
+/// upstream's `isPulseMode` and the signal its last tick saw. Neither machine has an energy
+/// buffer upstream (`TileEntityFluidCollector extends TileEntityBase`, which is no
+/// `ISharingEnergyProvider`), so a firing costs no FE at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FluidMachine {
+    /// `isPlacer`: the placer variant of the shared tile (`TileEntityFluidPlacer`).
+    pub placer: bool,
+    /// `currentTime`: ticks until the next free-running firing.
+    pub cycle: u32,
+    /// `isPulseMode`: one firing per rising edge instead of the free-running cycle.
+    pub pulse: bool,
+    /// The level the previous tick read, so a rising edge can be told from a level.
+    pub signal: Signal,
+    /// The tank's fluid id, or `minecraft:empty` when it holds nothing.
+    pub fluid: String,
+    /// The tank's amount in mB.
+    pub mb: i32,
+}
+
+impl Default for FluidMachine {
+    fn default() -> Self {
+        Self {
+            placer: false,
+            cycle: 0,
+            pulse: false,
+            signal: Signal::Off,
+            fluid: "minecraft:empty".to_owned(),
+            mb: 0,
+        }
+    }
+}
+
+impl FluidMachine {
+    /// The empty collector (`isPlacer = false`).
+    #[must_use]
+    pub fn collector() -> Self {
+        Self::default()
+    }
+
+    /// The empty placer (`TileEntityFluidPlacer` sets `isPlacer = true`).
+    #[must_use]
+    pub fn placer() -> Self {
+        Self {
+            placer: true,
+            ..Self::default()
+        }
+    }
+
+    /// One server tick. Returns true when the machine fires now.
+    ///
+    /// Upstream `serverTick` runs the cycle only under `!isRedstonePowered && !isPulseMode`
+    /// (`currentTime` counts 15 down to the firing tick, then reloads); a pulse-mode machine
+    /// fires from `activateOnPulse` on a rising edge only.
+    pub fn tick(&mut self, signal: Signal) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose;
+        }
+        if signal == Signal::On {
+            return false;
+        }
+        if self.cycle > 0 {
+            self.cycle -= 1;
+            return self.cycle == 0;
+        }
+        self.cycle = FLUID_CYCLE_TICKS;
+        false
+    }
+
+    /// Whether the tank takes one more bucket of `fluid` (`fillInternal` simulate accepting the
+    /// whole 1,000 mB: book room and an empty tank or the same fluid).
+    #[must_use]
+    pub fn tank_accepts(&self, fluid: &str) -> bool {
+        FLUID_TANK_CAPACITY_MB - self.mb >= FLUID_WORK_MB && (self.mb <= 0 || self.fluid == fluid)
+    }
+
+    /// Collect one source bucket the collector faces: the tank gains 1,000 mB of `fluid`.
+    /// A placer never collects a source block upstream (its branch is the cauldron's only).
+    pub fn collect_source(&mut self, fluid: &str) -> bool {
+        if self.placer || !self.tank_accepts(fluid) {
+            return false;
+        }
+        self.fluid = fluid.to_owned();
+        self.mb = (self.mb + FLUID_WORK_MB).min(FLUID_TANK_CAPACITY_MB);
+        true
+    }
+
+    /// Drain one full cauldron into the tank, either machine: upstream's cauldron branch runs
+    /// before the placer/collector split and `fillInternal` bypasses the tank's external
+    /// fill/drain overrides, so a placer takes a cauldron too.
+    pub fn collect_cauldron(&mut self, fluid: &str) -> bool {
+        if !self.tank_accepts(fluid) {
+            return false;
+        }
+        self.fluid = fluid.to_owned();
+        self.mb = (self.mb + FLUID_WORK_MB).min(FLUID_TANK_CAPACITY_MB);
+        true
+    }
+
+    /// What one placer firing against the faced cell would do, without spending (`doWork`'s
+    /// placer gates: the placer variant, a whole bucket in the tank, a non-source target
+    /// whose block can be replaced).
+    #[must_use]
+    pub fn place_outcome(
+        &self,
+        target_is_source: bool,
+        target_replaceable: bool,
+        evaporates: bool,
+    ) -> FluidPlace {
+        if !self.placer || self.mb < FLUID_WORK_MB || target_is_source || !target_replaceable {
+            return FluidPlace::Inert;
+        }
+        if evaporates {
+            FluidPlace::Evaporated
+        } else {
+            FluidPlace::Placed
+        }
+    }
+
+    /// One placer firing against the faced cell: a non-source, replaceable target takes a
+    /// source block of the tank's fluid for 1,000 mB, evaporating instead in an ultra-warm
+    /// dimension (the fluid is spent either way, upstream drains before the branch).
+    pub fn place(
+        &mut self,
+        target_is_source: bool,
+        target_replaceable: bool,
+        evaporates: bool,
+    ) -> FluidPlace {
+        let outcome = self.place_outcome(target_is_source, target_replaceable, evaporates);
+        if outcome == FluidPlace::Inert {
+            return outcome;
+        }
+        self.mb -= FLUID_WORK_MB;
+        if self.mb <= 0 {
+            self.mb = 0;
+            self.fluid = "minecraft:empty".to_owned();
+        }
+        outcome
+    }
+}
+
+/// Clamp a Fluid Collector/Placer restored from its item: cycle into `0..=15`, tank into
+/// capacity (an empty tank names no fluid). The placer bit is the block's own, never restored.
+#[must_use]
+pub fn restored_fluid_machine(
+    placer: bool,
+    cycle: i32,
+    pulse: bool,
+    fluid: &str,
+    mb: i32,
+) -> FluidMachine {
+    let (fluid, mb) = if mb <= 0 {
+        ("minecraft:empty".to_owned(), 0)
+    } else {
+        (fluid.to_owned(), mb.min(FLUID_TANK_CAPACITY_MB))
+    };
+    FluidMachine {
+        placer,
+        cycle: (cycle.max(0) as u32).min(FLUID_CYCLE_TICKS),
+        pulse,
+        signal: Signal::Off,
         fluid,
         mb,
     }
@@ -4265,6 +4463,189 @@ mod tests {
         );
         assert_eq!(
             analog_strength(ComparatorMachine::OilGenerator, OIL_GENERATOR_CAPACITY),
+            15
+        );
+    }
+
+    #[test]
+    fn a_fluid_collector_takes_one_source_bucket_per_firing() {
+        let mut collector = FluidMachine::collector();
+        assert!(collector.collect_source("minecraft:water"));
+        assert_eq!(
+            (collector.fluid.as_str(), collector.mb),
+            ("minecraft:water", FLUID_WORK_MB),
+            "one source block is one bucket in the tank"
+        );
+        // A different fluid cannot join a tank that already holds water.
+        assert!(!collector.collect_source("minecraft:lava"));
+        assert_eq!(collector.mb, FLUID_WORK_MB);
+        // The same fluid keeps filling, bucket by bucket, to the 8,000 mB tank.
+        for _ in 0..7 {
+            assert!(collector.collect_source("minecraft:water"));
+        }
+        assert_eq!(collector.mb, FLUID_TANK_CAPACITY_MB);
+        assert!(
+            !collector.collect_source("minecraft:water"),
+            "a full tank refuses the ninth bucket and the source stays"
+        );
+        // Less than a bucket of room refuses too: upstream needs the whole 1,000 mB.
+        let mut nearly = FluidMachine {
+            fluid: "minecraft:water".to_owned(),
+            mb: FLUID_TANK_CAPACITY_MB - 500,
+            ..FluidMachine::collector()
+        };
+        assert!(!nearly.collect_source("minecraft:water"));
+        assert_eq!(nearly.mb, FLUID_TANK_CAPACITY_MB - 500);
+        // A placer never collects a source block.
+        let mut placer = FluidMachine::placer();
+        assert!(!placer.collect_source("minecraft:water"));
+        assert_eq!(placer.mb, 0);
+    }
+
+    #[test]
+    fn either_fluid_machine_drains_a_full_cauldron() {
+        // Upstream's cauldron branch runs before the placer/collector split and through
+        // `fillInternal`, so both machines take a full cauldron's bucket.
+        let mut collector = FluidMachine::collector();
+        assert!(collector.collect_cauldron("minecraft:water"));
+        assert_eq!(
+            (collector.fluid.as_str(), collector.mb),
+            ("minecraft:water", FLUID_WORK_MB)
+        );
+        let mut placer = FluidMachine::placer();
+        assert!(placer.collect_cauldron("minecraft:lava"));
+        assert_eq!(
+            (placer.fluid.as_str(), placer.mb),
+            ("minecraft:lava", FLUID_WORK_MB)
+        );
+        // A cauldron of the wrong fluid into a holding tank changes nothing.
+        assert!(!collector.collect_cauldron("minecraft:lava"));
+        assert_eq!(collector.mb, FLUID_WORK_MB);
+    }
+
+    #[test]
+    fn a_fluid_placer_spends_one_bucket_into_a_replaceable_cell() {
+        let seeded = |mb| FluidMachine {
+            placer: true,
+            fluid: "minecraft:water".to_owned(),
+            mb,
+            ..FluidMachine::placer()
+        };
+        // A non-source, replaceable cell takes a source block and the bucket is spent.
+        let mut placer = seeded(FLUID_WORK_MB);
+        assert_eq!(placer.place(false, true, false), FluidPlace::Placed);
+        assert_eq!(
+            (placer.fluid.as_str(), placer.mb),
+            ("minecraft:empty", 0),
+            "the placed bucket leaves the tank empty"
+        );
+        // A source block already there is never overwritten, and nothing is spent.
+        let mut at_source = seeded(FLUID_WORK_MB);
+        assert_eq!(at_source.place(true, true, false), FluidPlace::Inert);
+        assert_eq!(at_source.mb, FLUID_WORK_MB);
+        // A solid cell is not replaceable.
+        let mut at_stone = seeded(FLUID_WORK_MB);
+        assert_eq!(at_stone.place(false, false, false), FluidPlace::Inert);
+        assert_eq!(at_stone.mb, FLUID_WORK_MB);
+        // Less than a bucket places nothing.
+        let mut short = seeded(FLUID_WORK_MB - 1);
+        assert_eq!(short.place(false, true, false), FluidPlace::Inert);
+        assert_eq!(short.mb, FLUID_WORK_MB - 1);
+        // In an ultra-warm dimension water hisses away: spent, but nothing stands.
+        let mut boiling = seeded(2 * FLUID_WORK_MB);
+        assert_eq!(boiling.place(false, true, true), FluidPlace::Evaporated);
+        assert_eq!(boiling.mb, FLUID_WORK_MB);
+        // A collector places nothing however full its tank is.
+        let mut collector = FluidMachine {
+            fluid: "minecraft:water".to_owned(),
+            mb: FLUID_WORK_MB,
+            ..FluidMachine::collector()
+        };
+        assert_eq!(collector.place(false, true, false), FluidPlace::Inert);
+        assert_eq!(collector.mb, FLUID_WORK_MB);
+    }
+
+    #[test]
+    fn a_fluid_machine_fires_every_sixteenth_tick_and_freezes_under_redstone() {
+        let mut machine = FluidMachine::collector();
+        // Tick 1 only reloads the cycle (currentTime 0 -> 15); the firing lands 15 ticks on.
+        assert!(!machine.tick(Signal::Off));
+        assert_eq!(machine.cycle, FLUID_CYCLE_TICKS);
+        for _ in 0..14 {
+            assert!(!machine.tick(Signal::Off));
+        }
+        assert!(machine.tick(Signal::Off), "the sixteenth tick fires");
+        assert_eq!(machine.cycle, 0);
+        // Powered, the cycle freezes where it stands.
+        let mut frozen = FluidMachine {
+            cycle: 7,
+            ..FluidMachine::collector()
+        };
+        for _ in 0..20 {
+            assert!(!frozen.tick(Signal::On));
+        }
+        assert_eq!(frozen.cycle, 7, "a neighbour signal stops the cycle");
+        // Unpowered again, the same countdown resumes and fires.
+        for _ in 0..6 {
+            assert!(!frozen.tick(Signal::Off));
+        }
+        assert!(frozen.tick(Signal::Off));
+    }
+
+    #[test]
+    fn a_pulse_fluid_machine_fires_once_per_rising_edge() {
+        let mut machine = FluidMachine {
+            pulse: true,
+            ..FluidMachine::collector()
+        };
+        for _ in 0..32 {
+            assert!(
+                !machine.tick(Signal::Off),
+                "pulse mode never free-runs its cycle"
+            );
+        }
+        assert_eq!(machine.cycle, 0, "the cycle is untouched in pulse mode");
+        assert!(machine.tick(Signal::On), "the rising edge fires once");
+        assert!(!machine.tick(Signal::On), "a held signal does not refire");
+        assert!(!machine.tick(Signal::Off));
+        assert!(machine.tick(Signal::On), "the next edge fires again");
+    }
+
+    #[test]
+    fn a_restored_fluid_machine_clamps_its_cycle_and_tank() {
+        assert_eq!(
+            restored_fluid_machine(true, 99, true, "minecraft:water", 99_999),
+            FluidMachine {
+                placer: true,
+                cycle: FLUID_CYCLE_TICKS,
+                pulse: true,
+                signal: Signal::Off,
+                fluid: "minecraft:water".to_owned(),
+                mb: FLUID_TANK_CAPACITY_MB,
+            }
+        );
+        assert_eq!(
+            restored_fluid_machine(false, -1, false, "minecraft:water", -1),
+            FluidMachine::collector()
+        );
+        assert_eq!(
+            ComparatorMachine::from_block("actuallyadditions:fluid_collector"),
+            Some(ComparatorMachine::FluidCollector)
+        );
+        assert_eq!(
+            ComparatorMachine::from_block("actuallyadditions:fluid_placer"),
+            Some(ComparatorMachine::FluidPlacer)
+        );
+        // (int)(mb / 8000 * 15): one bucket reads 1, a full tank reads 15.
+        assert_eq!(analog_strength(ComparatorMachine::FluidCollector, 0), 0);
+        assert_eq!(analog_strength(ComparatorMachine::FluidPlacer, 1_000), 1);
+        assert_eq!(
+            analog_strength(ComparatorMachine::FluidCollector, 4_000),
+            7,
+            "floor(4000 / 8000 * 15)"
+        );
+        assert_eq!(
+            analog_strength(ComparatorMachine::FluidPlacer, FLUID_TANK_CAPACITY_MB),
             15
         );
     }

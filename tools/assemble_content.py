@@ -105,6 +105,16 @@ FERMENTING_BARREL = "fermenting_barrel"
 # craft (`CIC/CAC/CIC`, a canola in the centre) resolves from ids this package already
 # ships, so it is carried and crafted in game.
 OIL_GENERATOR = "oil_generator"
+# Slice 23 (0.2.25): the Fluid Collector / Fluid Placer (`BlockFluidCollector`, one shared
+# tile class with `isPlacer` selecting the variant). Stone-copied pick props (strength
+# 1.5/10, stone sound), six facings, one 8,000 mB tank each (drain-only collector, fill-only
+# placer) and no FE buffer. Their own crafting recipes key on `actuallyadditions:breaker` /
+# `actuallyadditions:placer` (the Auto-Breaker / Auto-Placer blocks), which this package does
+# not ship, so the recipes are deliberately NOT carried, exactly as for the Double Crusher's
+# and Powered Furnace's: a recipe that can never craft is dead data, and the in-game rig
+# gives the blocks.
+FLUID_COLLECTOR = "fluid_collector"
+FLUID_PLACER = "fluid_placer"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -601,6 +611,66 @@ def main() -> None:
         data / f"recipe/{OIL_GENERATOR}.json",
     )
 
+    # The Fluid Collector and Fluid Placer (slice 23, 0.2.25): the jar's blockstates,
+    # models and front/side textures, their loot tables with the copy_components functions
+    # (naming the unregistered `actuallyadditions:fluid`/`pulse_mode` components) stripped,
+    # and end_rod declarations (`defaultPickProps()`, full-cube shapes on every facing, as
+    # for the reconstructor). Their own crafts are not carried (see the constants above).
+    for fluid_block in (FLUID_COLLECTOR, FLUID_PLACER):
+        for source in ("blockstates", "items", "models/block", "models/item"):
+            copy(
+                CARRY / f"assets/actuallyadditions/{source}/{fluid_block}.json",
+                assets / f"{source}/{fluid_block}.json",
+            )
+        for texture in (f"{fluid_block}_front.png", f"{fluid_block}_side.png"):
+            copy(
+                CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+                assets / f"textures/block/{texture}",
+            )
+        table = json.loads(
+            (CARRY / f"data/actuallyadditions/loot_table/blocks/{fluid_block}.json").read_text()
+        )
+        for pool in table.get("pools", []):
+            for entry in pool.get("entries", []):
+                functions = [
+                    fn
+                    for fn in entry.get("functions", [])
+                    if fn.get("function") != "minecraft:copy_components"
+                ]
+                if functions:
+                    entry["functions"] = functions
+                else:
+                    entry.pop("functions", None)
+        write(
+            data / f"loot_table/blocks/{fluid_block}.json",
+            json.dumps(table, indent=2) + "\n",
+        )
+        write(
+            data / f"horizon/block/{fluid_block}.json",
+            json.dumps(
+                {
+                    "template": "minecraft:end_rod",
+                    "properties": {
+                        "hardness": 1.5,
+                        "explosion_resistance": 10.0,
+                        "light": 0,
+                        "requires_tool": True,
+                        "sounds": "minecraft:stone",
+                    },
+                    "shapes": {
+                        "property": "facing",
+                        "values": {
+                            facing: [[0, 0, 0, 1, 1, 1]]
+                            for facing in ("down", "up", "north", "south", "west", "east")
+                        },
+                    },
+                    "item": True,
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+
     # The crafting chain's first two pieces.
     copy(
         CARRY / f"assets/actuallyadditions/blockstates/{CASING}.json",
@@ -714,6 +784,8 @@ def main() -> None:
                         ORE,
                         RECONSTRUCTOR,
                         OIL_GENERATOR,
+                        FLUID_COLLECTOR,
+                        FLUID_PLACER,
                     )
                 ]
             },
@@ -1068,7 +1140,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"],
             },
             indent=2,
         )

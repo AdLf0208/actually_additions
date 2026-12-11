@@ -4856,3 +4856,280 @@ Factory Controller, XP Solidifier)"*, with the Oil Generator now shipped at 0.2.
   Oil-generator/coffee/ferment legs stay green in the same run.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), break-state carries for
   press/coffee/barrel/oil, Lava Factory Controller, XP Solidifier.
+
+## Slice 23 (0.2.25, 2026-12-11) — the Fluid Collector and the Fluid Placer
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` (`api = "0.2"`, `package_format` 6, game 26.3).
+
+- **Family / gap line** (slice 22's `## Next slice (0.2.25)` above): *"Fluid Collector / Fluid
+  Placer (0.2.25) — gate their world-fluid read/write surfaces at `11cd443` first
+  (`blocked(<symbol>)` per absent part), then prove tank/FE accounting through
+  `/actuallyadditions info` with an inert differential and `SELFTEST=fluid-collector`."*
+- **Why it fits `machines`:** one shared tile class with a fluid tank, a tick and a redstone
+  toggle — the Fermenting Barrel's tank shape with a world-fluid write. No GUI
+  (`blocked(no-single-player-mod-screen)`), no renderer, no recipe type.
+- **The brief's FE premise is not in the artefact.** The pair has no energy buffer and spends
+  no FE: `TileEntityFluidCollector extends TileEntityBase` (`TileEntityFluidCollector.java:46`),
+  implements no `ISharingEnergyProvider`, and `TileEntityBase.getEnergyStorage` answers null
+  (`TileEntityBase.java:241-243`). FE spent per firing is therefore exactly **none**, and no
+  `block_energy` is declared. The tank accounting (below) is the whole economy.
+
+### The gate, measured at 11cd443 (OPEN — every part, both machines)
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| world fluid read (source query) | `LevelRef::fluid_state` → `FluidState{source, fluid}` | `crates/horizon-mod-vocab/src/host/levels.rs:694` (`level_fluid_state`), `world/types.rs:145-176` (`source`, `is_source`) | **open** — collector and placer branches both read the faced cell this way |
+| world fluid write (remove source / place source) | `LevelRef::set_block` from a block-entity tick | `world/types.rs:1662`; in-tick writes proved by the reconstructor (`support.rs` mining conversion) and `industrialforegoing`'s fluid collector (`fluidcollectornet.rs:210`, air via `host.block_state_id`) | **open** |
+| mod-BE tank insert/drain | `Registrar::block_fluids` declaration | press drain-only / oil fill-only precedents proved in game at this pin (`native_fluids.rs` `game_holds`) | **open** (collector outputs-only, placer inputs-only) |
+| bucket-click fill/drain | the declared capability itself; the Part claims only the redstone-configurator click | upstream `BlockFluidCollector.useItemOn:63-68` (toggle first, then `FluidUtil.interactWithFluidHandler`); oil precedent | **open**; the harness drives `/actuallyadditions fill` (the same capability insert) |
+| redstone gate + pulse | `has_neighbor_signal` + saved previous signal; torch click toggles | reconstructor precedent (`support.rs` `toggle_pulse`, `runtime::Signal`) | **open** |
+| parsed info readout | `status_line` dispatch + `fill` dispatch | `src/support.rs` | **open** (both fluid arms added) |
+| comparator | `has_analog_output`/`analog_output` + tick mirror | 0.2.15/oil precedent; formula `TileEntityFluidCollector.java:163-167` | **open** |
+| replaceable test | `host.block_states().replaceable(state)` | `block/block_states.rs:120-123` (`BlockState.canBeReplaced`) | **open** |
+| ultra-warm evaporation | `LevelDimensionType.water_evaporates` + `fluid_in_tag("minecraft:water")` | `world/dimension.rs` (`water_evaporates` field) | **open** (pure-tested; the overworld leg proves the placed branch) |
+
+No `blocked(<symbol>)` on any part. Two pin spellings differ from upstream's calls and are
+recorded as deviations below: the placer's world form is found by block id (the pin's
+`fluid_legacy_block` answers a numeric `BlockStateId` no writable `BlockState` can be built
+from), and the replaceable test reads the faced cell's live state where upstream reads the
+block's default state.
+
+### Jar derivations (re-derived from the artefact at `cd9d9c63` + the pack jar this slice)
+
+- **Ids:** `actuallyadditions:fluid_collector` / `actuallyadditions:fluid_placer`
+  (`ActuallyBlocks.java:87-90`), one block class (`BlockFluidCollector`, `isPlacer` selecting
+  the tile), `FullyDirectionalBlock` (six `facing` values). `defaultPickProps()` =
+  stone-copied, strength 1.5/10, stone sound (`ActuallyBlocks.java:283-286`).
+- **Tank:** `AATank(8 * FluidType.BUCKET_VOLUME)` = **8,000 mB**, one tank shared to all
+  faces (`TileEntityFluidCollector.java:49,170-172`). External rules by variant: the
+  collector's `fill` answers 0 and the placer's `drain` answers EMPTY (`:50-75`);
+  `fillInternal`/`drainInternal` (`AATank.java:18-25`) bypass both inside `doWork`.
+- **Cycle:** `serverTick:205-216` — unpowered and not pulse-mode, `currentTime` reloads to
+  **15** and counts down; the firing lands on the 16th tick. Powered: frozen. Pulse mode:
+  only `activateOnPulse` on a rising edge (`:94-97`, `isRedstoneToggle() = true` at `:89-92`).
+- **Work (`doWork:100-161`),** against `pos.relative(facing)` (`WorldUtil.java:238-240` —
+  the facing itself):
+  - a **full cauldron** first, either machine: water (`Blocks.WATER_CAULDRON` full) or lava,
+    1,000 mB into the tank by `fillInternal`, cauldron emptied — the branch runs before the
+    placer split, so a placer drains a cauldron too (kept as written, see Deviations);
+  - **collector:** remaining capacity ≥ 1,000 mB and the faced block a `LiquidBlock` whose
+    fluid state `isSource()` → 1,000 mB of that fluid in, the cell becomes air (`:129-135`).
+    Flowing fluid is never taken; the source block is destroyed, so no infinite-water
+    duplication at the cell beyond what neighbouring flow later refills;
+  - **placer:** tank ≥ 1,000 mB, faced block replaceable by its default state and its fluid
+    state not a source → drain 1,000 mB and place the fluid's source block; in an ultra-warm
+    dimension water hisses away instead, still spent (`:136-160`).
+- **Comparator:** `(int)(tank / capacity * 15)` = `floor(mb / 8000 * 15)` (`:163-167`).
+- **Own crafts:** `BFB` / `BPB` over `actuallyadditions:breaker` / `actuallyadditions:placer`
+  (jar `recipe/fluid_collector.json`, `recipe/fluid_placer.json`) — the Auto-Breaker /
+  Auto-Placer blocks this package does not ship, so both crafts are **not carried** (the
+  Double Crusher/Powered Furnace precedent); loot tables copy `actuallyadditions:fluid` +
+  `pulse_mode` components, stripped like every earlier machine's.
+- **Sharing:** the collector implements `ISharingFluidHandler` (`doesShareFluid = !isPlacer`,
+  all sides, tank/6 a tick, `:230-242`); the placer does not share. Recorded below.
+
+### TDD — red first, then green
+
+Six pure rules were written against absent behaviour (`todo!()` bodies;
+`evidence/actuallyadditions/repin-11cd443/sdk-test-red-fluid.log`, exit 101):
+
+```text
+not yet implemented: the collector takes a source bucket
+not yet implemented: the fluid machine tick: cycle, freeze and pulse edge
+not yet implemented: the placer spends a bucket into the world
+not yet implemented: clamp a restored fluid machine
+not yet implemented: either machine takes a full cauldron
+test result: FAILED. 126 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+Green afterwards: **134 passed, 0 failed** (126 prior + six pure fluid rules + two glue
+declaration/readback tests in `src/fluid.rs`) — `sdk-test-0.2.25.log`,
+`Compiling actuallyadditions v0.2.25`.
+
+### What shipped
+
+- `src/runtime.rs`: `FLUID_TANK_CAPACITY_MB` (8,000) / `FLUID_WORK_MB` (1,000) /
+  `FLUID_CYCLE_TICKS` (15), `FluidMachine` (`tick` with upstream's exact cycle/freeze/pulse
+  order, `tank_accepts`, `collect_source`, `collect_cauldron`, `place_outcome`/`place`),
+  `FluidPlace`, `restored_fluid_machine`, and the `ComparatorMachine::FluidCollector` /
+  `FluidPlacer` variants (`floor(mb/8000*15)`).
+- `src/fluid.rs` (new): both block entity types and Parts, the collector's drain-only and
+  the placer's fill-only 8,000 mB tanks (no inputs/outputs crossed, **no energy buffer**),
+  the faced-cell `doWork` (cauldron → source collect → place/evaporate), the saved-state
+  round-trip (`cycle`/`pulse`/`redstone` ints + the `fluids` list), the info line, the
+  `/actuallyadditions fill` seeding route, the torch toggle, the comparator mirror, and the
+  item restore clamps.
+- `src/lib.rs`/`src/support.rs`: registration, the `status_line` and `fill` arms, and the
+  fluid arms of the comparator mirror.
+- Content (`tools/assemble_content.py`, 14 new files + the pickaxe tag and creative tab):
+  both blockstates (jar facing models, carried byte for byte), both block/item models, the
+  front/side textures, the loot tables (copy_components stripped), and `end_rod`-template
+  declarations with upstream's pick props and full-cube shapes. Re-running assemble changed
+  no other carried byte (287 files before, 301 after; the tab and the pickaxe tag are the
+  only modified files besides the new ones). Own crafts not carried (above).
+
+### Deviations
+
+1. **No FE, by the artefact.** The brief's "FE spent exact" has no referent: upstream
+   declares no energy storage on either machine, so none is declared here and the info line
+   carries no FE field. FE spent per firing is exactly none, proved by the absence of a
+   buffer in the declaration the game accepted.
+2. **The placer's world form is the fluid id as a block id.** `minecraft:water` and
+   `minecraft:lava` are their own source blocks, so the common case is exact; a tank-only
+   fluid (this package's oils) or a foreign fluid whose world block carries another id
+   places nothing and keeps its fluid, where upstream asks `createLegacyBlock`. The pin's
+   `legacy_block` answers a numeric state id with no conversion to a writable `BlockState`.
+3. **Replaceable reads the live state**, where upstream reads the faced block's default
+   state (`blockToBreak.defaultBlockState().canBeReplaced()`). The two differ only for
+   blocks whose replaceability varies by state (e.g. a tall plant's upper half).
+4. **The collector's liquid-block test is the `level` property.** Upstream requires a
+   `LiquidBlock`; the pin's spelling used here is a source fluid state on a block carrying
+   `level` — a waterlogged block's source is refused, as upstream's block test refuses it,
+   and a mod fluid block with a `level` property is collected the same way.
+5. **The cauldron branch runs for the placer too**, as written upstream (`fillInternal`
+   bypasses the placer's drain-only-outside rule): a placer facing a full cauldron fills
+   instead of placing. Kept faithful; recorded because it reads like a defect.
+6. **No cauldron/place/evaporation sounds or particles** (upstream's bucket sounds and smoke
+   are cosmetic writes this port does not make, as for earlier machines).
+7. **No GUI** (right-click torch toggles, an empty hand reads the status, a held bucket is
+   left to the engine's capability route; `/info` is the readout).
+8. **No break-state carry:** upstream's broken machine keeps its fluid and pulse mode on its
+   components; this port's allowlist still covers only the earlier machines (the
+   press/coffee/barrel/oil precedent). The item Parts still clamp a restored state.
+9. **No neighbour fluid sharing:** upstream's collector shares tank/6 a tick to fluid
+   neighbours (`ISharingFluidHandler`); here a neighbour drains through the declared
+   capability at its own pace (the press precedent). The placer never shared upstream either.
+10. **Own crafts not carried** (`blocked(breaker_block_not_shipped)` /
+    `blocked(placer_block_not_shipped)` in substance): `actuallyadditions:breaker` and
+    `actuallyadditions:placer` are blocks this package does not declare, so both recipes
+    would be registered-but-uncraftable dead data.
+
+### Ladder (pin `11cd443`; compiles forwarded, `BUILD_LOCAL` unset except the scoped local steps below)
+
+Scoped local steps (`BUILD_LOCAL=1`), and why: one `cargo fmt` write-back pass (the forwarded
+runner's copy cannot format this tree), `tools/assemble_content.py` + `stamp_license.py`
+(content writes land in-tree), the package build + `check`/`fits` (delivered bytes must land
+in-tree; the local signed `11cd443` channel), the launcher game build (the far box lacks
+`libxkbcommon-x11`), and the e2e legs (`--offscreen`). Everything else ran on the remote runner.
+
+| Step | Result |
+|---|---|
+| rules (red) | 6 named fluid failures, exit 101 — `sdk-test-red-fluid.log` |
+| `cargo test --offline` | **134 passed, 0 failed** — `sdk-test-0.2.25.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | exit 0, 0 warnings — `sdk-clippy-0.2.25.log` |
+| `cargo fmt --check` | exit 0 — `sdk-fmt-0.2.25.log` |
+| `tools/check_recipe_keys.py` | exit 0 — `check-recipe-keys-0.2.25.log` |
+| package ×2 (`cargo horizon-mod build`) | **318,644 B**, 318 entries, byte-identical, sha256 `ab6294226939cf058fc911041b1af929a26fb5e0f7fd253cc8e75143fbbab87e` — `sdk-build-0.2.25.log`, `sdk-build-second-0.2.25.log`, `sdk-sha256-0.2.25.txt` (the first build at 318,548 B preceded the tick fix below; the delivered bytes are this rebuild) |
+| `cargo horizon-mod check` | `actuallyadditions 0.2.25 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.25.log` |
+| `cargo horizon-mod fits … --build 11cd443…` (local channel) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.25.log` |
+| `verify-sdk-package.py actuallyadditions` | **1/1**, exit 0 (134-test log refreshed into `evidence/actuallyadditions/sdk-test.log`, which the gate prefers over the versioned name) |
+| gates | `check-slice.py actuallyadditions --strict` exit 0; `check-e2e-logs.py actuallyadditions --strict` exit 0 (15 logs; the stale 406-line no-EXIT duplicate `repin-11cd443/e2e-launcher.log`, sha256 `918ff03e…` identical to the preserved `truncated-e2e-launcher-0.2.21.log`, was removed as in slices 20–22); `check-e2e-logs.py actuallyadditions-e2e --strict` exit 0 (33 logs) |
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.25.log`, 0.2.25)
+
+```text
+  placer fill: filled actuallyadditions:fluid_placer at 25,100,-25: 1000 mB of minecraft:water; Fluid Placer at 25,100,-25: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 10/15, mode Deactivation, t=16870)
+  collector fill (drain-only tank): filled actuallyadditions:fluid_collector at 0,100,-25: 0 mB of minecraft:water; Fluid Collector at 0,100,-25: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 4/15, mode Deactivation, t=16882)
+  collector over a source: Fluid Collector at 0,100,-25: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 6/15, mode Deactivation, t=16976)
+  collector over air: Fluid Collector at 5,100,-25: tank empty/8000mB (comparator 0, cycle 12/15, mode Deactivation, t=16988)
+  collector over flowing water: Fluid Collector at 10,100,-25: tank empty/8000mB (comparator 0, cycle 5/15, mode Deactivation, t=17013)
+  powered collector: Fluid Collector at 15,100,-25: tank empty/8000mB (comparator 0, cycle 0/15, mode Deactivation, t=17025)
+  collector over a cauldron: Fluid Collector at 20,100,-25: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 1/15, mode Deactivation, t=17037)
+  seeded placer: Fluid Placer at 25,100,-25: tank empty/8000mB (comparator 0, cycle 7/15, mode Deactivation, t=17049)
+  empty placer: Fluid Placer at 30,100,-25: tank empty/8000mB (comparator 0, cycle 13/15, mode Deactivation, t=17061)
+  parsed: source_tank=minecraft:water x1000 source_cell=minecraft:air | dry_tank=empty | flow_tank=empty flow_cell=minecraft:water[level=1] | powered_tank=empty powered_cell=minecraft:water[level=0] | cauldron_tank=minecraft:water x1000 cauldron_cell=minecraft:cauldron | placer_tank=empty placer_cell=minecraft:water[level=0] empty_tank=empty empty_cell=minecraft:air
+```
+
+Exact accounting: one source block → exactly one 1,000 mB bucket in the tank and air in the
+cell; one full cauldron → exactly one bucket, the cauldron standing empty; one seeded
+bucket spent placing a `minecraft:water[level=0]` source. Both machines declare no FE
+buffer (the gate table above), so FE spent is exactly none at every firing. The collector's
+drain-only tank refused the harness fill with `0 mB` inserted; the placer's fill-only tank
+took the seeded 1,000 mB through the same capability a bucket empty uses.
+
+`SELFTEST=fluid-collector` flips the collector tank assertion to "the tank stays empty",
+which the collected bucket makes false — `FAIL: SELFTEST fluid-collector: the collector took
+one 1000 mB bucket from the source (the real assertion); …` + `EXIT:1`
+(`e2e-launcher-selftest-fluid-collector-0.2.25.log`). Both logs are in
+`ports/_shared/evidence/actuallyadditions-e2e/`. Oil/coffee/ferment and all earlier legs are
+green in the same default run.
+
+### Harness and tick findings measured while getting there
+
+1. **A quiet tick must still persist the countdown.** The first build answered
+   `BlockEntityTickReply::Unchanged` on every non-firing tick (only the firing tick reported
+   a change), so each tick re-read `cycle 0` and the machine never fired — every readout
+   showed `cycle 0/15`. `tick_fluid` now reports `state != before`, which is true whenever
+   the cycle or the remembered signal moved. The first e2e attempt proved the shape
+   (`tank empty` + `cycle 0/15` at t≈17166 after 80+ ticks); the rebuild fired on schedule.
+2. **Setblock commands take longer than a 16-tick cycle.** The rig's placement-time reads
+   found source and cauldron cells already collected, and a redstone block placed after its
+   collector had already fired once. The redstone block now lands before the machines, and
+   placement-time cell reads are logged diagnostics; the end-state assertions are the proof.
+3. **Unsupported flowing water dries.** `water[level=3]` set into a sealed cell read as air
+   within ticks (its fluid tick recomputes it from neighbours and finds no feed); the
+   differential cell is now fed by a source behind it and reads `minecraft:water[level=1]`
+   at the end, tank still empty.
+
+### Coverage (slice 23)
+
+| Family | State |
+|---|---|
+| fluid collector/placer blocks + items, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads both blocks back at seven positions with `facing=east`; the ids are give-able through the package |
+| collector takes a source block whole for exactly 1,000 mB, cell becomes air | **tested** — parsed tank `minecraft:water x1000`, source cell `minecraft:air` |
+| collector drains a full water cauldron for 1,000 mB, cauldron stands empty | **tested** — parsed tank `minecraft:water x1000`, cell `minecraft:cauldron` |
+| placer spends 1,000 mB placing a water source in the faced cell | **tested** — parsed tank empty, `ctl block` reads `minecraft:water[level=0]` at the target |
+| placer seeds through `horizon:fluids` (the gate) | **tested** — the fill reply inserts exactly 1,000 mB; the collector's drain-only tank refuses the same fill with 0 mB |
+| inert differentials: facing air, facing flowing water, empty placer tank, redstone-powered collector (cycle frozen, source untouched) | **tested** |
+| FE accounting | **tested by absence** — neither machine declares an energy buffer (upstream declares none); FE spent per firing is exactly none |
+| lava source collect / lava place, cauldron wrong-fluid and full-tank refusals, placer at a source cell or a solid cell, evaporation branch, pulse firing in game | **unit-tested** (pure rules); the in-game legs prove the same code paths at water |
+| pulse toggle (torch click) in game | **not staged in game** — pure-tested; the toggle is the reconstructor's proven click route (`support::toggle_pulse` shape) |
+| own crafts (`BFB` / `BPB`) | **not carried** — `blocked(breaker/placer blocks not shipped)`; the recipes would be dead data |
+| break-state carry (fluid + pulse mode on the item) | **not ported** — deviation 8 above; the item Parts clamp a restored state (unit-tested via `restored_fluid_machine`) |
+| neighbour fluid sharing (collector) | **not ported** — deviation 9; neighbours drain through the capability |
+| GUI / screen | **blocked(no-single-player-mod-screen)** — unchanged |
+| comparator `floor(mb/8000*15)` | **unit-tested**; the mirror is the 0.2.15/oil route, not re-staged in game this slice |
+| everything 0.2.24 shipped (oil, coffee, ferment, empowerer, press, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.25)
+
+> **0.2.25 — the Fluid Collector and the Fluid Placer.** One shared tile class: a single
+> 8,000 mB tank (drain-only on the collector, fill-only on the placer, declared through the
+> pin's fluid capability) and a 15-tick cycle that fires against the faced cell — the
+> collector takes a source block whole for 1,000 mB (the cell becomes air) or drains a full
+> cauldron either machine faces, the placer spends 1,000 mB placing a source block back; a
+> neighbour signal freezes the cycle, pulse mode fires once per rising edge, and the
+> comparator reads `floor(tank/8000*15)`. Neither machine declares an FE buffer upstream, so
+> none is declared here. Their own crafts wait on the Auto-Breaker/Auto-Placer blocks this
+> package does not ship, so they are not carried. Package: 318 entries, **318,644 B**,
+> sha256 `ab6294226939cf058fc911041b1af929a26fb5e0f7fd253cc8e75143fbbab87e`; check and fits
+> exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=fluid-collector` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.26)
+
+**Family:** the **Lava Factory Controller** — the next machine in slice 20's recorded
+remainder (*"the remaining machines (Oil Generator, Fluid Collector/Placer, Lava Factory
+Controller, XP Solidifier)"*, with the Oil Generator at 0.2.24 and the fluid pair at 0.2.25).
+
+- **Gap line** (slice 20, "Out of scope"): *"the remaining machines (Oil Generator, Fluid
+  Collector/Placer, Lava Factory Controller, XP Solidifier)"*.
+- **Gate first:** read `TileEntityLavaFactoryController` and its block at `cd9d9c63` and
+  confirm the pin's surfaces it needs at `11cd443` (its tank/FE/cycle shape, any world-fluid
+  or item-entity surface beyond this port's proven tank+capability routes); stop
+  `blocked(<symbol>)` with file:line evidence for any absent part rather than faking it.
+  The fluid machines this slice shipped proved the world-fluid read/write route
+  (`level.fluid_state` + `LevelRef::set_block` from a tick) if the factory manipulates
+  placed fluids.
+- **In-game assertion that can fail:** place the controller, seed its tank/FE through
+  `/actuallyadditions fill`/`charge` with the jar's inputs, tick, and assert the parsed
+  `/actuallyadditions info` line's tank/FE accounting moves by the jar's rates; differentials:
+  the same machine unseeded / wrong-fluid / redstone-gated stays inert;
+  `SELFTEST=lava-factory` flips the accounting assertion to `EXIT:1`. Fluid-pair/oil/coffee/
+  ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), break-state carries for
+  press/coffee/barrel/oil/fluid pair, XP Solidifier, the Auto-Breaker/Auto-Placer blocks
+  (which would unblock the fluid pair's own crafts).

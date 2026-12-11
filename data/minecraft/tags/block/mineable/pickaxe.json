@@ -8,6 +8,8 @@
     "actuallyadditions:iron_casing",
     "actuallyadditions:black_quartz_ore",
     "actuallyadditions:atomic_reconstructor",
-    "actuallyadditions:oil_generator"
+    "actuallyadditions:oil_generator",
+    "actuallyadditions:fluid_collector",
+    "actuallyadditions:fluid_placer"
   ]
 }

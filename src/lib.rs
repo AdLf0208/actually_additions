@@ -36,6 +36,7 @@ use mod_api::{
 pub mod barrel;
 pub mod coffee;
 pub mod empowerer;
+pub mod fluid;
 pub mod oil;
 pub mod press;
 pub mod runtime;
@@ -65,6 +66,10 @@ impl Hooks for Mod {
         // Slice 22 (0.2.24): the Oil Generator — a fill-only 2,000 mB fuel tank, a 50,000 FE
         // buffer (0 in / 500 out), and the `actuallyadditions:liquid_fuel` recipe type.
         oil::declare(registrar);
+        // Slice 23 (0.2.25): the Fluid Collector / Fluid Placer — one shared 8,000 mB tank
+        // (drain-only collector, fill-only placer), no FE buffer, a 15-tick cycle firing
+        // against the faced cell.
+        fluid::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

@@ -26,6 +26,8 @@
     "actuallyadditions:lens_of_the_miner",
     "actuallyadditions:lens_of_the_killer",
     "actuallyadditions:lens_of_disenchanting",
-    "actuallyadditions:oil_generator"
+    "actuallyadditions:oil_generator",
+    "actuallyadditions:fluid_collector",
+    "actuallyadditions:fluid_placer"
   ]
 }

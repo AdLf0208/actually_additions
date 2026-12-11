@@ -127,6 +127,13 @@
 #    an unseeded generator, one seeded with water, one with 49 mB (less than one charge) and
 #    one beside a redstone block stay inert and keep their fuel; SELFTEST=oil-generator
 #    inverts the FE assertion to `EXIT:1`;
+#  - (0.2.25) the Fluid Collector / Fluid Placer: one shared 8,000 mB tank, a 15-tick cycle
+#    firing against the faced cell, and no FE buffer at all upstream. The collector takes a
+#    source block whole for 1,000 mB (the cell becomes air) and drains a full cauldron the
+#    same way; the placer spends 1,000 mB placing a source back. Facing air, flowing water
+#    or a redstone signal (which freezes the cycle) both stay inert; the placer's tank seeds
+#    through the real `horizon:fluids` capability and the collector's drain-only tank refuses
+#    the same fill; SELFTEST=fluid-collector inverts the bucket assertion to `EXIT:1`;
 #  - (0.2.21) the Coffee Machine's start gate, read from the jar at `cd9d9c63`:
 #    `serverTick` calls `brew()` only when a brew is already under way or a neighbour signal
 #    powers the machine, so the brewed/no-water/lava machines below stand beside a redstone
@@ -160,12 +167,14 @@
 # barrel's output assertion ("the output stays empty"), which 80 mB of fermented oil makes false; SELFTEST=coffee-ingredient flips the brewed-cup
 # effects assertion ("the cup carries none"), which the fermented spider eye's invisibility makes
 # false; SELFTEST=oil-generator flips the Oil Generator's FE assertion ("the buffer stays at 0"),
-# which one burned 50 mB charge (4,000 FE) makes false. NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
+# which one burned 50 mB charge (4,000 FE) makes false; SELFTEST=fluid-collector flips the
+# Fluid Collector's tank assertion ("the tank stays empty"), which one collected source
+# bucket (1,000 mB) makes false. NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -266,12 +275,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -396,6 +405,10 @@ oil_tank_of() {
     sed -nE 's/.* tank ([a-z0-9_:.]+) x([0-9]+)mB.*/\1 x\2/p; s/.* tank empty.*/empty/p' <<<"$1"
 }
 oil_produce_of() { sed -nE 's/.*produce ([0-9]+) FE\/t.*/\1/p' <<<"$1"; }
+# The Fluid Collector/Placer tank, parsed from its own `info` line: "fluid xNNNmB/8000mB" or "empty".
+fluid_tank_of() {
+    sed -nE 's/.* tank ([a-z0-9_:.]+) x([0-9]+)mB.*/\1 x\2/p; s/.* tank empty.*/empty/p' <<<"$1"
+}
 # autosplit X Y Z: flip the Double Crusher's auto-split button through the harness command,
 # waiting for a fresh reply (the position's `info` line changes, so a stale line cannot pass).
 autosplit() { # autosplit X Y Z
@@ -3105,9 +3118,108 @@ fi
 [ "$(oil_tank_of "$OGPLINE")" = "actuallyadditions:canola_oil x50" ] || fail "the powered generator spent its fuel: $OGPLINE"
 echo "  one 50 mB canola charge made exactly 4000 FE and one refined charge 9600 FE, both spent; unseeded, water-filled, 49 mB and redstone-powered generators made nothing and kept their fuel"
 
+echo "== the Fluid Collector / Fluid Placer: one bucket a firing, no FE anywhere (0.2.25) =="
+# The artefact (`cd9d9c63`, TileEntityFluidCollector): one shared 8,000 mB tank, a 15-tick
+# cycle firing doWork against the faced cell, and NO energy buffer (the tile is no
+# ISharingEnergyProvider) - a firing costs no FE. The collector takes a source block whole
+# for 1,000 mB and the cell becomes air; either machine drains a full cauldron; the placer
+# spends 1,000 mB placing a source block in a non-source replaceable cell. A neighbour
+# signal freezes the cycle. Seven machines on a fresh row: collector over a water source,
+# collector over air, collector over flowing water, redstone-powered collector over a
+# source, collector over a full water cauldron, a seeded placer and an empty placer. The
+# placer seeds through the real horizon:fluids capability (the route a bucket empty uses);
+# the collector's tank is drain-only upstream, so the same fill takes nothing there.
+FC=0; FC_DRY=5; FC_FLOW=10; FC_POWERED=15; FC_CAULDRON=20; FP=25; FP_EMPTY=30; FCZ=-25
+ctl command "fill -2 99 $FCZ 32 99 $FCZ minecraft:stone" >/dev/null
+ctl command "fill -2 100 $FCZ 32 101 $FCZ minecraft:air" >/dev/null
+ctl wait 8
+# Stone collars keep each source cell from flowing sideways after it is taken (a taken
+# source that refilled from a neighbour would hide the removal): east, north and south.
+# The flowing cell at 11 is the exception: no east collar, because unsupported flowing
+# water dries on its fluid tick - its east neighbour is the source that feeds it at level 7.
+for at in 1 16; do
+    ctl command "setblock $((at + 1)) 100 $FCZ minecraft:stone" >/dev/null
+    ctl command "setblock $at 100 $((FCZ - 1)) minecraft:stone" >/dev/null
+    ctl command "setblock $at 100 $((FCZ + 1)) minecraft:stone" >/dev/null
+done
+ctl command "setblock $((FC_FLOW + 1)) 100 $((FCZ - 1)) minecraft:stone" >/dev/null
+ctl command "setblock $((FC_FLOW + 1)) 100 $((FCZ + 1)) minecraft:stone" >/dev/null
+# The redstone block lands before any machine: a collector fires 16 ticks after it appears,
+# and several setblock commands take longer than that to reach the game, so a signal placed
+# afterwards would arrive after the firing it was meant to freeze.
+ctl command "setblock $FC_POWERED 100 $((FCZ - 1)) minecraft:redstone_block" >/dev/null
+for at in "$FC" "$FC_DRY" "$FC_FLOW" "$FC_POWERED" "$FC_CAULDRON"; do
+    ctl command "setblock $at 100 $FCZ actuallyadditions:fluid_collector[facing=east]" >/dev/null
+done
+for at in "$FP" "$FP_EMPTY"; do
+    ctl command "setblock $at 100 $FCZ actuallyadditions:fluid_placer[facing=east]" >/dev/null
+done
+ctl command "setblock $((FC + 1)) 100 $FCZ minecraft:water" >/dev/null
+ctl command "setblock $((FC_FLOW + 2)) 100 $FCZ minecraft:water" >/dev/null
+ctl command "setblock $((FC_FLOW + 1)) 100 $FCZ minecraft:water[level=7]" >/dev/null
+ctl command "setblock $((FC_POWERED + 1)) 100 $FCZ minecraft:water" >/dev/null
+ctl command "setblock $((FC_CAULDRON + 1)) 100 $FCZ minecraft:water_cauldron[level=3]" >/dev/null
+ctl wait 12
+for at in "$FC" "$FC_DRY" "$FC_FLOW" "$FC_POWERED" "$FC_CAULDRON"; do
+    expect_block "$at" 100 "$FCZ" actuallyadditions:fluid_collector
+done
+expect_block "$FP" 100 "$FCZ" actuallyadditions:fluid_placer
+expect_block "$FP_EMPTY" 100 "$FCZ" actuallyadditions:fluid_placer
+# The cauldron may already be drained by the time this reads (its collector fired while the
+# setblocks above were still landing); either state proves the setblock syntax took, and the
+# final assertions below pin which one must stand at the end.
+echo "  block($((FC_CAULDRON + 1)),100,$FCZ) = $(block_state_of $((FC_CAULDRON + 1)) 100 "$FCZ")"
+# The same timing applies to the source cells: the unpowered collectors may already have
+# fired while the setblocks landed (a source cell reading air here is that firing, not a
+# failed setblock). The final assertions below pin each cell's required end state.
+echo "  source cell: $(block_state_of $((FC + 1)) 100 "$FCZ") | flow cell: $(block_state_of $((FC_FLOW + 1)) 100 "$FCZ") | powered cell: $(block_state_of $((FC_POWERED + 1)) 100 "$FCZ")"
+FPFILL=$(fill "$FP" 100 "$FCZ" minecraft:water 1000)
+echo "  placer fill: $FPFILL"
+FCFILL=$(fill "$FC" 100 "$FCZ" minecraft:water 1000)
+echo "  collector fill (drain-only tank): $FCFILL"
+case "$FPFILL" in *"1000 mB of minecraft:water"*) ;; *) fail "the placer fill should insert 1000 mB through its capability: $FPFILL" ;; esac
+case "$FCFILL" in *"0 mB of minecraft:water"*) ;; *) fail "the collector's drain-only tank should refuse the fill: $FCFILL" ;; esac
+# The 15-tick cycle fires within 16 ticks of a placement and of the seed; 80 ticks is five
+# cycles of room, so every machine that can work has fired and the rest stayed inert.
+ctl wait 80 >/dev/null
+FCLINE=$(info "$FC" 100 "$FCZ")
+FCDLINE=$(info "$FC_DRY" 100 "$FCZ")
+FCFLINE=$(info "$FC_FLOW" 100 "$FCZ")
+FCPOWLINE=$(info "$FC_POWERED" 100 "$FCZ")
+FCCLINE=$(info "$FC_CAULDRON" 100 "$FCZ")
+FPLINE=$(info "$FP" 100 "$FCZ")
+FPELINE=$(info "$FP_EMPTY" 100 "$FCZ")
+echo "  collector over a source: $FCLINE"
+echo "  collector over air: $FCDLINE"
+echo "  collector over flowing water: $FCFLINE"
+echo "  powered collector: $FCPOWLINE"
+echo "  collector over a cauldron: $FCCLINE"
+echo "  seeded placer: $FPLINE"
+echo "  empty placer: $FPELINE"
+echo "  parsed: source_tank=$(fluid_tank_of "$FCLINE") source_cell=$(block_state_of $((FC + 1)) 100 "$FCZ") | dry_tank=$(fluid_tank_of "$FCDLINE") | flow_tank=$(fluid_tank_of "$FCFLINE") flow_cell=$(block_state_of $((FC_FLOW + 1)) 100 "$FCZ") | powered_tank=$(fluid_tank_of "$FCPOWLINE") powered_cell=$(block_state_of $((FC_POWERED + 1)) 100 "$FCZ") | cauldron_tank=$(fluid_tank_of "$FCCLINE") cauldron_cell=$(block_state_of $((FC_CAULDRON + 1)) 100 "$FCZ") | placer_tank=$(fluid_tank_of "$FPLINE") placer_cell=$(block_state_of $((FP + 1)) 100 "$FCZ") empty_tank=$(fluid_tank_of "$FPELINE") empty_cell=$(block_state_of $((FP_EMPTY + 1)) 100 "$FCZ")"
+if [ "$SELFTEST" = fluid-collector ]; then
+    [ "$(fluid_tank_of "$FCLINE")" = empty ] || fail "SELFTEST fluid-collector: the collector took one 1000 mB bucket from the source (the real assertion); the flipped assertion 'the tank stays empty' fails, so the real one can fail"
+    fail "SELFTEST fluid-collector: the flipped assertion passed (no bucket taken), so it proves nothing"
+fi
+[ "$(fluid_tank_of "$FCLINE")" = "minecraft:water x1000" ] || fail "the collector should hold exactly one 1000 mB bucket from the source: $FCLINE"
+case "$(block_state_of $((FC + 1)) 100 "$FCZ")" in *air*) ;; *) fail "the collected source cell should be air: $(block_state_of $((FC + 1)) 100 "$FCZ")" ;; esac
+[ "$(fluid_tank_of "$FCDLINE")" = empty ] || fail "a collector facing air took fluid: $FCDLINE"
+[ "$(fluid_tank_of "$FCFLINE")" = empty ] || fail "a collector facing flowing water took fluid (only a source counts): $FCFLINE"
+case "$(block_state_of $((FC_FLOW + 1)) 100 "$FCZ")" in *"minecraft:water"*) ;; *) fail "the flowing cell changed: $(block_state_of $((FC_FLOW + 1)) 100 "$FCZ")" ;; esac
+[ "$(fluid_tank_of "$FCPOWLINE")" = empty ] || fail "a redstone-powered collector collected (its cycle should freeze): $FCPOWLINE"
+case "$(block_state_of $((FC_POWERED + 1)) 100 "$FCZ")" in *"minecraft:water"*) ;; *) fail "the powered collector's source changed: $(block_state_of $((FC_POWERED + 1)) 100 "$FCZ")" ;; esac
+[ "$(fluid_tank_of "$FCCLINE")" = "minecraft:water x1000" ] || fail "the cauldron collector should hold one drained bucket: $FCCLINE"
+case "$(block_state_of $((FC_CAULDRON + 1)) 100 "$FCZ")" in *"minecraft:cauldron"*) ;; *) fail "the drained cauldron should stand empty: $(block_state_of $((FC_CAULDRON + 1)) 100 "$FCZ")" ;; esac
+case "$(block_state_of $((FC_CAULDRON + 1)) 100 "$FCZ")" in *"water_cauldron"*) fail "the cauldron was not drained: $FCCLINE" ;; esac
+[ "$(fluid_tank_of "$FPLINE")" = empty ] || fail "the placer kept its bucket after placing: $FPLINE"
+case "$(block_state_of $((FP + 1)) 100 "$FCZ")" in "minecraft:water"*) ;; *) fail "the placer should have placed a water source in its faced cell: $(block_state_of $((FP + 1)) 100 "$FCZ")" ;; esac
+[ "$(fluid_tank_of "$FPELINE")" = empty ] || fail "an empty placer gained fluid: $FPELINE"
+case "$(block_state_of $((FP_EMPTY + 1)) 100 "$FCZ")" in *air*) ;; *) fail "an empty placer placed fluid: $(block_state_of $((FP_EMPTY + 1)) 100 "$FCZ")" ;; esac
+echo "  the collector took exactly one 1000 mB bucket from its source (the cell is air) and one from the cauldron (the cauldron stands empty), its drain-only tank refused the fill, and the placer spent its 1000 mB placing a water source; facing air, flowing water, an empty tank or a redstone signal, both machines stayed inert - and upstream declares no FE buffer on either, so FE spent is exactly none"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none"
