@@ -589,7 +589,11 @@ pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) ->
     let Some(kind) = level.block(&*host, pos).map(|key| key.id(&*host)) else {
         return "no block".to_owned();
     };
-    if kind != BREAKER && kind != PLACER && kind != crate::longbreaker::LONG_RANGE_BREAKER {
+    if kind != BREAKER
+        && kind != PLACER
+        && kind != crate::longbreaker::LONG_RANGE_BREAKER
+        && kind != crate::collector::RANGED_COLLECTOR
+    {
         return format!(
             "{kind} at {},{},{} has no take slot",
             pos[0], pos[1], pos[2]

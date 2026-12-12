@@ -36,6 +36,7 @@ use mod_api::{
 pub mod barrel;
 pub mod breakerplacer;
 pub mod coffee;
+pub mod collector;
 pub mod empowerer;
 pub mod fluid;
 pub mod lavafactory;
@@ -89,6 +90,10 @@ impl Hooks for Mod {
         // toggle, an eight-cell range walk, and a 10,000 FE buffer (20 in / nothing out)
         // charging 5 FE per block broken behind a 40 FE firing gate.
         longbreaker::declare(registrar);
+        // Slice 28 (0.2.30): the Ranged Collector — six slots, no FE buffer, sweeping the
+        // ±6 box for clear-delay item entities its filter accepts (whitelist empty by
+        // default) every tick unpowered, or once per redstone rising edge in pulse mode.
+        collector::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

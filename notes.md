@@ -5937,3 +5937,245 @@ default mode the gate must read before promising any filtering behaviour.
 - **Out of scope:** the GUI and the filter screen (`blocked(no-single-player-mod-screen)`),
   the Vertical Digger and Dropper if the collector's entity surface proves closed,
   break-state carries, the craft if its keys still name unshipped ids.
+
+## Slice 28 (0.2.30, 2026-12-12) — the Ranged Collector
+
+**Family / gap line** (slice 27's `## Next slice (0.2.30)` above): the Ranged Collector
+(`actuallyadditions:ranged_collector`), gating its item-entity box surface at `11cd443` first.
+The jar inventory (one `""` blockstate variant, block/item models, items entry,
+`ranged_collector_glow` animated texture, plain self-drop loot table with no
+`copy_components`, shaped craft ` V /EHE/ C ` keying `iron_casing`, `c:ender_pearls`, a
+hopper and `void_crystal`) and the upstream sources at `cd9d9c63` read before any code
+(`TileEntityRangedCollector.java:42-112`, `FilterSettings.java:196-207`,
+`ContainerRangedCollector.java:36-46`, `BlockContainerBase.java`, booklet
+`rangedCollector.text.1`: "It has a filter that can be set to white- or blocklist"); gate log
+`evidence/actuallyadditions/repin-11cd443/gate-rangedcollector-0.2.30.log`.
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-rangedcollector.md`.
+
+### Gate verdicts (pin 11cd443) — every core part OPEN, filter screen blocked
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| entity listing in the ±6 box | `LevelRef::entities_in(host,min,max)` | generated host `:1855`; XP Solidifier precedent (slice 25) | **open** |
+| narrowing to dropped items | `Host::item_entity(entity)` | vocab `host/item_entities.rs:11`; reconstructor precedent `src/support.rs:1545` | **open** |
+| item stack read | `ItemEntityRef::stack` | generated host `:1559` | **open** |
+| pickup-delay readability | `ItemEntityRef::pickup_delay` | generated host `:1563` (signed; vanilla `hasPickUpDelay` is delay > 0) | **open** |
+| item-entity discard | `EntityRef::discard` | generated host `:1343` ("Removes the entity with no death and no loot"); XP precedent | **open** |
+| powered read | `LevelRef::has_neighbor_signal` | in-port machines at this pin | **open** |
+| inventory insert (all-or-nothing) | `breakerplacer::add_drops` trial on a clone + `runtime::breaker_can_add`'s room rule | slice 26/27 precedents | **open** |
+| FE buffer | — | upstream declares none (`TileEntityInventoryBase`, no `CustomEnergyStorage` on the tile) | **open as absent-by-design** |
+| slots | `event.entity.items`; `Registrar::block_container` | slice 26 `breaker_container()` shape, six slots | **open** |
+| pulse toggle click | `BlockPart::use_item_on` with held `minecraft:redstone_torch` | slice 26/27 breaker, proven in game | **open** |
+| comparator | `has_analog_output`/`analog_output` + `support::publish_analog_value` | inventory fill (base tile, no override) | **open** |
+| filter screen (12 `SlotFilter` slots + 4 buttons) | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** — rule stored on the BE, set via the harness `filter` command |
+| GUI screen | — | same | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (from the artefact)
+
+`TileEntityRangedCollector.activateOnPulse` (`cd9d9c63:69-87`) has **no cycle counter and no
+FE cost**: `serverTick` calls it every tick while unpowered in level mode (`:99-101`), and a
+pulse-mode collector sweeps once per rising edge (`BlockContainerBase.updateRedstoneState`).
+The sweep takes `AABB(pos-6, pos+6)` on every axis (`RANGE = 6`, `:42,70` — the max is
+`pos + 6`, not `pos + 1 + 6`) and, for each alive item entity with no pickup delay, checks
+`filter.check`, then `StackUtil.canAddAll` — only a stack whose whole fits is added
+(`addAll`) and its entity discarded (`:72-82`). The filter is
+`FilterSettings(12, true, false, false, false)` (`:43`): twelve slots, whitelist by default,
+no mod/damage/NBT matching. Its `check` (`FilterSettings:196-207`) makes a **fresh collector
+accept nothing** (`needsCheck` is true under a whitelist, and no match answers
+`!whitelist = false`); only an empty *blacklist* accepts everything. The booklet says the
+same thing from the player's side: collectors need their filter set.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 6, manual-only acceptor (`super(..., 6)` `:46`; `getAcceptor: !automation` `:110-112`) | `block_container` 6 slots, inputs `[]`, outputs all 6 (`src/collector.rs::collector_container`) |
+| sweep | every tick unpowered in level mode, else once per rising edge (`:99-101`, `BlockContainerBase:155-161`) | `runtime::RangedCollector::tick` (the slice-26 edge sample, no cycle); every-tick, powered-freeze and pulse-edge rules unit-tested and proven in game |
+| box | `AABB(pos-6, pos+6)` every axis (`:70`) | `runtime::ranged_collector_box`; the in-box (x=2.5) drop is collected and the x=8.5 drop (box ends at 6) stands in game |
+| pickup delay | only `!hasPickUpDelay()` entities are taken (`:73`) | `ItemEntityRef::pickup_delay` == 0 or less (vanilla's predicate); a 32767-delay stack stands until its delay is cleared, then lands whole (proven in game) |
+| filter | 12 slots, whitelist default, item-only matching at the default flags (`FilterSettings:43,196-207`) | `runtime::RangedCollector::accepts` (a match answers the whitelist flag); stored on the BE, set through `/actuallyadditions filter` (harness stand-in for the blocked filter screen) |
+| collection | `canAddAll` then `addAll` then `discard` (`:78-82`) | all-or-nothing trial add on a clone (`add_drops`, components included), discard only on a full landing, slots restored if the discard is refused |
+| comparator | inventory fill (`TileEntityInventoryBase.getComparatorStrength`, no override here) | `inventory_fill_signal` over the six slots |
+| saved state | `Filter` compound (syncable), `Redstone`, `IsPulseMode` | `pulse`/`redstone`/`filter_blacklist`/`filter_count`/`filter_N` in the BE compound, clamped on read/restore |
+| block props | `defaultPickProps()` — stone copy, strength 1.5/10, stone sound (`BlockRangedCollector:30`) | furnace template (the XP Solidifier's route: its jar blockstate is the same single `""` variant), hardness 1.5, resistance 10, stone sounds; pickaxe tag member |
+| own craft | ` V /EHE/ C ` keys `iron_casing`, `c:ender_pearls`, hopper, `void_crystal` | **not carried** — `void_crystal` is not shipped (dead data, as slices 23–27) |
+| break carry | loot is a plain self-drop, no component copy | nothing added to the break allowlist: a broken collector loses its filter/mode, upstream's own behaviour; the restored clamp is unit-tested and ready |
+
+### Upstream defects fixed
+
+None found in the collection rule itself: the trial-add discards an entity only when its
+whole stack landed, exactly upstream's `canAddAll` + `addAll` + `discard` order, and the
+empty-whitelist default is upstream's stated filter design (the booklet's white/blocklist),
+reproduced faithfully rather than "fixed" into collect-all — the e2e proves the fresh
+collector standing inert before its filter is set.
+
+### Deviations
+
+- **The filter is set by a harness command.** The twelve filter slots and four mode buttons
+  live in the collector's GUI (`ContainerRangedCollector`), which this pin cannot show in
+  single player (`blocked(no-single-player-mod-screen)`). The filter rule itself is stored
+  on the block entity and set through `/actuallyadditions filter <pos> <item>` (whitelist
+  exactly that item), the auto-split command's precedent for a GUI control this port cannot
+  show. The mod/damage/NBT matching buttons stay at upstream's defaults (false), so matching
+  is on the item id alone.
+- **No collection particles.** Upstream sends five `CLOUD` particles at a collected item
+  (`:80`); the port discards the entity without them (no particle surface is claimed).
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts, a torch
+  toggles, an empty hand reads the status, `/actuallyadditions filter` sets the filter and
+  `/actuallyadditions take` is the harness slot route.
+- **Break-state carry:** upstream's loot copies nothing, so the port strips nothing and
+  carries nothing; the restored clamp (`restored_ranged_collector`) is unit-tested.
+
+### TDD
+
+- RED: `sdk-test-red-rangedcollector.log`, exit 101, **164 passed / 7 failed** — named
+  `todo!()` failures for the tick rule (level/pulse), the filter accept rule, the harness
+  filter setter, the box, the delay predicate and the restored clamp.
+- GREEN: **173 passed, 0 failed** (164 + 7 `runtime::` collector rules + 2
+  `src/collector.rs` glue tests), `Compiling actuallyadditions v0.2.30` —
+  `sdk-test-0.2.30.log`. Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0 (fix scoped
+  local); recipe-keys exit 0 (`10 recipe(s), 44 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.30.log`, 0.2.30)
+
+```
+  before the filter is set: Ranged Collector at 0,100,-50: inv empty (comparator 0, mode Deactivation, powered off, filter whitelist none, t=23285) (cobble in box=1)
+  filter: filter actuallyadditions:ranged_collector at 0,100,-50: whitelist minecraft:cobblestone
+  after the filter: Ranged Collector at 0,100,-50: inv minecraft:cobblestone x1@0 (comparator 1, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23313) (cobble in box=0)
+  take: took minecraft:cobblestone x1 from actuallyadditions:ranged_collector at 0,100,-50 slot 0 into player slot 0
+  after the take: Ranged Collector at 0,100,-50: inv empty (comparator 0, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23341)
+  dirt in the box, unwhitelisted: Ranged Collector at 0,100,-50: inv empty (comparator 0, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23397) (dirt in box=1)
+  outside drop after 30 ticks: Ranged Collector at 0,100,-50: inv empty (comparator 0, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23447) (cobble at 8.5=1)
+  delayed cobblestone x2 in the box: Ranged Collector at 0,100,-50: inv empty (comparator 0, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23507) (cobble in box=1)
+  after the delay cleared: Ranged Collector at 0,100,-50: inv minecraft:cobblestone x2@0 (comparator 1, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23525) (cobble in box=0, dirt in box=1)
+  powered rig: Ranged Collector at 18,100,-50: inv empty (comparator 0, mode Deactivation, powered on, filter whitelist minecraft:cobblestone, t=23557)
+  powered, drop waiting: Ranged Collector at 18,100,-50: inv empty (comparator 0, mode Deactivation, powered on, filter whitelist minecraft:cobblestone, t=23615) (cobble in its box=1)
+  after unpowering: Ranged Collector at 18,100,-50: inv minecraft:cobblestone x1@0 (comparator 1, mode Deactivation, powered off, filter whitelist minecraft:cobblestone, t=23633) (cobble in its box=0)
+  after the torch click: Ranged Collector at 36,100,-50: inv empty (comparator 0, mode Pulse, powered off, filter whitelist minecraft:cobblestone, t=23721)
+  pulse mode, no signal: Ranged Collector at 36,100,-50: inv empty (comparator 0, mode Pulse, powered off, filter whitelist minecraft:cobblestone, t=23779) (cobble in its box=1)
+  after the rising edge: Ranged Collector at 36,100,-50: inv minecraft:cobblestone x1@0 (comparator 1, mode Pulse, powered on, filter whitelist minecraft:cobblestone, t=23797) (cobble in its box=0)
+```
+
+Exact accounting: a fresh collector (empty whitelist) leaves its clear-delay in-box drop
+standing (`cobble in box=1`, inv empty, `filter whitelist none`); the harness filter
+whitelists cobblestone and the sweep collects exactly `minecraft:cobblestone x1@0`
+(comparator 1, entity gone from the parsed `ctl entities` box count, taken x1 -> comparator
+0). Unwhitelisted dirt in the same box and a cobblestone at x=8.5 (box ends at 6) both stand
+untouched; a whitelisted x2 stack with delay 32767 stands until `data modify … PickupDelay`
+clears it, then lands whole as `x2@0` with the dirt still standing. The powered rig sweeps
+nothing while `powered on` and collects once unpowered; the pulse rig waits through 40
+unsignalled ticks and sweeps once on the rising edge. Counterfactual
+`SELFTEST=ranged-collector`: `FAIL: SELFTEST ranged-collector: the whitelisted drop was
+collected to slot 0 (the real assertion); the flipped assertion 'the inventory stays empty'
+fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-ranged-collector-0.2.30.log`). Long-range breaker/breaker/placer/XP/
+lava/fluid/oil/coffee/ferment legs and the unmodded control green in the same default run.
+No screenshot: the run is `--headless` ctl only, so no visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **`data modify entity … PickupDelay set value 0s` works at this pin** (`{"ok":true}`,
+   "Modified entity data of Cobblestone") — the delay differential clears the delay through
+   the game's own data command instead of a bespoke write, and the next sweep collects the
+   same entity.
+2. **`ctl entities` positions are the `pos` field** (`.pos[0..2]`), and the type filter
+   `item` returns dropped-item entities with `.item.item` / `.item.count`; the collector
+   leg counts entities inside the ±6 box from those (`rc_items`), so "entity gone" is a
+   parsed count, not an absence of errors.
+3. **`cargo fmt` forwarded does not sync sources back** (slice 26/27's measurement): the
+   fix landed with a scoped-local (`BUILD_LOCAL=1`) fmt-fix lease, after which the forwarded
+   `cargo fmt --check` reads exit 0.
+4. **The e2e guard's idle limit is read from the slot process's environment**:
+   `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` exported to `build-slot.sh e2e` itself.
+
+### Ladder (0.2.30, slot `W28-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **173 passed, 0 failed** — `sdk-test-0.2.30.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.30.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.30.log` |
+| recipe keys | exit 0, `10 recipe(s), 44 craftable, 0 blocked` — `check-recipe-keys-0.2.30.log` |
+| package ×2 (scoped local) | **395,574 B**, 383 entries, byte-identical — `sdk-build{,-second}-0.2.30.log` |
+| check (scoped local) | `actuallyadditions 0.2.30 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.30.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.30.log` |
+| launcher build (scoped local) | `native-11cd443-7808e3310ded built and selected`, exit 0 — `launcher-build-0.2.30.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.30.log` |
+| counterfactual | `SELFTEST=ranged-collector` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-ranged-collector-0.2.30.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (25 logs including this slice's two copied into `repin-11cd443/`; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…` identical to slices 20–27's removed copies, removed again) and `actuallyadditions-e2e --strict` exit 0 (43 logs) |
+
+Artifact: `actuallyadditions.hmod`, **395,574 B**, sha256
+`bd73a9d6d19b9ad84978c4c2f14c305b016c391b03e98fc2ac4cabb71c46ed6b`, **383 entries**
+(0.2.29: 374; +8 content files — blockstate/items/models/texture+mcmeta/loot/declaration —
++1 source file), no `Cargo.lock` packed (R9). Content carry reproducible: assemble + stamp
+rerun byte-identical (363 files).
+
+### Coverage (slice 28)
+
+| Family | State |
+|---|---|
+| ranged collector block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at all three rigs; id refused on the unmodded control |
+| fresh empty-whitelist default (inert until filtered) | **tested** — clear-delay drop standing (`filter whitelist none`, cobble in box=1) before the harness filter |
+| in-box whitelisted drop collected whole to slot 0, entity gone | **tested** — `cobblestone x1@0`, box count 1 -> 0, taken x1, comparator 1 -> 0 |
+| unwhitelisted in-box drop untouched | **tested** — dirt entity standing, inv empty, through the delayed-stack leg |
+| outside-box control untouched | **tested** — cobblestone at x=8.5 standing, inv empty |
+| pickup-delay gate (32767 waits, cleared delay collects) | **tested** — x2 stack standing, then `x2@0` after `data modify … PickupDelay` |
+| powered freeze + resume | **tested** — `powered on` with drop waiting (inv empty, entity present), collected x1 on unpower |
+| pulse toggle + rising edge | **tested** — torch click -> `mode Pulse` (torch never placed), 40 unsignalled ticks inert, edge collects x1 |
+| room gate (a stack that fits nowhere leaves its entity standing) | **unit-tested** via the `breaker_can_add` rule the trial add shares; no full-inventory leg in game |
+| every-tick level sweep (no 15-tick cycle) | **unit-tested** (`RangedCollector::tick`); in game the first sweep lands within the 30-tick wait |
+| comparator (inventory fill) | **tested** — 1 at x1/x2, 0 empty (info line); analog hook + mirror declared |
+| filter screen (12 slots + mode buttons) | **blocked(no-single-player-mod-screen)** — harness `filter` command stands in (one-item whitelist) |
+| mod/damage/NBT filter matching | **not ported** — upstream defaults are false; the GUI buttons that flip them are the blocked screen above |
+| own craft (`iron_casing` + ender pearl tag + hopper + `void_crystal`) | **not carried** — `void_crystal` not shipped |
+| break-state carry (filter/mode on the item) | **not ported** — upstream loot copies nothing; restored clamp unit-tested |
+| collection particles (`CLOUD`) | **not ported** — cosmetic, no surface claimed |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.29 shipped (long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.30)
+
+> **0.2.30 — the Ranged Collector.** Six slots and no FE buffer: every tick while unpowered
+> (or once per redstone rising edge in pulse mode) it sweeps the ±6 box for dropped items
+> carrying no pickup delay, adding each whole stack its filter accepts and discarding its
+> entity; a fresh collector's empty whitelist accepts nothing until the filter is set (here
+> through the harness `/actuallyadditions filter` command, the filter screen being
+> `blocked(no-single-player-mod-screen)`). Its in-game proof is a whitelisted cobblestone
+> collected whole to slot 0 with the entity gone, unwhitelisted dirt and an outside-box drop
+> standing untouched, a pickup-delayed x2 stack waiting until its delay clears, a powered
+> rig sweeping nothing until unpowered, and a pulse rig sweeping once on its edge. Package:
+> 383 entries, **395,574 B**, sha256 `bd73a9d6…ed6b`; check, fits and the launcher build
+> exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=ranged-collector` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.31)
+
+**Family:** the **Vertical Digger** (`actuallyadditions:vertical_digger`,
+`TileEntityVerticalDigger` at `cd9d9c63`) — the last automation/transport machine in
+`FINDINGS.md`'s list beside the shipped Ranged Collector and Long-Range Breaker (slice 27's
+"Out of scope" named it exactly here, conditional on the collector's entity surface, which
+slice 28 proved open).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Vertical
+  Digger"* beside the shipped collectors/breakers; slices 26–28 proved the non-player break
+  surface (`LevelRef::destroy_block` with `collect`, `block_drops` preview,
+  `BlockStates::destroy_speed`) and the FE buffer declaration this family needs.
+- **Gate first:** read `TileEntityVerticalDigger` + its block/container + booklet chapter at
+  `cd9d9c63` and the jar's blockstate/models/loot/craft; surfaces to confirm at `11cd443`,
+  each `blocked(<symbol>)` if absent: breaking the column below with drops (re-derive the
+  slice-26/27 greps, do not assume), the energy buffer and per-block cost, the
+  range/depth rule and where the walk stops, redstone cycle/pulse behaviour, and the slot
+  routing. Absent part -> `blocked(<symbol>)` per part, audit-only complete acceptable.
+- **In-game assertion that can fail:** a charged digger removes the column cells below it in
+  order (parsed `ctl block` cells air, drops exact in slot 0, FE exact before/after) while
+  an uncharged rig and a powered rig keep their cells standing; range boundary cell breaks,
+  the next stands; `SELFTEST=vertical-digger` flips the collection assertion to `EXIT:1`.
+  The 0.2.30 ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil,
+  coffee and ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Dropper/Farmer/
+  Feeder if the digger's break surface proves closed, break-state carries, the craft if its
+  keys still name unshipped ids.

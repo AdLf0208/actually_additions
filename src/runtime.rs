@@ -2127,6 +2127,124 @@ pub fn restored_xp_solidifier(amount: i32, points: i32) -> XpSolidifier {
     }
 }
 
+/// Half-width of the Ranged Collector's collection box (`TileEntityRangedCollector.RANGE`,
+/// `:42`): the AABB runs from `pos - 6` to `pos + 6` on every axis (`activateOnPulse:70`).
+pub const RANGED_COLLECTOR_RANGE: i32 = 6;
+/// The collector's filter slots (`FilterSettings(12, ...)`, `TileEntityRangedCollector:43`).
+pub const RANGED_COLLECTOR_FILTER_SLOTS: usize = 12;
+
+/// The Ranged Collector's saved state (`TileEntityRangedCollector` at `cd9d9c63`): the shared
+/// redstone toggle (`isPulseMode`, `isRedstoneToggle() == true`) and the signal its last tick
+/// saw, plus its filter (`FilterSettings(12, true, false, false, false)` — twelve slots, a
+/// whitelist by default, no mod/damage/NBT matching). No FE storage upstream (the tile extends
+/// `TileEntityInventoryBase` and declares none), so collecting costs nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangedCollector {
+    /// `isPulseMode`: one collection sweep per rising edge instead of one per tick.
+    pub pulse: bool,
+    /// The level the previous tick read, so a rising edge can be told from a level.
+    pub signal: Signal,
+    /// `filter.isWhitelist`: collect listed items (true) or everything but them (false).
+    pub whitelist: bool,
+    /// The filter slots' item ids (up to [`RANGED_COLLECTOR_FILTER_SLOTS`]).
+    pub filter: Vec<String>,
+}
+
+impl Default for RangedCollector {
+    fn default() -> Self {
+        Self {
+            pulse: false,
+            signal: Signal::Off,
+            whitelist: true,
+            filter: Vec::new(),
+        }
+    }
+}
+
+impl RangedCollector {
+    /// One server tick. Returns true when the collector sweeps now.
+    ///
+    /// Upstream `serverTick` has no cycle counter: while unpowered and not in pulse mode it
+    /// calls `activateOnPulse` every tick (`TileEntityRangedCollector:99-101`); a pulse-mode
+    /// collector sweeps from `activateOnPulse` on a rising edge only
+    /// (`BlockContainerBase.updateRedstoneState`).
+    pub fn tick(&mut self, signal: Signal) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose;
+        }
+        signal == Signal::Off
+    }
+
+    /// Whether the filter accepts an item with this id (`FilterSettings.check:196-207` at the
+    /// default flags, which match on the item alone): upstream's `needsCheck` is true when the
+    /// filter holds anything or the mode is a whitelist, and a match answers the whitelist
+    /// flag while no match answers its negation — a fresh collector (whitelist, empty filter)
+    /// accepts nothing, an empty blacklist accepts everything.
+    #[must_use]
+    pub fn accepts(&self, item: &str) -> bool {
+        self.filter.iter().any(|listed| listed == item) == self.whitelist
+    }
+
+    /// Set the filter to whitelist exactly this one item (the harness command's stand-in for
+    /// the filter screen, `blocked(no-single-player-mod-screen)`).
+    pub fn set_filter_item(&mut self, item: &str) {
+        self.whitelist = true;
+        self.filter.clear();
+        if !item.is_empty() {
+            self.filter.push(item.to_owned());
+        }
+    }
+}
+
+/// The collector's sweep box at `pos`: upstream's `AABB(pos - RANGE, pos + RANGE)` on every
+/// axis (`activateOnPulse:70`) — note the max is `pos + 6`, not `pos + 1 + 6`.
+#[must_use]
+pub fn ranged_collector_box(pos: [i32; 3]) -> ([f64; 3], [f64; 3]) {
+    let range = f64::from(RANGED_COLLECTOR_RANGE);
+    (
+        [
+            f64::from(pos[0]) - range,
+            f64::from(pos[1]) - range,
+            f64::from(pos[2]) - range,
+        ],
+        [
+            f64::from(pos[0]) + range,
+            f64::from(pos[1]) + range,
+            f64::from(pos[2]) + range,
+        ],
+    )
+}
+
+/// Whether an item entity carries no pickup delay (`!item.hasPickUpDelay()`,
+/// `activateOnPulse:73`): vanilla's predicate is a signed delay of zero or less, so an
+/// unreadable delay never collects.
+#[must_use]
+pub fn collector_delay_clear(delay: Option<i32>) -> bool {
+    matches!(delay, Some(delay) if delay <= 0)
+}
+
+/// Clamp a Ranged Collector restored from its item: the filter keeps its first twelve
+/// non-empty entries (upstream's twelve filter slots); the mode flags pass through.
+#[must_use]
+pub fn restored_ranged_collector(
+    pulse: bool,
+    whitelist: bool,
+    filter: Vec<String>,
+) -> RangedCollector {
+    RangedCollector {
+        pulse,
+        signal: Signal::Off,
+        whitelist,
+        filter: filter
+            .into_iter()
+            .filter(|item| !item.is_empty())
+            .take(RANGED_COLLECTOR_FILTER_SLOTS)
+            .collect(),
+    }
+}
+
 /// One use of Solidified Experience (`ItemSolidifiedExperience.use`, `:33-58`): a plain use
 /// spends one item for `SOLID_XP_AMOUNT` points, a sneak use spends the whole stack for that
 /// many times its count; a creative player's stack is never spent. Upstream's default config
@@ -5547,6 +5665,121 @@ mod tests {
         assert_eq!(inventory_signal([64, 64], 64), 15);
         assert_eq!(inventory_signal([2, 0], 64), 1);
         assert_eq!(inventory_signal([32, 0], 64), 4);
+    }
+
+    #[test]
+    fn the_ranged_collector_sweeps_every_unpowered_tick_in_level_mode_and_never_powered() {
+        let mut collector = RangedCollector::default();
+        assert!(
+            collector.tick(Signal::Off),
+            "level mode sweeps on the first tick"
+        );
+        assert!(
+            collector.tick(Signal::Off),
+            "level mode sweeps every tick, no cycle"
+        );
+        assert!(
+            !collector.tick(Signal::On),
+            "a powered collector sweeps nothing"
+        );
+        assert!(
+            !collector.tick(Signal::On),
+            "a held signal still sweeps nothing"
+        );
+        assert!(collector.tick(Signal::Off), "unpowering resumes the sweep");
+    }
+
+    #[test]
+    fn the_ranged_collector_in_pulse_mode_sweeps_once_per_rising_edge() {
+        let mut collector = RangedCollector {
+            pulse: true,
+            ..RangedCollector::default()
+        };
+        assert!(!collector.tick(Signal::Off), "a low signal is no edge");
+        assert!(collector.tick(Signal::On), "the rising edge sweeps");
+        assert!(
+            !collector.tick(Signal::On),
+            "a held-low-then-high level does not refire"
+        );
+        assert!(
+            !collector.tick(Signal::Off),
+            "the falling edge sweeps nothing"
+        );
+        assert!(collector.tick(Signal::On), "the next edge sweeps again");
+    }
+
+    #[test]
+    fn the_ranged_collector_filter_defaults_to_an_empty_whitelist_that_accepts_nothing() {
+        let fresh = RangedCollector::default();
+        assert!(fresh.whitelist);
+        assert!(fresh.filter.is_empty());
+        assert!(
+            !fresh.accepts("minecraft:cobblestone"),
+            "empty whitelist collects nothing"
+        );
+        let listed = RangedCollector {
+            filter: vec!["minecraft:cobblestone".to_owned()],
+            ..RangedCollector::default()
+        };
+        assert!(listed.accepts("minecraft:cobblestone"));
+        assert!(!listed.accepts("minecraft:dirt"));
+        let blacklist_empty = RangedCollector {
+            whitelist: false,
+            ..RangedCollector::default()
+        };
+        assert!(
+            blacklist_empty.accepts("minecraft:cobblestone"),
+            "empty blacklist accepts all"
+        );
+        let blacklist = RangedCollector {
+            whitelist: false,
+            filter: vec!["minecraft:dirt".to_owned()],
+            ..RangedCollector::default()
+        };
+        assert!(!blacklist.accepts("minecraft:dirt"));
+        assert!(blacklist.accepts("minecraft:cobblestone"));
+    }
+
+    #[test]
+    fn the_ranged_collector_harness_filter_whitelists_the_named_item() {
+        let mut collector = RangedCollector::default();
+        collector.set_filter_item("minecraft:cobblestone");
+        assert!(collector.whitelist);
+        assert_eq!(collector.filter, vec!["minecraft:cobblestone"]);
+        assert!(collector.accepts("minecraft:cobblestone"));
+        assert!(!collector.accepts("minecraft:dirt"));
+    }
+
+    #[test]
+    fn the_ranged_collector_box_is_pos_minus_6_to_pos_plus_6() {
+        assert_eq!(RANGED_COLLECTOR_RANGE, 6);
+        assert_eq!(
+            ranged_collector_box([10, 100, -20]),
+            ([4.0, 94.0, -26.0], [16.0, 106.0, -14.0])
+        );
+    }
+
+    #[test]
+    fn only_a_readable_non_positive_pickup_delay_clears_the_collector() {
+        assert!(collector_delay_clear(Some(0)));
+        assert!(collector_delay_clear(Some(-10)));
+        assert!(!collector_delay_clear(Some(1)));
+        assert!(!collector_delay_clear(Some(32_767)));
+        assert!(!collector_delay_clear(None));
+    }
+
+    #[test]
+    fn a_restored_ranged_collector_keeps_twelve_non_empty_filter_entries() {
+        let mut filter: Vec<String> = (0..15)
+            .map(|index| format!("minecraft:item_{index}"))
+            .collect();
+        filter.insert(0, String::new());
+        let restored = restored_ranged_collector(true, false, filter);
+        assert!(restored.pulse);
+        assert!(!restored.whitelist);
+        assert_eq!(restored.filter.len(), RANGED_COLLECTOR_FILTER_SLOTS);
+        assert_eq!(restored.filter[0], "minecraft:item_0");
+        assert_eq!(restored.filter[11], "minecraft:item_11");
     }
 
     #[test]

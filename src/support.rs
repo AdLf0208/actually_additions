@@ -2693,6 +2693,14 @@ pub(crate) fn declare_commands(commands: &mut Vec<Command>) {
         "actuallyadditions take <pos:block_pos> <slot:integer>",
         OPERATOR_LEVEL,
     ));
+    // `filter` sets a Ranged Collector's filter to whitelist one item: the filter screen's
+    // twelve slots and mode buttons are a GUI control this port cannot show
+    // (`blocked(no-single-player-mod-screen)`), so this harness command stands in, exactly as
+    // `autosplit` stands in for the Double Crusher's button.
+    commands.push(Command::op(
+        "actuallyadditions filter <pos:block_pos> <item:id>",
+        OPERATOR_LEVEL,
+    ));
 }
 
 /// The level `/actuallyadditions info` is registered at: 2, the game master level
@@ -2790,6 +2798,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::breakerplacer::BREAKER
         && kind != crate::breakerplacer::PLACER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
+        && kind != crate::collector::RANGED_COLLECTOR
     {
         return NO_MACHINE.to_owned();
     }
@@ -2933,6 +2942,20 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             t,
         );
     }
+    if kind == crate::collector::RANGED_COLLECTOR {
+        let owned: Vec<Option<(String, u32)>> = (0..6).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        return crate::collector::line(
+            pos,
+            &crate::collector::read_rc(&saved),
+            &texts,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
     if kind == crate::coffee::COFFEE_MACHINE {
         let slots = [slot(0), slot(1), slot(2)];
         let texts = slots
@@ -3044,11 +3067,22 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 }
                 Some(crate::breakerplacer::BREAKER)
                 | Some(crate::breakerplacer::PLACER)
-                | Some(crate::longbreaker::LONG_RANGE_BREAKER) => {
+                | Some(crate::longbreaker::LONG_RANGE_BREAKER)
+                | Some(crate::collector::RANGED_COLLECTOR) => {
                     crate::breakerplacer::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0))
                 }
                 _ => crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0)),
             };
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "filter" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::String(item)) = event.command.argument("item") else {
+                return Flow::Continue;
+            };
+            let line = crate::collector::filter_block(host, *pos, item);
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,
@@ -3842,9 +3876,14 @@ mod tests {
         declare_commands(&mut commands);
         assert_eq!(
             commands.len(),
-            5,
-            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill and its output take"
+            6,
+            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill, its output take and the Ranged Collector's filter"
         );
+        assert_eq!(
+            commands[5].usage, "actuallyadditions filter <pos:block_pos> <item:id>",
+            "the harness route to the Ranged Collector's filter screen (0.2.30)"
+        );
+        assert_eq!(commands[5].level, OPERATOR_LEVEL);
         assert_eq!(
             commands[4].usage, "actuallyadditions take <pos:block_pos> <slot:integer>",
             "the harness take of a machine slot into the player's inventory"
