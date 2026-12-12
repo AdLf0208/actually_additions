@@ -1713,6 +1713,153 @@ pub fn restored_fluid_machine(
     }
 }
 
+/// The Auto-Breaker's and Auto-Placer's shared saved state (`TileEntityBreaker.java`
+/// at `cd9d9c63`: nine slots, the same 15-tick `currentTime` cycle and redstone toggle
+/// as the fluid pair, and no energy storage at all, so a firing spends no FE).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BreakerPlacer {
+    /// `isPlacer`: the placer variant (`TileEntityPlacer` sets it).
+    pub placer: bool,
+    /// `currentTime`: ticks until the next free-running firing.
+    pub cycle: u32,
+    /// `isPulseMode`: one firing per rising edge instead of the free-running cycle.
+    pub pulse: bool,
+    /// The level the previous tick read, so a rising edge can be told from a level.
+    pub signal: Signal,
+}
+
+impl Default for BreakerPlacer {
+    fn default() -> Self {
+        Self {
+            placer: false,
+            cycle: 0,
+            pulse: false,
+            signal: Signal::Off,
+        }
+    }
+}
+
+impl BreakerPlacer {
+    /// The empty breaker (`TileEntityBreaker`).
+    #[must_use]
+    pub fn breaker() -> Self {
+        Self::default()
+    }
+
+    /// The empty placer (`TileEntityPlacer` sets `isPlacer = true`).
+    #[must_use]
+    pub fn placer() -> Self {
+        Self {
+            placer: true,
+            ..Self::default()
+        }
+    }
+
+    /// One server tick. Returns true when the machine fires now.
+    ///
+    /// Upstream `TileEntityBreaker.serverTick` runs the cycle only under
+    /// `!isRedstonePowered && !isPulseMode` (`currentTime` counts 15 down to the firing
+    /// tick, then reloads); a pulse-mode machine fires from `activateOnPulse` on a rising
+    /// edge only (`BlockContainerBase.updateRedstoneState`).
+    pub fn tick(&mut self, signal: Signal) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose;
+        }
+        if signal == Signal::On {
+            return false;
+        }
+        if self.cycle > 0 {
+            self.cycle -= 1;
+            return self.cycle == 0;
+        }
+        self.cycle = FLUID_CYCLE_TICKS;
+        false
+    }
+}
+
+/// Clamp a Breaker/Placer restored from its item: the cycle into `0..=15`. The placer
+/// bit is the block's own, never restored.
+#[must_use]
+pub fn restored_breakerplacer(placer: bool, cycle: i32, pulse: bool) -> BreakerPlacer {
+    BreakerPlacer {
+        placer,
+        cycle: (cycle.max(0) as u32).min(FLUID_CYCLE_TICKS),
+        pulse,
+        signal: Signal::Off,
+    }
+}
+
+/// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
+/// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
+/// whole stacks. A drop that fits nowhere refuses the whole break.
+#[must_use]
+pub fn breaker_can_add(
+    slots: &[Option<(&str, u32)>],
+    drops: &[(&str, u32)],
+    max_stack: u32,
+) -> bool {
+    if max_stack == 0 {
+        return drops.iter().all(|&(_, count)| count == 0);
+    }
+    // Room is simulated drop by drop: a same-item partial stack tops up first, then
+    // empty slots take whole stacks (upstream's `StackUtil.canAddAll` over its handler).
+    let mut room_for: Vec<(Option<&str>, u32)> = slots
+        .iter()
+        .map(|slot| match slot {
+            Some((item, count)) => (Some(*item), max_stack.saturating_sub(*count)),
+            None => (None, max_stack),
+        })
+        .collect();
+    for &(item, count) in drops {
+        let mut remaining = count;
+        for (_held, room) in room_for.iter_mut().filter(|(held, _)| *held == Some(item)) {
+            let moved = (*room).min(remaining);
+            *room -= moved;
+            remaining -= moved;
+            if remaining == 0 {
+                break;
+            }
+        }
+        for (held, room) in room_for.iter_mut().filter(|(held, _)| held.is_none()) {
+            if remaining == 0 {
+                break;
+            }
+            let moved = (*room).min(remaining);
+            if moved == 0 {
+                continue;
+            }
+            *held = Some(item);
+            *room -= moved;
+            remaining -= moved;
+        }
+        if remaining > 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// The vanilla inventory-fill comparator signal over any slot count
+/// (`ItemHandlerHelper.calcRedstoneFromInventory`, upstream's
+/// `TileEntityInventoryBase.getComparatorStrength`): the average fill fraction scaled
+/// to 14, plus one, clamped to 15; an empty inventory reads 0.
+#[must_use]
+pub fn inventory_fill_signal(counts: &[u32], max_stack: u32) -> i32 {
+    if counts.is_empty() || max_stack == 0 {
+        return 0;
+    }
+    let fill: f32 = counts
+        .iter()
+        .map(|&count| count.min(max_stack) as f32 / max_stack as f32)
+        .sum();
+    if fill <= 0.0 {
+        return 0;
+    }
+    ((fill / counts.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
+}
+
 /// The Lava Factory Controller's buffer (`CustomEnergyStorage(300000, 2000, 0)`,
 /// `TileEntityLavaFactoryController.java:32` at `cd9d9c63`).
 pub const LAVA_FACTORY_CAPACITY: i32 = 300_000;
@@ -4768,6 +4915,129 @@ mod tests {
         };
         assert_eq!(collector.place(false, true, false), FluidPlace::Inert);
         assert_eq!(collector.mb, FLUID_WORK_MB);
+    }
+
+    #[test]
+    fn a_breaker_fires_every_sixteenth_tick_and_freezes_under_redstone() {
+        let mut machine = BreakerPlacer::breaker();
+        // Tick 1 only reloads the cycle (currentTime 0 -> 15); the firing lands 15 ticks on.
+        assert!(!machine.tick(Signal::Off));
+        assert_eq!(machine.cycle, FLUID_CYCLE_TICKS);
+        for _ in 0..14 {
+            assert!(!machine.tick(Signal::Off));
+        }
+        assert!(machine.tick(Signal::Off), "the sixteenth tick fires");
+        assert_eq!(machine.cycle, 0);
+        // Powered, the cycle freezes where it stands (TileEntityBreaker.serverTick).
+        let mut frozen = BreakerPlacer {
+            cycle: 7,
+            ..BreakerPlacer::breaker()
+        };
+        for _ in 0..20 {
+            assert!(!frozen.tick(Signal::On));
+        }
+        assert_eq!(frozen.cycle, 7, "a neighbour signal stops the cycle");
+        for _ in 0..6 {
+            assert!(!frozen.tick(Signal::Off));
+        }
+        assert!(frozen.tick(Signal::Off), "unpowering resumes the countdown");
+    }
+
+    #[test]
+    fn a_pulse_placer_fires_once_per_rising_edge_and_never_free_runs() {
+        let mut machine = BreakerPlacer {
+            pulse: true,
+            ..BreakerPlacer::placer()
+        };
+        for _ in 0..32 {
+            assert!(
+                !machine.tick(Signal::Off),
+                "pulse mode never free-runs its cycle"
+            );
+        }
+        assert_eq!(machine.cycle, 0, "the cycle is untouched in pulse mode");
+        assert!(machine.tick(Signal::On), "the rising edge fires once");
+        assert!(!machine.tick(Signal::On), "a held signal does not refire");
+        assert!(!machine.tick(Signal::Off), "the falling edge fires nothing");
+        assert!(machine.tick(Signal::On), "the next edge fires again");
+    }
+
+    #[test]
+    fn a_restored_breakerplacer_clamps_its_cycle() {
+        assert_eq!(
+            restored_breakerplacer(true, 99, true),
+            BreakerPlacer {
+                placer: true,
+                cycle: FLUID_CYCLE_TICKS,
+                pulse: true,
+                signal: Signal::Off,
+            }
+        );
+        assert_eq!(
+            restored_breakerplacer(false, -1, false),
+            BreakerPlacer::breaker()
+        );
+    }
+
+    #[test]
+    fn the_breaker_only_breaks_what_its_slots_can_hold() {
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        assert!(breaker_can_add(&empty, &[("minecraft:cobblestone", 1)], 64));
+        assert!(breaker_can_add(&empty, &[], 64), "no drops always fit");
+        // A partial same-item stack tops up before an empty slot is spent.
+        let mut partial = empty;
+        partial[4] = Some(("minecraft:cobblestone", 63));
+        assert!(breaker_can_add(
+            &partial,
+            &[("minecraft:cobblestone", 10)],
+            64
+        ));
+        // A full inventory of a foreign item refuses the break (upstream leaves the
+        // block standing), and a drop larger than the room refuses too.
+        let full = [Some(("minecraft:stone", 64)); 9];
+        assert!(!breaker_can_add(&full, &[("minecraft:cobblestone", 1)], 64));
+        assert!(!breaker_can_add(
+            &empty,
+            &[("minecraft:cobblestone", 577)],
+            64
+        ));
+        assert!(breaker_can_add(
+            &empty,
+            &[("minecraft:cobblestone", 576)],
+            64
+        ));
+        // Two drops share one room accounting: with a single empty slot the first 64
+        // fills it and the second drop has nowhere to go.
+        let mut one_left = [Some(("minecraft:stone", 64)); 9];
+        one_left[8] = None;
+        assert!(breaker_can_add(
+            &one_left,
+            &[("minecraft:cobblestone", 64)],
+            64
+        ));
+        assert!(!breaker_can_add(
+            &one_left,
+            &[("minecraft:cobblestone", 64), ("minecraft:dirt", 64)],
+            64
+        ));
+    }
+
+    #[test]
+    fn the_inventory_fill_signal_scales_with_the_mean_fill() {
+        assert_eq!(inventory_fill_signal(&[0; 9], 64), 0);
+        assert_eq!(
+            inventory_fill_signal(&[1, 0, 0, 0, 0, 0, 0, 0, 0], 64),
+            1,
+            "one item in nine slots already reads one notch (vanilla rounds up)"
+        );
+        assert_eq!(inventory_fill_signal(&[64; 9], 64), 15);
+        assert_eq!(
+            inventory_fill_signal(&[32; 9], 64),
+            8,
+            "half full reads floor(0.5 * 14) + 1"
+        );
+        assert_eq!(inventory_fill_signal(&[], 64), 0);
+        assert_eq!(inventory_fill_signal(&[64; 9], 0), 0);
     }
 
     #[test]

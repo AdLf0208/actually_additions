@@ -109,10 +109,8 @@ OIL_GENERATOR = "oil_generator"
 # tile class with `isPlacer` selecting the variant). Stone-copied pick props (strength
 # 1.5/10, stone sound), six facings, one 8,000 mB tank each (drain-only collector, fill-only
 # placer) and no FE buffer. Their own crafting recipes key on `actuallyadditions:breaker` /
-# `actuallyadditions:placer` (the Auto-Breaker / Auto-Placer blocks), which this package does
-# not ship, so the recipes are deliberately NOT carried, exactly as for the Double Crusher's
-# and Powered Furnace's: a recipe that can never craft is dead data, and the in-game rig
-# gives the blocks.
+# `actuallyadditions:placer` (the Auto-Breaker / Auto-Placer blocks, slice 26): they were
+# NOT carried in slice 23 because those blocks did not ship then; slice 26 carries them.
 FLUID_COLLECTOR = "fluid_collector"
 FLUID_PLACER = "fluid_placer"
 # Slice 24 (0.2.26): the Lava Factory Controller and its casing (`BlockLavaFactoryController`
@@ -130,6 +128,16 @@ LAVA_FACTORY_CASING = "lava_factory_casing"
 # in-game rig gives the blocks, exactly as for the Lava Factory in slice 24.
 XP_SOLIDIFIER = "xp_solidifier"
 SOLIDIFIED_EXPERIENCE = "solidified_experience"
+# Slice 26 (0.2.28): the Auto-Breaker and the Auto-Placer (`BlockBreaker`, one shared tile
+# class with `isPlacer` selecting the variant, stone-copied pick props 1.5/10, six facings,
+# nine slots, no FE buffer). Their own crafting recipes key on `void_crystal` (breaker) and
+# `palis_crystal` (placer) — Empowerer-chain ids this package does not ship — so those crafts
+# are deliberately NOT carried, exactly as for the earlier machines' unshipped keys. The
+# Fluid Collector's and Fluid Placer's own crafts (slice 23) key on these two blocks and two
+# buckets, so they now resolve and ARE carried (and crafted in game), closing slice 23's
+# recorded remainder.
+BREAKER = "breaker"
+PLACER = "placer"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -810,6 +818,86 @@ def main() -> None:
         json.dumps({"template": "minecraft:stick"}, indent=2) + "\n",
     )
 
+    # The Auto-Breaker and the Auto-Placer (slice 26, 0.2.28): the jar's blockstates, models
+    # and front/side textures, their loot tables with the copy_components functions (naming
+    # the unregistered `actuallyadditions:pulse_mode` component) stripped, and end_rod
+    # declarations (`defaultPickProps()`, full-cube shapes on every facing, as for the fluid
+    # pair). Their own crafts are not carried (see the constants above); the fluid pair's
+    # crafts, keyed on these blocks, now are.
+    for bp_block in (BREAKER, PLACER):
+        for source in ("blockstates", "items", "models/block", "models/item"):
+            copy(
+                CARRY / f"assets/actuallyadditions/{source}/{bp_block}.json",
+                assets / f"{source}/{bp_block}.json",
+            )
+        for texture in (f"block_{bp_block}_front.png", f"block_{bp_block}_side.png"):
+            copy(
+                CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+                assets / f"textures/block/{texture}",
+            )
+        table = json.loads(
+            (CARRY / f"data/actuallyadditions/loot_table/blocks/{bp_block}.json").read_text()
+        )
+        # Both shapes: the 1.21 carry names entry functions, the upgraded carry names
+        # pool modifiers; either way the pulse_mode copy goes (the component type is not
+        # registered in this package, and an unknown component would drop nothing).
+        for pool in table.get("pools", []):
+            modifiers = [
+                fn
+                for fn in pool.get("modifier", [])
+                if fn.get("type") != "minecraft:copy_components"
+            ]
+            if modifiers:
+                pool["modifier"] = modifiers
+            else:
+                pool.pop("modifier", None)
+            for entry in pool.get("entries", []):
+                functions = [
+                    fn
+                    for fn in entry.get("functions", [])
+                    if fn.get("function") != "minecraft:copy_components"
+                ]
+                if functions:
+                    entry["functions"] = functions
+                else:
+                    entry.pop("functions", None)
+        write(
+            data / f"loot_table/blocks/{bp_block}.json",
+            json.dumps(table, indent=2) + "\n",
+        )
+        write(
+            data / f"horizon/block/{bp_block}.json",
+            json.dumps(
+                {
+                    "template": "minecraft:end_rod",
+                    "properties": {
+                        "hardness": 1.5,
+                        "explosion_resistance": 10.0,
+                        "light": 0,
+                        "requires_tool": True,
+                        "sounds": "minecraft:stone",
+                    },
+                    "shapes": {
+                        "property": "facing",
+                        "values": {
+                            facing: [[0, 0, 0, 1, 1, 1]]
+                            for facing in ("down", "up", "north", "south", "west", "east")
+                        },
+                    },
+                    "item": True,
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+    # The fluid pair's own crafts (slice 23's remainder, closed by this slice): `BFB` /
+    # `BPB` with a bucket each side and the breaker/placer in the middle.
+    for fluid_recipe in (FLUID_COLLECTOR, FLUID_PLACER):
+        copy(
+            CARRY / f"data/actuallyadditions/recipe/{fluid_recipe}.json",
+            data / f"recipe/{fluid_recipe}.json",
+        )
+
     # The crafting chain's first two pieces.
     copy(
         CARRY / f"assets/actuallyadditions/blockstates/{CASING}.json",
@@ -928,6 +1016,8 @@ def main() -> None:
                         LAVA_FACTORY_CONTROLLER,
                         LAVA_FACTORY_CASING,
                         XP_SOLIDIFIER,
+                        BREAKER,
+                        PLACER,
                     )
                 ]
             },
@@ -1282,7 +1372,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}"],
             },
             indent=2,
         )

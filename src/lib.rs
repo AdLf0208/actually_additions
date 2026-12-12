@@ -34,6 +34,7 @@ use mod_api::{
 };
 
 pub mod barrel;
+pub mod breakerplacer;
 pub mod coffee;
 pub mod empowerer;
 pub mod fluid;
@@ -79,6 +80,10 @@ impl Hooks for Mod {
         // Slice 25 (0.2.27): the XP Solidifier — two slots (solidified output, melt input),
         // no FE buffer, absorbing experience orbs in a ±5 box into solidified items.
         xp::declare(registrar);
+        // Slice 26 (0.2.28): the Auto-Breaker / Auto-Placer — nine slots each, no FE buffer,
+        // one shared tile firing on a 15-tick cycle or on redstone rising edges after the
+        // torch toggle.
+        breakerplacer::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

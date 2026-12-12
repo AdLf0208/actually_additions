@@ -5506,3 +5506,240 @@ line, carried through slices 24/25 "Out of scope").
   Lava/XP/fluid/oil/coffee/ferment legs stay green in the same run.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the fluid pair's
   own crafts if the breaker/placer pieces still key on unshipped ids, break-state carries.
+
+## Slice 26 (0.2.28, 2026-12-12) — the Auto-Breaker and the Auto-Placer
+
+**Family / gap line** (slice 25's `## Next slice (0.2.28)` above): the Auto-Breaker and
+Auto-Placer blocks, gating their break/place surfaces at `11cd443` first. The jar
+inventory (per block: blockstate with six `facing` variants, block/item models, front/side
+textures, loot table, shaped craft; five classes) and the upstream sources at `cd9d9c63`
+(`TileEntityBreaker.java:42-167`, `TileEntityPlacer.java:21-44`, `BlockBreaker.java:32-60`,
+`WorldUtil.java:166-206,238-278`, `TileEntityInventoryBase.java:47-61`) were read before any
+code; the gate logs are `evidence/actuallyadditions/repin-11cd443/gate-breakerplacer-0.2.28.log`
+and `gate-breakerplacer-0.2.28-surface.log`. This slice also closes slice 23's recorded
+remainder: the Fluid Collector's and Fluid Placer's own crafts key on these two blocks and
+now resolve, are carried, and are crafted in game (`tools/craft_check.py` phase M).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-breakerplacer.md`.
+
+### Gate verdicts (pin 11cd443) — the known-risk part is OPEN
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| powered read | `LevelRef::has_neighbor_signal` | generated host `:2012` | **open** |
+| facing read | `LevelRef::block_property(host,pos,"facing")` + `runtime::Facing` | fluid precedent in-port | **open** |
+| placement facing | `BlockPart::state_for_placement` + `runtime::facing_for_placement` | reconstructor/fluid precedents in-port | **open** |
+| non-player break with drops | `LevelRef::destroy_block(host,pos,drop,tool,collect)` | generated host `:2344`; surface doc: Level.destroyBlock, collect returns the stacks without spawning, "the one level drop path runs loot, block-drop hooks and experience once" | **open** |
+| drop preview for the room check | `LevelRef::block_drops(host,pos,tool,entity)` | generated host `:2480` | **open** |
+| unbreakable gate | `BlockStates::destroy_speed` (-1 = unbreakable) | surface handle `BlockStates::destroy_speed` | **open** |
+| replaceable / air reads | `LevelRef::block`/`block_state` + `BlockStates::replaceable` | fluid placer precedent | **open** |
+| placer placement | `LevelRef::set_block` + `prelude::BlockStatesHost::item_block`/`block_state_default` | surface `method:prelude::BlockStatesHost::item_block`; `host/block_states.rs:39,56` | **open** as a default-state subset (below) |
+| fake-player placement | `PlayerRef::perform_action` exists but acts through an existing player's hand/reach; the 68-function surface has no fake-player creation (only `is_fake`/`remove_fake` queries) | surface functions grepped | **blocked(no-fake-player-creation)** — recorded, not faked |
+| slots / container | `event.entity.items`; `Registrar::block_container` | xp/fluid precedents | **open** |
+| pulse toggle click | `BlockPart::use_item_on` with a held `minecraft:redstone_torch` | fluid pair + reconstructor, proven in game | **open** |
+| comparator | `has_analog_output`/`analog_output` + `support::publish_analog_value` | upstream `TileEntityInventoryBase:74` inventory fill | **open** |
+| FE buffer | — | upstream declares none on the shared tile | **open as absent-by-design** |
+| GUI screen | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (from the artefact)
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 9, max stack 64 (`TileEntityBreaker:52`, `TileEntityInventoryBase.getMaxStackSize`) | `block_container` 9 slots; breaker inputs `[]` (manual-only acceptor), outputs all 9; placer inputs/outputs all 9 (`src/breakerplacer.rs::breaker_container`/`placer_container`) |
+| cycle | `serverTick:87-96`: while `!isRedstonePowered && !isPulseMode`, `currentTime` 15 -> 0 fires `doWork` (16-tick period); powered freezes it | `runtime::BreakerPlacer::tick` (the fluid pair's rule, re-derived for this tile); powered freeze proven in game |
+| pulse | `respondsToPulses` + rising-edge `activateOnPulse` on neighbour change (`BlockContainerBase:155-161`); the toggle is a `redstone_torch` click (`BlockBreaker:54-60`, config default) | rising edge sampled once per tick (the fluid pair's route); torch click toggles via `use_item_on`, never places the torch (proven in game) |
+| breaker `doWork` | faced cell; breakable (`destroySpeed >= 0`) and not air; drops computed, harvest chance from the fake player's netherite AIOT; break only when the inventory holds all drops, drops go into the inventory | `destroy_block(.., tool = netherite pickaxe, collect = true)` after a `block_drops` preview passes `runtime::breaker_can_add`; unbreakable cells stay standing; collected stacks merge into the slots, any remainder (second-roll components) spawns at the cell |
+| placer `doWork` | first filled slot; `WorldUtil.useItemAtSide`: fake-player `useItemOn` at the faced cell (redstone dust on a replaceable cell becomes wire first) | default state of the slot item's block (`item_block` + `block_state_default`) written by `set_block` into a replaceable cell, one item spent; non-block items and occupied cells keep the slot (deviation below) |
+| facing | `FACING` six-direction, default north, placement = nearest looking direction opposite | end_rod template (the fluid pair's route) + `state_for_placement` with `facing_for_placement` |
+| comparator | inventory fill (`calcRedstoneFromInventory`) | `runtime::inventory_fill_signal` over the nine slots; info line + analog mirror publish |
+| saved state | `CurrentTime` (sync only), `IsPulseMode` (saved when on), `Redstone` | `cycle`/`pulse`/`redstone` ints in the BE compound |
+| block props | `defaultPickProps()` — stone copy, strength 1.5/10, stone sound | end_rod declaration, hardness 1.5, resistance 10, stone sounds; pickaxe tag member |
+| own crafts | breaker `CCC/CXV/CCC` keys `void_crystal`; placer `CCC/CXP/CCC` keys `palis_crystal` | **not carried** — crystal ids this package does not ship (dead data, as slices 23-25) |
+| fluid pair crafts | `BFB` / `BPB` (bucket, breaker/placer, bucket) | **carried now** — the keys resolve; crafted in game (phase M) |
+
+### Upstream defects fixed
+
+- **The breaker's drops are computed with no tool.** `TileEntityBreaker:111` calls
+  `Block.getDrops(state, level, pos, blockEntity)`, which passes no tool: every
+  tool-gated loot table (stone -> cobblestone, ores) rolls empty. But `:112` gates the
+  break itself on `WorldUtil.fireFakeHarvestEventsForDropChance`, which puts a NETHERITE
+  AIOT in the fake player's hand and asks whether that tool harvests the block — so the
+  machine vaporizes stone and ore with no drop although its own harvest gate promises
+  the AIOT's drops. The port passes the netherite pickaxe (the AIOT's mining half) as
+  the tool to the pin's `destroy_block`/`block_drops`, so the drop collected is the drop
+  the harvest check promised. Pinned by `the_breaker_only_breaks_what_its_slots_can_hold`
+  (room rule) and the in-game stone -> `minecraft:cobblestone x1@0` collection below.
+
+### Deviations
+
+- **Placer placement is the default state, not a fake-player click.** Upstream's
+  `WorldUtil.useItemAtSide` runs a `FakePlayer`'s `useItemOn` at the faced cell, which
+  orients stateful blocks against the click face and returns crafting remainders. The pin
+  has `PlayerRef::perform_action` but no fake-player creation surface
+  (`blocked(no-fake-player-creation)`), so the port places the item's block at its default
+  state into a replaceable cell and spends one item. Stateless blocks (the proven stone)
+  are exact; a furnace or stair would arrive at its default state here and oriented
+  upstream. The redstone-dust special case (wire on a replaceable cell) is covered by the
+  same route when `item_block` answers `redstone_wire`; it is not separately legged.
+- **Liquids are left standing.** Upstream's destroy-speed gate admits a liquid block
+  (speed 0) and its empty drop list would clear the cell; the port refuses water/lava/
+  bubble-column targets rather than draining a faced source.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts (the
+  breaker's manual acceptor, the placer's feed), a torch toggles, an empty hand reads the
+  status, and `/actuallyadditions take` is the harness slot route.
+- **Break-state carry:** the loot tables' `pulse_mode` copy is stripped (the component
+  type is not registered in this package, as for the fluid pair); the restored clamp is
+  unit-tested (`restored_breakerplacer`) and ready.
+
+### TDD
+
+- RED: `sdk-test-red-breakerplacer.log`, exit 101, **150 passed / 5 failed** — named
+  `todo!()` failures for the cycle, the pulse edge, the restored clamp, the room check
+  and the fill signal.
+- GREEN: **157 passed, 0 failed** (150 + 5 `runtime::` breaker rules + 2
+  `src/breakerplacer.rs` glue tests), `Compiling actuallyadditions v0.2.28` —
+  `sdk-test-0.2.28.log`. Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0;
+  recipe-keys exit 0 (`10 recipe(s), 44 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.28.log`, 0.2.28)
+
+```
+  after the level-mode break: Auto-Breaker at 0,100,-40: inv minecraft:cobblestone x1@0 (comparator 1, cycle 10/15, mode Deactivation, powered off, t=22356) | cell=minecraft:air
+  take: took minecraft:cobblestone x1 from actuallyadditions:breaker at 0,100,-40 slot 0 into player slot 0
+  after the take: Auto-Breaker at 0,100,-40: inv empty (comparator 0, cycle 14/15, mode Deactivation, powered off, t=22384)
+  powered breaker: Auto-Breaker at 12,100,-40: inv empty (comparator 0, cycle 0/15, mode Deactivation, powered on, t=22438) | cell=minecraft:stone
+  west-facing breaker: Auto-Breaker at 20,100,-40: inv empty (comparator 0, cycle 4/15, mode Deactivation, powered off, t=22450) | cell=minecraft:stone
+  after the torch click: Auto-Breaker at 0,100,-40: inv empty (comparator 0, cycle 10/15, mode Pulse, powered off, t=22532)
+  pulse mode, no signal: Auto-Breaker at 0,100,-40: inv empty (comparator 0, cycle 10/15, mode Pulse, powered off, t=22590) | cell=minecraft:stone
+  after the first rising edge: Auto-Breaker at 0,100,-40: inv minecraft:cobblestone x1@0 (comparator 1, cycle 10/15, mode Pulse, powered on, t=22608) | cell=minecraft:air
+  after the second rising edge: Auto-Breaker at 0,100,-40: inv minecraft:cobblestone x2@0 (comparator 1, cycle 10/15, mode Pulse, powered on, t=22674) | cell=minecraft:air
+  placer after feeding: Auto-Placer at 25,100,-40: inv empty (comparator 0, cycle 8/15, mode Deactivation, powered off, t=22754) | cell=minecraft:stone
+  occupied placer: Auto-Placer at 30,100,-40: inv minecraft:dirt x1@0 (comparator 1, cycle 2/15, mode Deactivation, powered off, t=22874) | cell=minecraft:stone
+```
+
+Exact accounting: the unpowered breaker removes its faced stone within one 16-tick
+cycle and holds exactly `minecraft:cobblestone x1@0` (comparator 1, taken x1 ->
+comparator 0), cell read back air; the powered breaker and the west-facing breaker keep
+their stones with empty inventories well past a cycle; in pulse mode the stone survives
+40 ticks unsignalled, each rising edge breaks exactly one stone (x1, then merged x2@0,
+cell air both times); the placer sets its one fed stone in the faced cell and empties
+the slot, while the occupied placer keeps its fed dirt in slot 0 and its stone stands.
+Counterfactual `SELFTEST=breaker-placer`: `FAIL` + `EXIT:1`
+(`e2e-launcher-selftest-breaker-placer-0.2.28.log`). The fluid pair's crafts crafted in
+the same default run (phase M: `fluid_collector`/`fluid_placer` from two buckets and the
+breaker/placer, all consumed; stick controls empty). Lava/XP/fluid/oil/coffee/ferment
+legs and the unmodded control green in the same default run.
+
+### Harness facts measured while getting there
+
+1. **The pulse leg raced the level-mode cycle.** The first default run failed at
+   "a pulse-mode breaker free-ran its cycle": the re-placed stone was broken in level
+   mode during `click_with`'s waits (the click stands the player, waits, looks — several
+   game-seconds, many 16-tick cycles) before the toggle landed; the torch-click line
+   already read `inv minecraft:cobblestone x1@0, mode Pulse`. The frozen `cycle 2/15` in
+   both reads proved pulse mode itself held. Fix (harness only): toggle first with the
+   faced cell air, then place the stone.
+2. **`cargo fmt` forwarded does not sync sources back.** The remote fmt run formatted
+   its copy only; the fix landed with a scoped-local (`BUILD_LOCAL=1`) fmt-fix lease,
+   after which the forwarded ladder's `cargo fmt --check` reads exit 0.
+3. **The e2e guard's idle limit is read from the slot process's environment**, not from
+   run-leg arguments: `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` must be exported to
+   `build-slot.sh e2e` itself (the XP slice's measurement, reused).
+4. **The carry upgrades loot `functions` to pool `modifier`.** The assemble strip for
+   the new loot tables removes `copy_components` from both shapes; the fluid pair's
+   shipped tables keep their (dead) entry-level strip as-is.
+
+### Ladder (0.2.28, slot `W26-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **157 passed, 0 failed** — `sdk-test-0.2.28.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.28.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.28.log` |
+| recipe keys | exit 0, `10 recipe(s), 44 craftable, 0 blocked` — `check-recipe-keys-0.2.28.log` |
+| package ×2 (scoped local) | **368,053 B**, 365 entries, byte-identical — `sdk-build{,-second}-0.2.28.log` |
+| check (scoped local) | `actuallyadditions 0.2.28 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.28.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.28.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game `native-11cd443-8eb7e744b548`) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.28.log` |
+| counterfactual | `SELFTEST=breaker-placer` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-breaker-placer-0.2.28.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (21 logs including this slice's two copied into `repin-11cd443/`; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…`, removed again as in slices 20–25) and `actuallyadditions-e2e --strict` exit 0 (39 logs) |
+
+Artifact: `actuallyadditions.hmod`, **368,053 B**, sha256
+`eb477a50f0d36e2f35075af3f26eb5b33fc87699b112651a524a662f0dac673a`, **365 entries**
+(0.2.27: 346; +18 content files — two blocks' blockstates/items/models/textures/loot/
+declarations plus the two fluid crafts — +1 source file), no `Cargo.lock` packed (R9).
+Content carry reproducible: assemble + stamp rerun byte-identical (347 files).
+
+### Coverage (slice 26)
+
+| Family | State |
+|---|---|
+| breaker/placer blocks + items, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads both blocks; ids refused on the unmodded control |
+| level-mode cycle break with drop collected into slot 0 | **tested** — stone removed (cell air), `cobblestone x1@0`, taken x1, comparator 1 -> 0 |
+| powered freeze | **tested** — `powered on`, stone stands, inv empty after 40+ ticks |
+| wrong-facing (west breaker, east stone) inert | **tested** — stone stands, inv empty |
+| pulse toggle (torch click never placed) | **tested** — `mode Pulse` at once, torch cell above stays air |
+| pulse free-run absence + two rising edges, merge to x2 | **tested** — stone survives 40 unsignalled ticks; edges break x1 then x2@0 |
+| room gate (`canAddAll` — a full inventory leaves the block standing) | **unit-tested** (`breaker_can_add`); no full-inventory leg in game |
+| placer sets fed block, spends one, empties slot | **tested** — fed stone read back in the faced cell, inv empty |
+| placer occupied-cell refusal | **tested** — fed dirt kept in slot 0, standing stone unchanged |
+| placer non-block items / stateful-block orientation | **not ported** — `blocked(no-fake-player-creation)`; default-state subset above |
+| comparator (inventory fill) | **tested** — 1 at x1/x2/dirt-in-slot, 0 empty (info line); analog hook + mirror declared |
+| fluid pair crafts (slice 23 remainder) | **tested** — both unlock and craft from two buckets + breaker/placer, all consumed, stick controls empty (craft_check phase M) |
+| breaker/placer own crafts | **not carried** — key on `void_crystal`/`palis_crystal`, not shipped |
+| break-state carry (pulse_mode on the item) | **not ported** — loot strip recorded; restored clamp unit-tested |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.27 shipped (XP, lava factory, fluid pair, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.28)
+
+> **0.2.28 — the Auto-Breaker and the Auto-Placer.** One shared nine-slot tile with no FE
+> buffer: in level mode it fires every 16 ticks against the faced cell (a neighbour
+> signal freezes the cycle), and a click with a redstone torch switches it to pulse
+> mode, one firing per rising edge. The breaker removes its faced block when its slots
+> hold the drops and collects them into its inventory — its in-game proof is a faced
+> stone collected as exactly one cobblestone, a powered and a wrong-facing breaker
+> staying inert, and two pulse edges merging to x2. The placer spends one fed block item
+> placing its block in the faced cell and keeps the item when the cell is occupied. The
+> comparator reads the inventory fill. The Fluid Collector's and Fluid Placer's own
+> crafts, keyed on these two blocks, now resolve and craft. Package: 365 entries,
+> **368,053 B**, sha256 `eb477a50…673a`; check and fits exit 0, two builds
+> byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=breaker-placer`
+> `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.29)
+
+**Family:** the **Long-Range Breaker** (`actuallyadditions:long_range_breaker`) — the
+breaker family member the jar ships beside this slice's pair (`TileEntityLongRangeBreaker`,
+`BlockLongRangeBreaker`, `ContainerDirectionalBreaker`), whose booklet line reads: it works
+like a normal Breaker but breaks up to a ranged number of blocks in front of it, per block
+broken it uses CF, and the torch toggles the same two redstone modes.
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Long-Range
+  Breaker"* beside the shipped Breaker/Placer; slice 26's gate measured the non-player
+  break surface open at `11cd443`, which this family reuses at range.
+- **Why it fits `machines`:** one directional block entity sharing this slice's tile
+  shape, extended by a range walk and an FE cost per block broken (the booklet's CF line);
+  the pin's FE buffer surface (API 142 precedents across this port) and
+  `LevelRef::destroy_block` are both proven.
+- **Gate first:** read `TileEntityLongRangeBreaker` + `BlockLongRangeBreaker` +
+  `ContainerDirectionalBreaker` at `cd9d9c63` and the jar's blockstate/models/loot/craft;
+  surfaces to confirm at `11cd443`: the range walk's stopping rules (air, unbreakable,
+  the Nth-wall sequence-break rule the booklet names), the FE buffer declaration and its
+  per-block cost, and whether the faced-line drops merge into the same nine slots under
+  the same room gate. Each absent part is `blocked(<symbol>)` per part.
+- **In-game assertion that can fail:** a wall of three stones in front of a charged
+  Long-Range Breaker loses exactly the blocks its range and FE afford — parsed cells air
+  in order, drops collected in slot order, FE spent exactly per block upstream charges —
+  with an undercharged differential (FE for fewer blocks) stopping early and a
+  `SELFTEST=long-range-breaker` flipping the break assertion to `EXIT:1`. The 0.2.28
+  breaker/placer, XP, lava, fluid, oil, coffee and ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), Phantom
+  Breaker/Placer (needs phantomface linkage), break-state carries, the craft if its keys
+  still name unshipped ids.

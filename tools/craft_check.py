@@ -45,6 +45,11 @@ Generator recipe at all. The phases:
      centre) unlocks and crafts one machine from six cobblestone, two iron
      casings and one canola, all nine consumed; a stick in the centre leaves
      the result empty.
+  M  (0.2.28) the Fluid Collector's and Fluid Placer's own recipes (`BFB` / `BPB`,
+     a bucket each side and the Auto-Breaker / Auto-Placer in the middle) unlock
+     and craft one machine each now that the breaker/placer blocks ship; a stick
+     in the middle leaves the result empty. They were uncarried while those
+     blocks did not ship (slice 23's recorded remainder).
 
 `--negative` is the counterfactual: it asserts the *pre-0.2.4* state (the Coal
 Generator's recipe is not unlocked) and therefore must fail on this package,
@@ -508,6 +513,40 @@ def main() -> int:
         result_item="actuallyadditions:oil_generator",
     )
 
+    # M (0.2.28): the fluid pair's own recipes, `BFB` / `BPB` — unblocked now that the
+    # Auto-Breaker and Auto-Placer ship (slice 23 carried the machines without them).
+    ROW_CELLS = [GRID["ml"], GRID["mm"], GRID["mr"]]
+    for fluid_id, middle_item in (
+        ("actuallyadditions:fluid_collector", "actuallyadditions:breaker"),
+        ("actuallyadditions:fluid_placer", "actuallyadditions:placer"),
+    ):
+        fluid_unlock = run("command", f"recipe give @s {fluid_id}")
+        say(f"  recipe give {fluid_id} -> {json.dumps(fluid_unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(fluid_unlock.get("chat", [])):
+            failures.append(f"{fluid_id} is not in the recipe book")
+        empty_control(
+            f"control: a stick in the middle where the {middle_item} goes ({fluid_id})",
+            [("minecraft:bucket", 4), ("minecraft:stick", 2)],
+            [
+                ("minecraft:bucket", [ROW_CELLS[0], ROW_CELLS[2]]),
+                ("minecraft:stick", [ROW_CELLS[1]]),
+            ],
+        )
+        craft(
+            f"{fluid_id} (2 buckets + 1 " + middle_item.rsplit(":", 1)[-1] + ")",
+            [("minecraft:bucket", 4), (middle_item, 2)],
+            [
+                ("minecraft:bucket", [ROW_CELLS[0], ROW_CELLS[2]]),
+                (middle_item, [ROW_CELLS[1]]),
+            ],
+            {
+                "minecraft:bucket": 2,
+                middle_item: 1,
+                fluid_id: 1,
+            },
+            result_item=fluid_id,
+        )
+
     try:
         run("close")
     except SystemExit:
@@ -534,7 +573,10 @@ def main() -> int:
           "`c:glass_blocks` member) and one Black Quartz, all nine consumed, while stone in the "
           "glass cells stays empty; and the Oil Generator's own recipe (`CIC/CAC/CIC`) unlocks "
           "and crafts one machine from six cobblestone, two iron casings and one canola, all "
-          "nine consumed, while a stick in the centre stays empty")
+          "nine consumed, while a stick in the centre stays empty; and the Fluid "
+          "Collector's and Fluid Placer's own recipes (`BFB`/`BPB`) unlock and craft one "
+          "machine each from two buckets and the Auto-Breaker/Auto-Placer (all consumed), "
+          "while a stick in the middle stays empty")
     return 0
 
 

@@ -145,6 +145,14 @@
 #    redstone-powered machine's orbs stay. Slot 1 melts back into the bank, a foreign
 #    item is refused, and using one solidified item grants exactly 8 points;
 #    SELFTEST=xp-solidifier inverts the absorption assertion to `EXIT:1`;
+#  - (0.2.28) the Auto-Breaker / Auto-Placer: one shared nine-slot tile, no FE. In level
+#    mode the breaker removes its faced stone within a 16-tick cycle and collects its
+#    cobblestone drop into slot 0 (the take readout proves the exact stack); a powered
+#    breaker and a west-facing breaker beside stone stay inert. Torch-clicked into pulse
+#    mode it breaks nothing until a redstone rising edge — twice, the second merging to
+#    x2 — while the placer sets its one fed stone block in the faced cell and spends it,
+#    and an occupied faced cell keeps its fed dirt; SELFTEST=breaker-placer inverts the
+#    drop assertion to `EXIT:1`;
 #  - (0.2.21) the Coffee Machine's start gate, read from the jar at `cd9d9c63`:
 #    `serverTick` calls `brew()` only when a brew is already under way or a neighbour signal
 #    powers the machine, so the brewed/no-water/lava machines below stand beside a redstone
@@ -183,13 +191,14 @@
 # bucket (1,000 mB) makes false; SELFTEST=lava-factory flips the Lava Factory's FE assertion
 # ("the buffer still holds 150000 FE"), which one fired cycle's 150,000 FE spend makes false;
 # SELFTEST=xp-solidifier flips the absorption assertion ("the output stays empty"), which an
-# absorbed 16-point bank makes false.
+# absorbed 16-point bank makes false; SELFTEST=breaker-placer flips the breaker drop assertion
+# ("the inventory stays empty"), which the collected cobblestone makes false.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -290,12 +299,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -457,6 +466,20 @@ xp_line_of() { # xp_line_of X Z INPUT: the newest info line for the solidifier a
     printf '%s' "$line"
 }
 xp_info() { xp_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
+# The Auto-Breaker/Auto-Placer's parsed fields: "inv X (comparator C, cycle N/15, mode M, powered on|off, t=T)".
+bp_inv_of() { sed -nE 's/.*: inv (.*) \(comparator .*/\1/p' <<<"$1"; }
+bp_comparator_of() { sed -nE 's/.*comparator ([0-9]+),.*/\1/p' <<<"$1"; }
+bp_mode_of() { sed -nE 's/.*mode ([A-Za-z]+),.*/\1/p' <<<"$1"; }
+bp_powered_of() { sed -nE 's/.*powered (on|off),.*/\1/p' <<<"$1"; }
+bp_line_of() { # bp_line_of X Z INPUT: the newest info line for the breaker/placer at X,100,Z
+    local line input=${3#NO-INFO }
+    line=$(jq -r '.chat[]?' <<<"$input" 2>/dev/null | grep -E "^Auto-(Breaker|Placer) at $1,100,$2:" | head -1 || true)
+    if [ -z "$line" ]; then
+        line=$(printf '%s\n' "$input" | grep -oE "Auto-(Breaker|Placer) at $1,100,$2: [^\"]*" | head -1 || true)
+    fi
+    printf '%s' "$line"
+}
+bp_info() { bp_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
 # Experience orbs near the player (`ctl entities` type filter; the leg keeps the player
 # outside orb attraction range of every orb it summons).
 orbs_present() { ctl entities 40 minecraft:experience_orb | jq '[.entities[] | select(.type == "minecraft:experience_orb")] | length'; }
@@ -3570,9 +3593,139 @@ XPTAKE3=$(take_slot "$XP" 100 "$XPZ" 0)
 case "$XPTAKE3" in *"took actuallyadditions:solidified_experience x3"*) ;; *) fail "the melt take did not move its output: $XPTAKE3" ;; esac
 echo "  the 3-point orb banked points only, the crossing orb banked exactly two items (comparator 1, taken x2); one use granted exactly 8 points with the creative stack kept; the outside orb survived every leg; the powered machine absorbed nothing until unpowered, then banked x2; a stick was refused and three fed items melted into three outputs (comparator 1, taken x3)"
 
+echo "== the Auto-Breaker / Auto-Placer: a pulsed breaker collects its faced stone's drop, a placer sets its fed block (0.2.28) =="
+# The artefact (`cd9d9c63`, TileEntityBreaker.doWork:110-128): one shared nine-slot tile,
+# no FE. Level mode fires every 16 ticks while unpowered; pulse mode (a redstone-torch
+# click toggles it) fires once per rising edge. The breaker breaks only what its slots
+# hold and collects the drops into them; the placer spends its first filled slot's block
+# item into a replaceable faced cell. The powered rig's redstone block lands before its
+# machine, so its cycle is frozen from the first tick (the fluid leg's timing lesson).
+BP=0; BP_PWR=12; BP_WEST=20; BP_PLACE=25; BP_OCC=30; BPZ=-40
+ctl command "fill -10 99 $BPZ 33 99 $BPZ minecraft:stone" >/dev/null
+ctl command "fill -10 100 $BPZ 33 102 $BPZ minecraft:air" >/dev/null
+# The feed/click stand (z=-42.5 for every machine on this row) needs its own floor.
+ctl command "fill -2 99 -44 32 99 -41 minecraft:stone" >/dev/null
+ctl command "fill -2 100 -44 32 102 -41 minecraft:air" >/dev/null
+ctl wait 8
+ctl command "setblock $((BP_PWR - 1)) 100 $BPZ minecraft:redstone_block" >/dev/null
+ctl command "setblock $BP 100 $BPZ actuallyadditions:breaker[facing=east]" >/dev/null
+ctl command "setblock $((BP + 1)) 100 $BPZ minecraft:stone" >/dev/null
+ctl command "setblock $BP_PWR 100 $BPZ actuallyadditions:breaker[facing=east]" >/dev/null
+ctl command "setblock $((BP_PWR + 1)) 100 $BPZ minecraft:stone" >/dev/null
+ctl command "setblock $BP_WEST 100 $BPZ actuallyadditions:breaker[facing=west]" >/dev/null
+ctl command "setblock $((BP_WEST + 1)) 100 $BPZ minecraft:stone" >/dev/null
+ctl command "setblock $BP_PLACE 100 $BPZ actuallyadditions:placer[facing=east]" >/dev/null
+ctl command "setblock $BP_OCC 100 $BPZ actuallyadditions:placer[facing=east]" >/dev/null
+ctl command "setblock $((BP_OCC + 1)) 100 $BPZ minecraft:stone" >/dev/null
+ctl wait 12
+expect_block "$BP" 100 "$BPZ" actuallyadditions:breaker
+expect_block "$BP_PLACE" 100 "$BPZ" actuallyadditions:placer
+# Level mode: the faced stone is gone and its cobblestone drop sits in slot 0, exactly one.
+BPOK=""
+for _ in $(seq 1 40); do
+    BPLINE=$(bp_info "$BP" 100 "$BPZ")
+    if [ "$(bp_inv_of "$BPLINE")" = "minecraft:cobblestone x1@0" ]; then BPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the level-mode break: $BPLINE | cell=$(block_state_of $((BP + 1)) 100 "$BPZ")"
+[ -n "$BPOK" ] || fail "the unpowered breaker did not collect its faced stone's drop into slot 0: $BPLINE"
+case "$(block_state_of $((BP + 1)) 100 "$BPZ")" in *air*) ;; *) fail "the faced stone was not removed: $(block_state_of $((BP + 1)) 100 "$BPZ")" ;; esac
+[ "$(bp_comparator_of "$BPLINE")" = 1 ] || fail "one item in nine slots should read comparator 1: $BPLINE"
+if [ "$SELFTEST" = breaker-placer ]; then
+    [ "$(bp_inv_of "$BPLINE")" = empty ] || fail "SELFTEST breaker-placer: the breaker collected its cobblestone drop (the real assertion); the flipped assertion 'the inventory stays empty' fails, so the real one can fail"
+    fail "SELFTEST breaker-placer: the flipped assertion passed (nothing collected), so the counterfactual proves nothing"
+fi
+# Take the drop out through the harness slot: exact id and count, components intact.
+BPTAKE=$(take_slot "$BP" 100 "$BPZ" 0)
+echo "  take: $BPTAKE"
+case "$BPTAKE" in *"took minecraft:cobblestone x1"*) ;; *) fail "the take did not move the breaker's cobblestone: $BPTAKE" ;; esac
+BPLINE=$(bp_info "$BP" 100 "$BPZ")
+echo "  after the take: $BPLINE"
+[ "$(bp_inv_of "$BPLINE")" = empty ] || fail "the take did not empty slot 0: $BPLINE"
+# Differentials: the powered breaker (cycle frozen) and the west-facing breaker (its faced
+# cell is air behind it) both keep their stones and collect nothing, well past a cycle.
+ctl wait 40 >/dev/null
+BPPOWLINE=$(bp_info "$BP_PWR" 100 "$BPZ")
+BPWESTLINE=$(bp_info "$BP_WEST" 100 "$BPZ")
+echo "  powered breaker: $BPPOWLINE | cell=$(block_state_of $((BP_PWR + 1)) 100 "$BPZ")"
+echo "  west-facing breaker: $BPWESTLINE | cell=$(block_state_of $((BP_WEST + 1)) 100 "$BPZ")"
+[ "$(bp_powered_of "$BPPOWLINE")" = on ] || fail "the powered breaker does not read powered: $BPPOWLINE"
+[ "$(bp_inv_of "$BPPOWLINE")" = empty ] || fail "a redstone-powered breaker collected: $BPPOWLINE"
+case "$(block_state_of $((BP_PWR + 1)) 100 "$BPZ")" in "minecraft:stone"*) ;; *) fail "the powered breaker's stone changed: $(block_state_of $((BP_PWR + 1)) 100 "$BPZ")" ;; esac
+[ "$(bp_inv_of "$BPWESTLINE")" = empty ] || fail "a west-facing breaker collected its east stone: $BPWESTLINE"
+case "$(block_state_of $((BP_WEST + 1)) 100 "$BPZ")" in "minecraft:stone"*) ;; *) fail "the east stone of a west-facing breaker changed: $(block_state_of $((BP_WEST + 1)) 100 "$BPZ")" ;; esac
+# Pulse mode on the working breaker: a torch click toggles it (never placed), the cycle no
+# longer free-runs, and each redstone rising edge breaks exactly one faced stone. The toggle
+# lands before the stone: the click's waits span several 16-tick cycles, and a stone placed
+# first would be broken in level mode before the toggle took (measured: line at the click
+# already held the drop). The faced cell is air for the toggle, so nothing can fire either way.
+click_with minecraft:redstone_torch "$BP" 100 "$BPZ"
+BPOK=""
+for _ in $(seq 1 25); do
+    BPLINE=$(bp_info "$BP" 100 "$BPZ")
+    if [ "$(bp_mode_of "$BPLINE")" = Pulse ]; then BPOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  after the torch click: $BPLINE"
+[ -n "$BPOK" ] || fail "the redstone torch did not switch the breaker to pulse mode: $BPLINE"
+case "$(block_state_of $BP 101 "$BPZ")" in ""|"minecraft:air"*) ;; *) fail "the torch click placed the torch instead of claiming it: $(block_state_of $BP 101 "$BPZ")" ;; esac
+ctl command "setblock $((BP + 1)) 100 $BPZ minecraft:stone" >/dev/null
+ctl wait 40 >/dev/null
+BPLINE=$(bp_info "$BP" 100 "$BPZ")
+echo "  pulse mode, no signal: $BPLINE | cell=$(block_state_of $((BP + 1)) 100 "$BPZ")"
+[ "$(bp_inv_of "$BPLINE")" = empty ] || fail "a pulse-mode breaker free-ran its cycle: $BPLINE"
+case "$(block_state_of $((BP + 1)) 100 "$BPZ")" in "minecraft:stone"*) ;; *) fail "a pulse-mode breaker broke without a rising edge: $(block_state_of $((BP + 1)) 100 "$BPZ")" ;; esac
+ctl command "setblock $BP 101 $BPZ minecraft:redstone_block" >/dev/null
+BPOK=""
+for _ in $(seq 1 40); do
+    BPLINE=$(bp_info "$BP" 100 "$BPZ")
+    if [ "$(bp_inv_of "$BPLINE")" = "minecraft:cobblestone x1@0" ]; then BPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the first rising edge: $BPLINE | cell=$(block_state_of $((BP + 1)) 100 "$BPZ")"
+[ -n "$BPOK" ] || fail "the first rising edge did not break the faced stone into slot 0: $BPLINE"
+case "$(block_state_of $((BP + 1)) 100 "$BPZ")" in *air*) ;; *) fail "the first rising edge left the stone standing: $(block_state_of $((BP + 1)) 100 "$BPZ")" ;; esac
+ctl command "setblock $BP 101 $BPZ minecraft:air" >/dev/null
+ctl command "setblock $((BP + 1)) 100 $BPZ minecraft:stone" >/dev/null
+ctl wait 30 >/dev/null
+BPLINE=$(bp_info "$BP" 100 "$BPZ")
+[ "$(bp_inv_of "$BPLINE")" = "minecraft:cobblestone x1@0" ] || fail "the held-low signal broke the second stone: $BPLINE"
+ctl command "setblock $BP 101 $BPZ minecraft:redstone_block" >/dev/null
+BPOK=""
+for _ in $(seq 1 40); do
+    BPLINE=$(bp_info "$BP" 100 "$BPZ")
+    if [ "$(bp_inv_of "$BPLINE")" = "minecraft:cobblestone x2@0" ]; then BPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the second rising edge: $BPLINE | cell=$(block_state_of $((BP + 1)) 100 "$BPZ")"
+[ -n "$BPOK" ] || fail "the second rising edge did not merge its drop to x2 in slot 0: $BPLINE"
+case "$(block_state_of $((BP + 1)) 100 "$BPZ")" in *air*) ;; *) fail "the second stone was not removed: $(block_state_of $((BP + 1)) 100 "$BPZ")" ;; esac
+ctl command "setblock $BP 101 $BPZ minecraft:air" >/dev/null
+# The placer: one fed stone block is set in the faced cell and the slot is spent.
+feed "$BP_PLACE" 100 "$BPZ" minecraft:stone 1
+BPOK=""
+for _ in $(seq 1 40); do
+    BPLINE=$(bp_info "$BP_PLACE" 100 "$BPZ")
+    if [ "$(bp_inv_of "$BPLINE")" = empty ]; then
+        case "$(block_state_of $((BP_PLACE + 1)) 100 "$BPZ")" in "minecraft:stone"*) BPOK=yes; break ;; esac
+    fi
+    ctl wait 10 >/dev/null
+done
+echo "  placer after feeding: $BPLINE | cell=$(block_state_of $((BP_PLACE + 1)) 100 "$BPZ")"
+[ -n "$BPOK" ] || fail "the placer did not set its fed stone in the faced cell and spend it: $BPLINE"
+# The occupied differential: a stone already in the faced cell refuses the placement and
+# the fed dirt stays in slot 0.
+feed "$BP_OCC" 100 "$BPZ" minecraft:dirt 1
+ctl wait 40 >/dev/null
+BPLINE=$(bp_info "$BP_OCC" 100 "$BPZ")
+echo "  occupied placer: $BPLINE | cell=$(block_state_of $((BP_OCC + 1)) 100 "$BPZ")"
+[ "$(bp_inv_of "$BPLINE")" = "minecraft:dirt x1@0" ] || fail "the occupied placer spent its fed dirt: $BPLINE"
+case "$(block_state_of $((BP_OCC + 1)) 100 "$BPZ")" in "minecraft:stone"*) ;; *) fail "the occupied cell changed: $(block_state_of $((BP_OCC + 1)) 100 "$BPZ")" ;; esac
+echo "  the level-mode breaker collected exactly one cobblestone (taken x1, comparator 1 then 0 at the take); the powered and west-facing breakers kept their stones; pulse mode fired once per rising edge and merged to x2; the placer set its fed stone and spent it while the occupied placer kept its dirt"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3)"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt"
