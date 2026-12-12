@@ -6403,39 +6403,267 @@ Skills: superpowers/using-superpowers,writing-plans,test-driven-development,syst
 > **414,885 B**, sha256 `c637ba9d…e62`; check, fits and the launcher build exit 0, two builds
 > byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=vertical-digger` `FAIL`/`EXIT:1`.
 
-## Next slice (0.2.32)
+## Slice 30 (0.2.32, 2026-12-13) — the Automatic Precision Dropper
 
-**Family:** the **Automatic Precision Dropper** (`actuallyadditions:dropper`,
-`TileEntityDropper` at `cd9d9c63`) — the next machine in `FINDINGS.md`'s
-"Automation/transport" list after the shipped Vertical Digger (slice 28's "Out of
-scope" named the Dropper/Farmer/Feeder exactly here, conditional on the digger's break
-surface, which slice 29 proved open).
+**Family / gap line** (slice 29's `## Next slice (0.2.32)` above): the Automatic Precision
+Dropper (`actuallyadditions:dropper`), gating its faced-side item-spawn surface at `11cd443`
+first. The jar inventory (one blockstate with six `facing` variants, block/item models,
+`block_dropper_front` / `block_dropper_side` textures over the already-carried
+`base_texture` / `base_texture_back` / `base_texture_arrow`, a self-drop loot table copying
+the `actuallyadditions:pulse_mode` component, shaped craft `CPC/CDA/CPC` keying
+`advanced_coil`, `#c:cobblestones`, a vanilla dropper and `palis_crystal`) and the upstream
+sources at `cd9d9c63` read before any code (`TileEntityDropper.java:35-142`,
+`BlockDropper.java:27-52`, `FullyDirectionalBlock`, `WorldUtil.dropItemAtSide:209-218`,
+`TileEntityBase.respondsToPulses:257-259`, `BlockContainerBase.updateRedstoneState:149-165`,
+booklet `dropper.text.1`); gate log
+`evidence/actuallyadditions/repin-11cd443/gate-dropper-0.2.32.log` (fresh pin greps,
+re-derived, not assumed from slices 26/29).
 
-- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Dropper"*
-  beside the shipped Placer/Breaker/Fluid pair/collectors/diggers. Read at `cd9d9c63`:
-  nine slots, **no FE storage** (`TileEntityDropper extends TileEntityInventoryBase`, no
-  `CustomEnergyStorage`), `isRedstoneToggle() == true` with `activateOnPulse -> doWork`
-  (`:108-114`, so unlike the digger this tile *has* pulse mode), and `doWork` drops the
-  first filled slot's stack at the faced side with `WorldUtil.dropItemAtSide` (`:82-88`) —
-  the booklet: "it will drop them straight into the direction you point it at". Its craft
-  keys `advanced_coil`, `c:cobblestones`, a vanilla dropper and `palis_crystal`.
-- **Why it fits `machines`:** one block entity sharing the inventory-tile shape, extended
-  by a faced-side item-entity spawn instead of a break/collect; the pin's item-entity
-  spawn (`LevelRef::spawn_item`, proven by the breaker family's leftovers at this pin) and
-  the slice-26/28 slot/toggle routes are the precedents.
-- **Gate first:** read `TileEntityDropper` + `BlockDropper` + `WorldUtil.dropItemAtSide`
-  at `cd9d9c63` and the jar's blockstate/models/loot/craft; surfaces to confirm at
-  `11cd443`, each `blocked(<symbol>)` if absent: spawning the dropped stack as an item
-  entity at the faced cell (exact position/delay), which slot `doWork` takes from and
-  what it does with a count > 1 stack, the 15-tick level cycle and pulse rising edge
-  (re-derive the slice-26 greps fresh), facing, and the slot routing. Absent part ->
-  `blocked(<symbol>)` per part, audit-only complete acceptable.
-- **In-game assertion that can fail:** a fed dropper facing an empty cell drops exactly
-  its first slot's stack there within one cycle (parsed `ctl entities` item at the faced
-  cell, slot emptied), a powered rig in level mode holds its stack and a pulse rig waits
-  for its rising edge; `SELFTEST=dropper` flips the drop assertion to `EXIT:1`. The
-  0.2.31 vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava,
-  fluid, oil, coffee and ferment legs stay green in the same run.
-- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Farmer/Feeder,
-  break-state carries, the craft if its keys still name unshipped ids
-  (`advanced_coil`/`palis_crystal`).
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-dropper.md`.
+
+### Gate verdicts (pin 11cd443) — every core part OPEN; GUI blocked only
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| faced-side item spawn, zero motion | `LevelRef::spawn_item_with_motion(host,x,y,z,stack,motion,pickup_delay)` | generated host `:2699` (`spawn_item` `:2692` beside it) | **open** — motion `[0,0,0]` is upstream's `setDeltaMovement(0,0,0)`; pickup delay 0 (upstream never calls `setPickupDelay`) |
+| faced cell from state | `LevelRef::block_property(host,pos,"facing")` | generated host `:1886`; slice-26 `faced_cell` precedent | **open** |
+| placement facing (six-dir) | `BlockPart::state_for_placement` + `runtime::facing_for_placement` | slice-26 macro precedent; `FullyDirectionalBlock` opposite-nearest-looking | **open** |
+| powered read | `LevelRef::has_neighbor_signal` | generated host `:2012` | **open** |
+| pulse rising edge | own saved `Signal` edge in the tick | slice-26/27 precedent; `respondsToPulses` re-derived | **open** as a port-internal rule |
+| first-filled slot, count-1 drop | pure rule | `TileEntityDropper.removeFromInventory:93-105`, `doWork:82-91` | **open** (pure, unit-tested) |
+| level cycle (reload 5, period 6) | pure rule | `serverTick:69-78` re-read — **not** the breaker's 15 | **open** (pure, unit-tested) |
+| slots / container | `Registrar::block_container`; `event.entity.items` | `TileEntityInventoryBase:47-53` acceptor/remover defaults, unoverridden here | **open** — inputs and outputs on all nine slots, unlike the breaker's manual-only acceptor |
+| comparator | `has_analog_output`/`analog_output` + `publish_analog_value` | slice-26 precedent, inventory fill | **open** |
+| redstone torch toggle | click route | slice-26 precedent (`minecraft:redstone_torch`) | **open** |
+| GUI / buttons | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** — right-click insert and the torch toggle stand in |
+| pulse carry on break | upstream loot copies `actuallyadditions:pulse_mode` | component unregistered in this package; slice-26 precedent strips `copy_components` | **open as absent-by-port** (deviation below); restored cycle clamp unit-tested |
+
+### Behaviour (from the artefact)
+
+`TileEntityDropper` extends the shared nine-slot inventory tile with **no FE storage**.
+`serverTick` (`:65-80`) runs its `currentTime` cycle only while `!isRedstonePowered &&
+!isPulseMode`: tick one reloads 5, the next five ticks count 5 down to 0 and fire — a
+**six-tick period**, first firing on the sixth tick (the breaker's reload-15/16-tick shape
+was re-derived, not copied). `doWork` (`:82-91`) takes `removeFromInventory(false)` — a copy
+of the **first filled slot** (lowest index) — sets its count to **1**, spawns it at the faced
+cell's centre (`pos.relative(facing)` + 0.5 on every axis) with zero velocity
+(`WorldUtil.dropItemAtSide:209-218`), then shrinks that slot by one **unconditionally** (the
+spawn result is ignored upstream; kept, unreachable in a loaded rig). So a count-3 stack
+loses exactly one item per firing and the machine walks slot by slot in index order until
+empty — the brief's "drops exactly its first slot's stack, slot emptied" is the count-1 case
+of this rule, proved as its own leg below. `isRedstoneToggle() == true` (`:107-115`): a
+neighbour signal in level mode freezes the countdown where it stands, and in pulse mode a
+rising edge fires `doWork` once (`activateOnPulse`, `BlockContainerBase:149-165`); the mode
+toggles on a right click holding the config's redstone configurator (default a redstone
+torch). The facing is the full six-direction property (`FullyDirectionalBlock`, placement
+opposite the nearest looking direction, default north), so the dropper can point up or down
+as well as horizontally. The comparator is the shared inventory fill.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 9, `ACCEPT_TRUE`/`REMOVE_TRUE` defaults unoverridden (`TileEntityInventoryBase:47-53`) | `dropper_container()`: inputs and outputs on all nine, every face |
+| buffer | none (no `CustomEnergyStorage`) | none declared; a firing costs nothing |
+| level cycle | reload 5, fire on the sixth tick, every sixth tick while unpowered (`:69-78`) | `runtime::Dropper::tick` with `DROPPER_CYCLE_TICKS = 5`; unit-tested period and freeze |
+| drop | one item, count-1 copy of the first filled slot, at faced centre, zero velocity (`:82-91`, `WorldUtil:209-218`) | `drop_work`: `spawn_item_with_motion(..., [0,0,0], 0)`, then shrink one |
+| powered | neighbour signal freezes the countdown | `has_neighbor_signal` gate in the tick; proven held, then resumes |
+| pulse mode | torch toggle; one `doWork` per rising edge (`:107-115`) | saved `pulse` flag flipped by the torch click; own signal edge, slice-26 shape |
+| facing | six-direction, opposite nearest looking (`BlockDropper`, jar blockstate) | `state_for_placement` six-dir route; blockstate carries all six variants |
+| comparator | inventory fill (shared base) | `inventory_fill_signal`; info line + analog mirror publish |
+| saved state | `CurrentTime` sync-only; `IsPulseMode`/`Redstone` saved (`TileEntityBase:109-135`) | `cycle`/`pulse`/`redstone` ints in the BE compound (cycle saved here — deviation below), clamped on read/restore |
+| block props | `defaultPickProps()` — stone copy, strength 1.5/10, stone sound (`BlockDropper:30`) | end_rod declaration, hardness 1.5, resistance 10.0, stone sounds; pickaxe tag member |
+| own craft | `CPC/CDA/CPC` keys `advanced_coil`, `#c:cobblestones`, `minecraft:dropper`, `palis_crystal` | **not carried** — `advanced_coil` and `palis_crystal` are not shipped |
+| break carry | loot copies `actuallyadditions:pulse_mode` only | **not carried** (deviation below); restored clamp unit-tested |
+
+### Upstream defects fixed
+
+- **Kept, not fixed:** `doWork` ignores `dropItemAtSide`'s result (`:88-89`), so against an
+  unloaded faced chunk the slot still shrinks and the item is lost. Reproduced exactly (the
+  spawn result is ignored before the shrink); it cannot occur in a loaded rig.
+- **No defect in the drop itself was found:** the count-1 drop, the first-filled order and
+  the six-tick cycle are deliberate (booklet: "drop them straight into the direction you
+  point it at"). The one surprise was the brief's whole-stack shorthand, corrected above —
+  the artefact wins.
+
+### Deviations
+
+- **One item per firing, not the whole stack.** The slice brief and slice 29's next-slice
+  note said "drops exactly its first slot's stack ... slot emptied". Upstream sets the drop
+  count to 1 and shrinks by 1 (`:86-89,98`), so only a count-1 stack drops whole. The port
+  follows upstream; the e2e proves both shapes (count-1 empties in level mode; count-3 steps
+  x3 -> x2 -> x1 across pulse edges).
+- **The cycle counter is saved.** Upstream's `CurrentTime` is sync-only (`:43-57`), so a
+  reloaded dropper restarts its countdown upstream; this port saves `cycle` in the BE
+  compound, so a reloaded dropper resumes its countdown. Same recorded deviation as the
+  digger's cursor.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts, a held
+  redstone torch flips pulse mode (the upstream click, no GUI needed), an empty hand reads
+  the status, and `/actuallyadditions take` is the harness slot route.
+- **Pulse mode does not travel on the broken item.** Upstream's loot copies the
+  `actuallyadditions:pulse_mode` component (`copy_components` include); that component type
+  is not registered in this package, so the modifier is stripped from the carried loot table
+  exactly as for the breaker pair (slice 26), and a broken-and-replaced dropper comes back
+  in level mode. The restored clamp (`restored_dropper`) is unit-tested.
+- **Its own craft is not carried** (`advanced_coil`/`palis_crystal` unshipped), as slices
+  23–29; the reset recipe (`reset/dropper.json`, a shapeless self-cycle) is likewise not
+  carried, as for the breaker.
+
+### TDD
+
+- RED: `sdk-test-red-dropper.log`, exit 101, **181 passed / 4 failed** — named `todo!()`
+  failures on the six-tick cycle, the pulse edge, the first-filled rule and the restored
+  clamp.
+- GREEN: **187 passed, 0 failed** (181 + 4 `runtime::` dropper rules + 2 `src/dropper.rs`
+  glue tests), `Compiling actuallyadditions v0.2.32` — `sdk-test-0.2.32.log`. Clippy
+  `-D warnings` exit 0; `cargo fmt --check` exit 0 (fix scoped local); recipe-keys exit 0
+  (`10 recipe(s), 44 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.32.log`, 0.2.32)
+
+```
+  block(0,100,-70) = actuallyadditions:dropper[facing=east]
+  level drop: Automatic Precision Dropper at 0,100,-70: inv empty (comparator 0, cycle 4/5, mode Deactivation, powered off, t=24380) | faced cell items: [{"item":"minecraft:cobblestone","count":1,"pos":[1.5,100.0,-69.5]}]
+  powered dropper: Automatic Precision Dropper at 12,100,-70: inv minecraft:cobblestone x1@0 (comparator 1, cycle 0/5, mode Deactivation, powered on, t=24501) | faced cobble=0
+  after unpowering: Automatic Precision Dropper at 12,100,-70: inv empty (comparator 0, cycle 2/5, mode Deactivation, powered off, t=24542) | faced cobble=1
+  pulse rig fed: Automatic Precision Dropper at 20,100,-70: inv minecraft:dirt x3@0 (comparator 1, cycle 4/5, mode Pulse, powered off, t=24738) | faced dirt=0
+  after the first rising edge: Automatic Precision Dropper at 20,100,-70: inv minecraft:dirt x2@0 (comparator 1, cycle 4/5, mode Pulse, powered on, t=24756) | faced dirt=1
+  after the second rising edge: Automatic Precision Dropper at 20,100,-70: inv minecraft:dirt x1@0 (comparator 1, cycle 4/5, mode Pulse, powered on, t=24835) | faced dirt=2
+  pulse rig re-fed: Automatic Precision Dropper at 20,100,-70: inv minecraft:dirt x1@0, minecraft:cobblestone x1@1 (comparator 1, cycle 4/5, mode Pulse, powered off, t=24928)
+  after the third rising edge: Automatic Precision Dropper at 20,100,-70: inv minecraft:cobblestone x1@1 (comparator 1, cycle 4/5, mode Pulse, powered on, t=24942) | faced dirt=3 faced cobble=0
+  after the fourth rising edge: Automatic Precision Dropper at 20,100,-70: inv empty (comparator 0, cycle 4/5, mode Pulse, powered on, t=24978) | faced cobble=1
+```
+
+Exact accounting: the level rig, fed one cobblestone, drops it whole within a cycle — parsed
+`ctl entities` shows exactly one `minecraft:cobblestone` x1 at `[1.5, 100.0, -69.5]`, the
+faced cell's centre, and slot 0 reads empty (comparator 0). The powered rig (redstone block
+placed before the machine) holds its cobblestone x1@0 under signal with zero faced-cell
+items, then drops exactly that one once unpowered. The pulse rig, toggled by torch and fed
+dirt x3, holds through 40 ticks with nothing dropped; the first rising edge steps it to x2
+with exactly one dirt at the faced cell; the held-high signal drops nothing more; the second
+edge steps x2 -> x1 (two dirt at the cell). A cobblestone fed behind the dirt lands in slot 1
+(`dirt x1@0, cobblestone x1@1`); the third edge drops the dirt ahead of it (faced dirt=3,
+cobble=0, slot 1 intact) and the fourth drops the cobblestone — first-filled order proven
+item by item. Counterfactual `SELFTEST=dropper`: `FAIL: SELFTEST dropper: the fed dropper
+dropped its count-1 cobblestone stack at the faced cell and emptied slot 0 (the real
+assertion); the flipped assertion 'the stack stays in slot 0' fails, so the real one can
+fail` + `EXIT:1` (`e2e-launcher-selftest-dropper-0.2.32.log`; the first selftest attempt
+inverted its own condition and failed at the wrong branch, fixed in the harness and re-run).
+Vertical-digger/ranged-collector/long-range-breaker/breaker/placer/XP/lava/fluid/oil/coffee/
+ferment legs and the unmodded control green in the same default run. No screenshot: the run
+is `--headless` ctl only, so no visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **The drop is one item, so exactness needs the pulse rig.** In level mode a count-3 stack
+   would step every six ticks — faster than a poll round-trip reads — so the per-edge count
+   proof rides the pulse rig, where nothing moves without an edge.
+2. **`feed`/`dp_at` pickup geometry:** the player stands two blocks south of every faced
+   cell (feed tp), outside pickup reach of a zero-delay drop at the faced centre; the parsed
+   entity position `[1.5, 100.0, -69.5]` is the faced centre on x/z.
+3. **A selftest condition copied from the digger's shape inverted wrongly** (the real state
+   there is non-empty; here it is empty): the first selftest leg exited 1 at its own wording
+   branch. The flipped assertion now expects the stack to stay, which the real drop falsifies.
+4. **The stale truncated `repin-11cd443/e2e-launcher.log`** (sha256 `918ff03e…`, a Dec 9 copy)
+   was removed again, as in slices 20–29, and this slice's two legs copied into
+   `repin-11cd443/` under their versioned names.
+5. **`cargo fmt` forwarded does not sync sources back** (slice 26/27/28/29's measurement):
+   the fix landed with a scoped-local (`BUILD_LOCAL=1`) fmt-fix lease naming the script by
+   its full port path. A plain deref error in the first-filled rule was caught by the same
+   ladder's first run and fixed before the green run.
+6. **The e2e guard's idle limit is read from the slot process's environment**:
+   `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` exported to `build-slot.sh e2e` itself.
+
+### Ladder (0.2.32, slot `W30-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **187 passed, 0 failed** — `sdk-test-0.2.32.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.32.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.32.log` |
+| recipe keys | exit 0, `10 recipe(s), 44 craftable, 0 blocked` — `check-recipe-keys-0.2.32.log` |
+| package ×2 (scoped local) | **425,910 B**, 404 entries, byte-identical — `sdk-build{,-second}-0.2.32.log` |
+| check (scoped local) | `actuallyadditions 0.2.32 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.32.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.32.log` |
+| launcher build (scoped local) | `native-11cd443-cdf89f2406af built and selected`, exit 0 — `launcher-build-0.2.32.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.32.log` |
+| counterfactual | `SELFTEST=dropper` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-dropper-0.2.32.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…`, removed again as in slices 20–29) |
+
+Artifact: `actuallyadditions.hmod`, **425,910 B**, sha256
+`e3a6865e5d5cf6ea407107998982c51d53cd68fcb3a0b46942ab2de1552c37d3`, **404 entries**
+(0.2.31: 395; +8 content files — blockstate/items/models/textures/loot/declaration —
++1 source file), no `Cargo.lock` packed (R9). Content carry reproducible: assemble + stamp
+rerun byte-identical (382 files).
+
+### Coverage (slice 30)
+
+| Family | State |
+|---|---|
+| dropper block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at all three rigs; id refused on the unmodded control |
+| level mode: count-1 stack drops whole at the faced cell, slot emptied | **tested** — parsed `ctl entities` cobblestone x1 at `[1.5,100.0,-69.5]`, slot empty, comparator 0 |
+| powered freeze + resume | **tested** — stack held at x1@0 under signal (0 faced items), dropped exactly once unpowered |
+| pulse mode: one item per rising edge, held signal inert | **tested** — dirt x3 -> x2 -> x1 across two edges, faced dirt 1 then 2 |
+| first-filled-slot order | **tested** — dirt in slot 0 drops ahead of the cobblestone in slot 1; cobblestone drops fourth |
+| six-tick level period + freeze under redstone | **unit-tested** (`Dropper::tick`); in-game drops land within one cycle |
+| automation acceptor (all slots in/out, unlike the breaker) | **unit-tested** (`dropper_container`); no hopper leg in game |
+| comparator (inventory fill) | **tested** — 0 empty, 1 holding (info line); analog hook + mirror declared |
+| pulse carry on break | **not ported** — upstream copies an unregistered component; loot stripped (slice-26 precedent), restored clamp unit-tested |
+| own craft (`advanced_coil` + cobblestone tag + vanilla dropper + `palis_crystal`) | **not carried** — `advanced_coil` and `palis_crystal` are not shipped |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.31 shipped (vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.32)
+
+> **0.2.32 — the Automatic Precision Dropper.** Nine slots and no FE buffer, automation-fed:
+> every sixth tick while no neighbour signal powers it (or once per redstone rising edge in
+> pulse mode, toggled by a right click with a redstone torch), it drops exactly one item — a
+> count-1 copy of its first filled slot's stack — at the centre of the cell it faces, spending
+> that one item, so a stack empties one item per firing in slot order. Its in-game proof is a
+> fed count-1 cobblestone dropping whole at the faced cell (parsed entity at the cell centre,
+> slot emptied, comparator 0), a powered rig holding its stack until unpowered, and a pulse
+> rig stepping a dirt x3 stack down one per rising edge with a held signal inert, then
+> dropping the dirt ahead of the cobblestone behind it. Package: 404 entries, **425,910 B**,
+> sha256 `e3a6865e…d3`; check, fits and the launcher build exit 0, two builds byte-identical,
+> gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=dropper` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.33)
+
+**Family:** the **Farmer** (`actuallyadditions:farmer`, `TileEntityFarmer` at `cd9d9c63`) —
+the next machine in `FINDINGS.md`'s "Automation/transport" list after the shipped
+Dropper/Farmer boundary set (slices 28–30 named the Farmer exactly here).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Farmer"*
+  beside the shipped Placer/Breaker/Fluid pair/collectors/diggers/Dropper. Read at
+  `cd9d9c63`: twelve slots, a 100,000 CF buffer (1,000 in / 0 out), a hinge-area walk over a
+  `9x9` (configurable) area in front of it dispatching per-crop `IFarmerBehavior`s — plant
+  seeds into tilled ground and harvest mature crops into the inventory side, cactus/sugar-cane
+  topped, melon/pumpkin checkerboarded (booklet `farmer.text.1-6`). Its area changes by
+  right-clicking with a hoe-like valid item.
+- **Why it fits `machines`:** a block entity sharing the inventory-tile shape, extended by an
+  area walk plus per-cell break/place — the pin surfaces slices 26–30 proved (non-player
+  break with drops, block placement, FE buffers, slot routing, faced/area reads) are the
+  precedents; the per-crop behaviour dispatch is this slice's own rule set.
+- **Gate first:** read `TileEntityFarmer` + its built-in behaviours and the jar's
+  blockstate/models/loot/craft at `cd9d9c63`; surfaces to confirm at `11cd443`, each
+  `blocked(<symbol>)` if absent: breaking a mature crop cell with drops collected (slice-26
+  route), placing a seed/crop block into a farmland cell (slice-26 placer route at default
+  state), tilling dirt/grass to farmland if expressible, the area walk + FE spend per
+  operation, seed-side vs harvest-side slot routing (12 slots), and the hoe area-change
+  click. Absent part -> `blocked(<symbol>)` per part, audit-only complete acceptable; a
+  minimal wheat-only subset is acceptable if the full behaviour set gates closed.
+- **In-game assertion that can fail:** a charged farmer over a prepared wheat patch harvests
+  exactly its mature wheat into its slots for the exact FE, replants one seed per harvested
+  cell from its seed side, and leaves an immature/outside-area cell standing; a powered or
+  uncharged rig holds; `SELFTEST=farmer` flips the harvest assertion to `EXIT:1`. The
+  0.2.32 dropper, vertical digger, ranged collector, long-range breaker, breaker/placer, XP,
+  lava, fluid, oil, coffee and ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), cactus/cane/melon/
+  pumpkin/nether-wart behaviours unless the gate proves them cheap, other-mod farmer
+  behaviours (the `IFarmerBehavior` API registrations), break-state carries, the craft if
+  its keys still name unshipped ids.
+

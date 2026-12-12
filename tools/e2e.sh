@@ -162,6 +162,14 @@
 #    (this tile has no pulse mode) and resumes unpowered; ore-only mode steps over
 #    stone for free and breaks only the ore at triple cost; SELFTEST=vertical-digger
 #    inverts the charged-shaft assertion to `EXIT:1`;
+#  - (0.2.32) the Automatic Precision Dropper: nine slots, no FE, a 5-tick reload
+#    firing every sixth tick while unpowered, dropping one item (a count-1 copy of
+#    the first filled slot's stack) at the faced cell centre. A fed count-1 stack
+#    drops whole and empties its slot; a neighbour signal freezes the cycle and
+#    unpowering resumes it; in pulse mode (torch toggle) each rising edge drops
+#    exactly one item — a dirt x3 stack steps x3 -> x2 -> x1 across two edges with
+#    the held signal inert, then the dirt ahead of a cobblestone behind it, then
+#    the cobblestone; SELFTEST=dropper inverts the level-drop assertion to `EXIT:1`;
 #  - (0.2.29) the Long-Range Breaker: a 10,000 FE buffer, an eight-cell walk at 5 FE a
 #    block behind a 40 FE firing gate. Charged to 100 FE it breaks five stones past a
 #    bedrock and an air gap (100 -> 75 FE, x5@0); at 39 FE nothing fires, and at exactly
@@ -210,14 +218,14 @@
 # SELFTEST=long-range-breaker flips the charged-walk drop assertion ("the inventory stays
 # empty"), which the five collected cobblestone make false; SELFTEST=ranged-collector
 # flips the whitelisted-drop assertion ("the inventory stays empty"), which the collected
-# cobblestone makes false; SELFTEST=vertical-digger flips the charged-shaft assertion
+# cobblestone makes false; SELFTEST=dropper flips the dropper level-drop assertion ("the stack stays"), which the faced-cell drop makes false, so it must fail; SELFTEST=vertical-digger flips the charged-shaft assertion
 # ("the inventory stays empty"), which the mined layer makes false.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -318,12 +326,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -555,6 +563,20 @@ vd_line_of() { # vd_line_of X Z INPUT: the newest info line for the digger at X,
     printf '%s' "$line"
 }
 vd_info() { vd_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
+# The Automatic Precision Dropper's parsed fields: the breaker's inv/comparator/mode/powered
+# spellings (bp_* above) over its own line.
+dr_line_of() { # dr_line_of X Z INPUT: the newest info line for the dropper at X,100,Z
+    local line input=${3#NO-INFO }
+    line=$(jq -r '.chat[]?' <<<"$input" 2>/dev/null | grep -E "^Automatic Precision Dropper at $1,100,$2:" | head -1 || true)
+    if [ -z "$line" ]; then
+        line=$(printf '%s\n' "$input" | grep -oE "Automatic Precision Dropper at $1,100,$2: [^\"]*" | head -1 || true)
+    fi
+    printf '%s' "$line"
+}
+dr_info() { dr_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
+# dp_at ITEM FX FZ: total count of ITEM item entities inside the faced cell FX,FZ, summed
+# over every entity there (dropped singles may merge into one stack).
+dp_at() { ctl entities 40 item | jq --arg i "$1" --argjson fx "$2" --argjson fz "$3" '[.entities[] | select(.item.item == $i) | select(.pos[0] >= $fx and .pos[0] < ($fx + 1) and .pos[2] >= $fz and .pos[2] < ($fz + 1)) | (.item.count // 1)] | add // 0'; }
 # ores_cmd X Y Z: flip the digger's ore-only mode through the harness command (the GUI
 # button's stand-in), waiting for a fresh reply.
 ores_cmd() { # ores_cmd X Y Z
@@ -4179,9 +4201,143 @@ case "$(block_state_of $((VD_ORE - 1)) 99 $((VDZ - 2)))" in *air*) ;; *) fail "o
 case "$(block_state_of $VD_ORE 99 $((VDZ - 2)))" in "minecraft:stone"*) ;; *) fail "the stone cell after the ore changed: $(block_state_of $VD_ORE 99 $((VDZ - 2)))" ;; esac
 echo "  an uncharged digger stalled on its first cell (check -2,99,-2, every cell standing); charged to exactly 15600 FE it mined the whole top layer in raster order past the bedrock centre (cobblestone x23@0, coal x1@1 from the last cell, comparator 1, taken x23) and stalled at 0 FE on the layer below with the ±2 boundary cells standing; the powered rig froze at 650 FE and mined exactly one cell for it once unpowered; ore-only mode stepped over stone and broke only the coal ore for 1950 FE"
 
+echo "== the Automatic Precision Dropper: one item per firing from the first filled slot at the faced cell, held under signal, once per rising edge in pulse mode (0.2.32) =="
+# TileEntityDropper (cd9d9c63): nine slots, no FE storage, isRedstoneToggle()=true.
+# Level mode: currentTime reloads to 5 and counts down only while unpowered, so it
+# fires every sixth tick; doWork drops a count-1 copy of the FIRST filled slot's
+# stack at the faced cell's centre with zero velocity and shrinks that slot by one
+# — a count-3 stack loses exactly one item per firing, not the whole stack. Pulse
+# mode (a redstone-torch click toggles it) fires once per rising edge instead.
+# Three rigs facing east on the fresh row z=-70: the level rig at x=0 fed a count-1
+# cobblestone (the exact-stack case: dropped whole, slot emptied), a powered rig at
+# x=12 whose redstone block lands before the machine (cycle frozen from tick one,
+# the fluid leg's timing lesson), and a pulse rig at x=20 fed dirt x3 with a
+# cobblestone behind it. The player stands two blocks south of every faced cell,
+# outside item pickup reach of the drops.
+DRP=0; DRP_PWR=12; DRP_PULSE=20; DRZ=-70
+ctl command "kill @e[type=item]" >/dev/null
+ctl command "fill -4 99 $DRZ 24 99 $DRZ minecraft:stone" >/dev/null
+ctl command "fill -4 100 $DRZ 24 102 $DRZ minecraft:air" >/dev/null
+ctl command "fill -4 99 $((DRZ - 4)) 24 99 $((DRZ - 1)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((DRZ - 4)) 24 102 $((DRZ - 1)) minecraft:air" >/dev/null
+ctl wait 8
+ctl command "setblock $((DRP_PWR - 1)) 100 $DRZ minecraft:redstone_block" >/dev/null
+ctl command "setblock $DRP 100 $DRZ actuallyadditions:dropper[facing=east]" >/dev/null
+ctl command "setblock $DRP_PWR 100 $DRZ actuallyadditions:dropper[facing=east]" >/dev/null
+ctl command "setblock $DRP_PULSE 100 $DRZ actuallyadditions:dropper[facing=east]" >/dev/null
+ctl wait 12
+expect_block "$DRP" 100 "$DRZ" actuallyadditions:dropper
+expect_block "$DRP_PWR" 100 "$DRZ" actuallyadditions:dropper
+expect_block "$DRP_PULSE" 100 "$DRZ" actuallyadditions:dropper
+# Level mode, count-1 stack: dropped whole at the faced cell within a cycle, slot emptied.
+feed "$DRP" 100 "$DRZ" minecraft:cobblestone 1
+DROK=""
+for _ in $(seq 1 40); do
+    DRLINE=$(dr_info "$DRP" 100 "$DRZ")
+    if [ "$(bp_inv_of "$DRLINE")" = empty ] && [ "$(dp_at minecraft:cobblestone $((DRP + 1)) "$DRZ")" = 1 ]; then DROK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  level drop: $DRLINE | faced cell items: $(ctl entities 40 item | jq -c --argjson fx $((DRP + 1)) --argjson fz "$DRZ" '[.entities[] | select(.item.item == "minecraft:cobblestone") | select(.pos[0] >= $fx and .pos[0] < ($fx + 1) and .pos[2] >= $fz and .pos[2] < ($fz + 1)) | {item: .item.item, count: (.item.count // 1), pos}]')"
+[ -n "$DROK" ] || fail "the fed dropper did not drop its count-1 cobblestone at the faced cell and empty slot 0: $DRLINE (faced=$(dp_at minecraft:cobblestone $((DRP + 1)) "$DRZ"))"
+[ "$(bp_comparator_of "$DRLINE")" = 0 ] || fail "an emptied dropper should read comparator 0: $DRLINE"
+if [ "$SELFTEST" = dropper ]; then
+    [ "$(bp_inv_of "$DRLINE")" = "minecraft:cobblestone x1@0" ] || fail "SELFTEST dropper: the fed dropper dropped its count-1 cobblestone stack at the faced cell and emptied slot 0 (the real assertion); the flipped assertion 'the stack stays in slot 0' fails, so the real one can fail"
+    fail "SELFTEST dropper: the flipped assertion passed (the stack stayed), so the counterfactual proves nothing"
+fi
+# The powered differential: a neighbour signal freezes the free-running cycle; the
+# fed stack stays put until the signal goes, then exactly one item drops.
+feed "$DRP_PWR" 100 "$DRZ" minecraft:cobblestone 1
+ctl wait 40 >/dev/null
+DRPOWLINE=$(dr_info "$DRP_PWR" 100 "$DRZ")
+echo "  powered dropper: $DRPOWLINE | faced cobble=$(dp_at minecraft:cobblestone $((DRP_PWR + 1)) "$DRZ")"
+[ "$(bp_powered_of "$DRPOWLINE")" = on ] || fail "the powered dropper does not read powered: $DRPOWLINE"
+[ "$(bp_inv_of "$DRPOWLINE")" = "minecraft:cobblestone x1@0" ] || fail "a powered dropper dropped its stack: $DRPOWLINE"
+[ "$(dp_at minecraft:cobblestone $((DRP_PWR + 1)) "$DRZ")" = 0 ] || fail "a powered dropper spawned an item at its faced cell"
+ctl command "setblock $((DRP_PWR - 1)) 100 $DRZ minecraft:air" >/dev/null
+DROK=""
+for _ in $(seq 1 40); do
+    DRPOWLINE=$(dr_info "$DRP_PWR" 100 "$DRZ")
+    if [ "$(bp_inv_of "$DRPOWLINE")" = empty ] && [ "$(dp_at minecraft:cobblestone $((DRP_PWR + 1)) "$DRZ")" = 1 ]; then DROK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after unpowering: $DRPOWLINE | faced cobble=$(dp_at minecraft:cobblestone $((DRP_PWR + 1)) "$DRZ")"
+[ -n "$DROK" ] || fail "the unpowered dropper did not resume and drop its one cobblestone: $DRPOWLINE"
+# Pulse mode: the torch toggle lands while the rig is empty, then a fed dirt x3 stack
+# waits for its edges — each rising edge drops exactly one dirt from slot 0.
+click_with minecraft:redstone_torch "$DRP_PULSE" 100 "$DRZ"
+DROK=""
+for _ in $(seq 1 25); do
+    DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+    if [ "$(bp_mode_of "$DRPULSELINE")" = Pulse ]; then DROK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  after the torch click: $DRPULSELINE"
+[ -n "$DROK" ] || fail "the redstone torch did not switch the dropper to pulse mode: $DRPULSELINE"
+case "$(block_state_of $DRP_PULSE 101 "$DRZ")" in ""|"minecraft:air"*) ;; *) fail "the torch click placed the torch instead of claiming it: $(block_state_of $DRP_PULSE 101 "$DRZ")" ;; esac
+feed "$DRP_PULSE" 100 "$DRZ" minecraft:dirt 3
+ctl wait 40 >/dev/null
+DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+echo "  pulse rig fed: $DRPULSELINE | faced dirt=$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")"
+[ "$(bp_inv_of "$DRPULSELINE")" = "minecraft:dirt x3@0" ] || fail "the pulse rig did not hold its fed dirt x3: $DRPULSELINE"
+[ "$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")" = 0 ] || fail "a pulse-mode dropper free-ran and dropped without a rising edge"
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:redstone_block" >/dev/null
+DROK=""
+for _ in $(seq 1 40); do
+    DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+    if [ "$(bp_inv_of "$DRPULSELINE")" = "minecraft:dirt x2@0" ] && [ "$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")" = 1 ]; then DROK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the first rising edge: $DRPULSELINE | faced dirt=$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")"
+[ -n "$DROK" ] || fail "the first rising edge did not drop exactly one dirt (x3 -> x2): $DRPULSELINE"
+ctl wait 30 >/dev/null
+DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+[ "$(bp_inv_of "$DRPULSELINE")" = "minecraft:dirt x2@0" ] || fail "the held-high signal dropped again without a new edge: $DRPULSELINE"
+[ "$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")" = 1 ] || fail "the held-high signal spawned a second dirt"
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:air" >/dev/null
+ctl wait 10 >/dev/null
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:redstone_block" >/dev/null
+DROK=""
+for _ in $(seq 1 40); do
+    DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+    if [ "$(bp_inv_of "$DRPULSELINE")" = "minecraft:dirt x1@0" ] && [ "$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")" = 2 ]; then DROK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the second rising edge: $DRPULSELINE | faced dirt=$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")"
+[ -n "$DROK" ] || fail "the second rising edge did not drop exactly one more dirt (x2 -> x1): $DRPULSELINE"
+# First-filled-slot order: a cobblestone fed behind the dirt waits in slot 1 while
+# slot 0 still holds dirt; the next edge drops the dirt, the one after the cobblestone.
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:air" >/dev/null
+feed "$DRP_PULSE" 100 "$DRZ" minecraft:cobblestone 1
+ctl wait 12 >/dev/null
+DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+echo "  pulse rig re-fed: $DRPULSELINE"
+[ "$(bp_inv_of "$DRPULSELINE")" = "minecraft:dirt x1@0, minecraft:cobblestone x1@1" ] || fail "the cobblestone did not land behind the dirt in slot 1: $DRPULSELINE"
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:redstone_block" >/dev/null
+DROK=""
+for _ in $(seq 1 40); do
+    DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+    if [ "$(bp_inv_of "$DRPULSELINE")" = "minecraft:cobblestone x1@1" ] && [ "$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ")" = 3 ] && [ "$(dp_at minecraft:cobblestone $((DRP_PULSE + 1)) "$DRZ")" = 0 ]; then DROK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the third rising edge: $DRPULSELINE | faced dirt=$(dp_at minecraft:dirt $((DRP_PULSE + 1)) "$DRZ") faced cobble=$(dp_at minecraft:cobblestone $((DRP_PULSE + 1)) "$DRZ")"
+[ -n "$DROK" ] || fail "the third rising edge did not drop the first filled slot's dirt ahead of the cobblestone behind it: $DRPULSELINE"
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:air" >/dev/null
+ctl wait 10 >/dev/null
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:redstone_block" >/dev/null
+DROK=""
+for _ in $(seq 1 40); do
+    DRPULSELINE=$(dr_info "$DRP_PULSE" 100 "$DRZ")
+    if [ "$(bp_inv_of "$DRPULSELINE")" = empty ] && [ "$(dp_at minecraft:cobblestone $((DRP_PULSE + 1)) "$DRZ")" = 1 ]; then DROK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the fourth rising edge: $DRPULSELINE | faced cobble=$(dp_at minecraft:cobblestone $((DRP_PULSE + 1)) "$DRZ")"
+[ -n "$DROK" ] || fail "the fourth rising edge did not drop the cobblestone once slot 0 emptied: $DRPULSELINE"
+ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:air" >/dev/null
+echo "  the level rig dropped its count-1 cobblestone whole and emptied (comparator 0); the powered rig held its stack under signal and dropped it once unpowered; the pulse rig dropped exactly one dirt per rising edge (x3 -> x2 -> x1, held-high inert), then the dirt ahead of the cobblestone behind it, then the cobblestone"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone)"

@@ -38,6 +38,7 @@ pub mod breakerplacer;
 pub mod coffee;
 pub mod collector;
 pub mod digger;
+pub mod dropper;
 pub mod empowerer;
 pub mod fluid;
 pub mod lavafactory;
@@ -100,6 +101,11 @@ impl Hooks for Mod {
         // below every fifth tick at 650 FE a block (1,950 in ore-only mode) over a
         // half-width of 2, doubled per Phantom Booster above.
         digger::declare(registrar);
+        // Slice 30 (0.2.32): the Automatic Precision Dropper — nine slots no FE buffer
+        // touches, automation-fed, dropping one item from its first filled slot at the
+        // faced cell every sixth tick unpowered, or once per redstone rising edge in
+        // pulse mode after the torch toggle.
+        dropper::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

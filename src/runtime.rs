@@ -1791,6 +1791,66 @@ pub fn restored_breakerplacer(placer: bool, cycle: i32, pulse: bool) -> BreakerP
     }
 }
 
+/// Upstream `TileEntityDropper.currentTime` reloads to 5, so a free-running dropper
+/// fires every sixth tick (`serverTick`, `cd9d9c63:69-78`) — not the breaker's 15.
+pub const DROPPER_CYCLE_TICKS: u32 = 5;
+
+/// The Automatic Precision Dropper's saved state (`TileEntityDropper.java` at
+/// `cd9d9c63`: nine slots, no FE storage, `isRedstoneToggle() == true`, and a
+/// `currentTime` cycle that reloads to 5).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dropper {
+    /// `currentTime`: ticks until the next free-running firing.
+    pub cycle: u32,
+    /// `isPulseMode`: one firing per rising edge instead of the free-running cycle.
+    pub pulse: bool,
+    /// The level the previous tick read, so a rising edge can be told from a level.
+    pub signal: Signal,
+}
+
+impl Dropper {
+    /// One server tick. Returns true when the machine fires now: in level mode the
+    /// countdown runs only while unpowered (`!isRedstonePowered && !isPulseMode`,
+    /// `TileEntityDropper.serverTick:69-78` — reload 5, then 5,4,3,2,1,0 fires); in
+    /// pulse mode a rising edge fires once (`activateOnPulse`,
+    /// `BlockContainerBase.updateRedstoneState`).
+    pub fn tick(&mut self, signal: Signal) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose;
+        }
+        if signal == Signal::On {
+            return false;
+        }
+        if self.cycle > 0 {
+            self.cycle -= 1;
+            return self.cycle == 0;
+        }
+        self.cycle = DROPPER_CYCLE_TICKS;
+        false
+    }
+}
+
+/// The first filled slot `doWork` takes from (`removeFromInventory`, `:93-105`):
+/// the lowest index holding a stack; `None` when every slot is empty.
+#[must_use]
+pub fn dropper_first_filled(slots: &[Option<(&str, u32)>]) -> Option<usize> {
+    slots
+        .iter()
+        .position(|slot| slot.is_some_and(|(_, count)| count > 0))
+}
+
+/// Clamp a Dropper restored from its item: the cycle into `0..=5`.
+#[must_use]
+pub fn restored_dropper(cycle: i32, pulse: bool) -> Dropper {
+    Dropper {
+        cycle: (cycle.max(0) as u32).min(DROPPER_CYCLE_TICKS),
+        pulse,
+        signal: Signal::Off,
+    }
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -5380,6 +5440,85 @@ mod tests {
             restored_breakerplacer(false, -1, false),
             BreakerPlacer::breaker()
         );
+    }
+
+    #[test]
+    fn a_dropper_fires_every_sixth_tick_and_freezes_under_redstone() {
+        let mut machine = Dropper::default();
+        // Tick 1 only reloads the cycle (currentTime 0 -> 5); the firing lands 5 ticks on.
+        assert!(!machine.tick(Signal::Off));
+        assert_eq!(machine.cycle, DROPPER_CYCLE_TICKS);
+        for _ in 0..4 {
+            assert!(!machine.tick(Signal::Off));
+        }
+        assert!(machine.tick(Signal::Off), "the sixth tick fires");
+        assert_eq!(machine.cycle, 0);
+        // The period repeats exactly: reload, count 5..1, fire.
+        assert!(!machine.tick(Signal::Off));
+        for _ in 0..4 {
+            assert!(!machine.tick(Signal::Off));
+        }
+        assert!(machine.tick(Signal::Off), "the twelfth tick fires again");
+        // Powered, the cycle freezes where it stands (TileEntityDropper.serverTick).
+        let mut frozen = Dropper {
+            cycle: 3,
+            ..Dropper::default()
+        };
+        for _ in 0..20 {
+            assert!(!frozen.tick(Signal::On));
+        }
+        assert_eq!(frozen.cycle, 3, "a neighbour signal stops the cycle");
+        assert!(!frozen.tick(Signal::Off));
+        assert!(!frozen.tick(Signal::Off));
+        assert!(frozen.tick(Signal::Off), "unpowering resumes the countdown");
+    }
+
+    #[test]
+    fn a_pulse_dropper_fires_once_per_rising_edge_and_never_free_runs() {
+        let mut machine = Dropper {
+            pulse: true,
+            ..Dropper::default()
+        };
+        for _ in 0..32 {
+            assert!(
+                !machine.tick(Signal::Off),
+                "pulse mode never free-runs its cycle"
+            );
+        }
+        assert_eq!(machine.cycle, 0, "the cycle is untouched in pulse mode");
+        assert!(machine.tick(Signal::On), "the rising edge fires once");
+        assert!(!machine.tick(Signal::On), "a held signal does not refire");
+        assert!(!machine.tick(Signal::Off), "the falling edge fires nothing");
+        assert!(machine.tick(Signal::On), "the next edge fires again");
+    }
+
+    #[test]
+    fn the_dropper_takes_its_first_filled_slot_only() {
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        assert_eq!(dropper_first_filled(&empty), None);
+        let mut slots = empty;
+        slots[4] = Some(("minecraft:dirt", 3));
+        slots[1] = Some(("minecraft:cobblestone", 1));
+        assert_eq!(
+            dropper_first_filled(&slots),
+            Some(1),
+            "the lowest filled slot wins, whatever is behind it"
+        );
+        slots[0] = Some(("minecraft:stone", 64));
+        assert_eq!(dropper_first_filled(&slots), Some(0));
+    }
+
+    #[test]
+    fn a_restored_dropper_clamps_its_cycle() {
+        assert_eq!(
+            restored_dropper(99, true),
+            Dropper {
+                cycle: DROPPER_CYCLE_TICKS,
+                pulse: true,
+                signal: Signal::Off,
+            }
+        );
+        assert_eq!(restored_dropper(-1, false), Dropper::default());
     }
 
     #[test]

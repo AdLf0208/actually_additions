@@ -2808,6 +2808,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::collector::RANGED_COLLECTOR
         && kind != crate::digger::VERTICAL_DIGGER
+        && kind != crate::dropper::DROPPER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2962,6 +2963,20 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             pos,
             &state,
             energy,
+            &texts,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
+    if kind == crate::dropper::DROPPER {
+        let owned: Vec<Option<(String, u32)>> = (0..9).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        return crate::dropper::line(
+            pos,
+            &crate::dropper::read_rd(&saved),
             &texts,
             level.has_neighbor_signal(&*host, pos),
             t,

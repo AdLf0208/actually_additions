@@ -18,6 +18,7 @@
     "actuallyadditions:placer",
     "actuallyadditions:long_range_breaker",
     "actuallyadditions:ranged_collector",
-    "actuallyadditions:vertical_digger"
+    "actuallyadditions:vertical_digger",
+    "actuallyadditions:dropper"
   ]
 }

@@ -226,7 +226,11 @@ pub(crate) fn slot_text(
 }
 
 /// The faced cell of the machine at `pos` (upstream's `facing` state property).
-fn faced_cell(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<(LevelRef, [i32; 3])> {
+pub(crate) fn faced_cell(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> Option<(LevelRef, [i32; 3])> {
     let facing = level
         .block_property(host, pos, "facing")
         .and_then(|name| crate::runtime::Facing::from_name(&name))?;
@@ -594,6 +598,7 @@ pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) ->
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::collector::RANGED_COLLECTOR
         && kind != crate::digger::VERTICAL_DIGGER
+        && kind != crate::dropper::DROPPER
     {
         return format!(
             "{kind} at {},{},{} has no take slot",
