@@ -860,6 +860,17 @@ pub(crate) fn publish_analog(
         ComparatorMachine::FluidPlacer => crate::fluid::read_fluid(saved, true).mb,
     };
     let strength = analog_strength(machine, energy);
+    publish_analog_value(host, level, pos, strength);
+}
+
+/// Publish an already-computed strength (a machine whose comparator reads its slots, not a
+/// saved buffer: the XP Solidifier). Same mirror, same neighbour wake on change.
+pub(crate) fn publish_analog_value(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    strength: i32,
+) {
     let dimension = level.dimension().id(&*host).unwrap_or_default();
     let changed = {
         let mut map = ANALOG
@@ -2775,6 +2786,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::fluid::COLLECTOR
         && kind != crate::fluid::PLACER
         && kind != crate::lavafactory::CONTROLLER
+        && kind != crate::xp::XP_SOLIDIFIER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2868,6 +2880,22 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             pos,
             &crate::lavafactory::read_lava_factory(&saved),
             shape,
+            t,
+        );
+    }
+    if kind == crate::xp::XP_SOLIDIFIER {
+        let out_text = slot(0);
+        let in_text = slot(1);
+        return crate::xp::line(
+            pos,
+            &crate::xp::read_xp(&saved),
+            out_text
+                .as_ref()
+                .map(|(item, count)| (item.as_str(), *count)),
+            in_text
+                .as_ref()
+                .map(|(item, count)| (item.as_str(), *count)),
+            level.has_neighbor_signal(&*host, pos),
             t,
         );
     }
@@ -2973,7 +3001,15 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             let Some(CommandArgumentValue::Integer(slot)) = event.command.argument("slot") else {
                 return Flow::Continue;
             };
-            let line = crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0));
+            let kind_at = host
+                .level(host.dimension())
+                .and_then(|level| block_id(&*host, level, *pos));
+            let line = match kind_at.as_deref() {
+                Some(crate::xp::XP_SOLIDIFIER) => {
+                    crate::xp::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0))
+                }
+                _ => crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0)),
+            };
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,

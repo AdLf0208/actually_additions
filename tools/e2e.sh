@@ -139,6 +139,12 @@
 #    200th tick at >= 150,000 FE spends exactly 150,000 FE and sets a lava block above; a
 #    missing casing, lava already above, or 149,000 FE zeroes the counter and spends nothing;
 #    SELFTEST=lava-factory inverts the FE assertion to `EXIT:1`;
+#  - (0.2.27) the XP Solidifier: no FE, two slots. While unpowered it absorbs every
+#    experience orb in the ±5 box, banking points into whole Solidified Experience items
+#    at 8 points each (a sub-threshold orb banks points only); outside orbs and a
+#    redstone-powered machine's orbs stay. Slot 1 melts back into the bank, a foreign
+#    item is refused, and using one solidified item grants exactly 8 points;
+#    SELFTEST=xp-solidifier inverts the absorption assertion to `EXIT:1`;
 #  - (0.2.21) the Coffee Machine's start gate, read from the jar at `cd9d9c63`:
 #    `serverTick` calls `brew()` only when a brew is already under way or a neighbour signal
 #    powers the machine, so the brewed/no-water/lava machines below stand beside a redstone
@@ -175,13 +181,15 @@
 # which one burned 50 mB charge (4,000 FE) makes false; SELFTEST=fluid-collector flips the
 # Fluid Collector's tank assertion ("the tank stays empty"), which one collected source
 # bucket (1,000 mB) makes false; SELFTEST=lava-factory flips the Lava Factory's FE assertion
-# ("the buffer still holds 150000 FE"), which one fired cycle's 150,000 FE spend makes false.
+# ("the buffer still holds 150000 FE"), which one fired cycle's 150,000 FE spend makes false;
+# SELFTEST=xp-solidifier flips the absorption assertion ("the output stays empty"), which an
+# absorbed 16-point bank makes false.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -282,12 +290,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -432,6 +440,26 @@ lava_line_of() { # lava_line_of X Z INPUT: the newest info line for the controll
     printf '%s' "$line"
 }
 lava_t_of() { sed -nE 's/.*t=([0-9]+).*/\1/p' <<<"$1"; }
+# The XP Solidifier's parsed fields: "banked N (comparator C, points P, out X, in Y, powered on|off, t=T)".
+xp_banked_of() { sed -nE 's/.*banked ([0-9]+) \(.*/\1/p' <<<"$1"; }
+xp_comparator_of() { sed -nE 's/.*comparator ([0-9]+),.*/\1/p' <<<"$1"; }
+xp_points_of() { sed -nE 's/.*points ([0-9]+),.*/\1/p' <<<"$1"; }
+xp_out_of() { sed -nE 's/.*out ([^,]*), in .*/\1/p' <<<"$1"; }
+xp_in_of() { sed -nE 's/.*in ([^,]*), powered.*/\1/p' <<<"$1"; }
+xp_powered_of() { sed -nE 's/.*powered (on|off),.*/\1/p' <<<"$1"; }
+# The newest Experience Solidifier info line, exactly as lava_line_of scopes its machine's.
+xp_line_of() { # xp_line_of X Z INPUT: the newest info line for the solidifier at X,100,Z
+    local line input=${3#NO-INFO }
+    line=$(jq -r '.chat[]?' <<<"$input" 2>/dev/null | grep -E "^Experience Solidifier at $1,100,$2:" | head -1 || true)
+    if [ -z "$line" ]; then
+        line=$(printf '%s\n' "$input" | grep -oE "Experience Solidifier at $1,100,$2: [^\"]*" | head -1 || true)
+    fi
+    printf '%s' "$line"
+}
+xp_info() { xp_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
+# Experience orbs near the player (`ctl entities` type filter; the leg keeps the player
+# outside orb attraction range of every orb it summons).
+orbs_present() { ctl entities 40 minecraft:experience_orb | jq '[.entities[] | select(.type == "minecraft:experience_orb")] | length'; }
 # autosplit X Y Z: flip the Double Crusher's auto-split button through the harness command,
 # waiting for a fresh reply (the position's `info` line changes, so a stale line cannot pass).
 autosplit() { # autosplit X Y Z
@@ -3373,9 +3401,178 @@ case "$(block_state_of "$LF_LOW" 101 "$LFZ")" in *air*) ;; *) fail "an underpowe
 case "$(block_state_of "$LF_FULL" 101 "$LFZ")" in "minecraft:lava"*) ;; *) fail "the capped rig's preset lava changed: $(block_state_of "$LF_FULL" 101 "$LFZ")" ;; esac
 echo "  two cycles each spent exactly 150000 FE at the 200th tick and set one lava block above (none before firing); a missing casing, 149000 FE and lava already above kept every FE, banked no work and made no lava"
 
+echo "== the XP Solidifier: orbs in the ±5 box become Solidified Experience (0.2.27) =="
+# The artefact (`cd9d9c63`, TileEntityXPSolidifier.serverTick:141-184): no FE, two slots.
+# Banked items stack into slot 0; while not redstone-powered every experience orb in the
+# box (pos-5 .. pos+1+5) is discarded into points, crossing whole items at 8 points each;
+# slot-1 Solidified Experience melts back into the bank. Two machines on a fresh row: the
+# working one and one standing beside a redstone block. The player stands at z=-18.5,
+# over 8 blocks from every summoned orb, so none is pulled in by attraction.
+XP=0; XP_OFF=10; XPZ=-30
+ctl command "fill -10 99 $XPZ 33 99 $XPZ minecraft:stone" >/dev/null
+ctl command "fill -10 100 $XPZ 33 102 $XPZ minecraft:air" >/dev/null
+ctl command "fill -2 99 -20 2 99 -17 minecraft:stone" >/dev/null
+ctl command "fill -2 100 -20 2 102 -17 minecraft:air" >/dev/null
+# The feed stand (z=-32.5, two blocks south of the working machine) needs its own floor:
+# without it the player falls to the terrain and look-at-block fails the leg silently.
+ctl command "fill -2 99 -34 2 99 -31 minecraft:stone" >/dev/null
+ctl command "fill -2 100 -34 2 102 -31 minecraft:air" >/dev/null
+ctl wait 8
+ctl command "setblock $XP 100 $XPZ actuallyadditions:xp_solidifier" >/dev/null
+ctl command "setblock $XP_OFF 100 $XPZ actuallyadditions:xp_solidifier" >/dev/null
+ctl wait 12
+expect_block "$XP" 100 "$XPZ" actuallyadditions:xp_solidifier
+expect_block "$XP_OFF" 100 "$XPZ" actuallyadditions:xp_solidifier
+ctl tp 0.5 100 -18.5 >/dev/null
+ctl wait 6
+[ "$(orbs_present)" = 0 ] || fail "an experience orb is already loose near the rig: $(orbs_present)"
+# A sub-threshold orb (3 points) banks points only: no item, orb gone.
+echo "  summon 3-point orb inside: $(ctl command "summon minecraft:experience_orb 2.5 101 $XPZ {Value:3s}")"
+XPOK=""
+for _ in $(seq 1 40); do
+    XPLINE=$(xp_info "$XP" 100 "$XPZ")
+    if [ "$(xp_points_of "$XPLINE")" = 3 ] && [ "$(orbs_present)" = 0 ]; then XPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the 3-point orb: $XPLINE (orbs=$(orbs_present))"
+[ -n "$XPOK" ] || fail "the 3-point orb was not absorbed into banked points: $XPLINE"
+[ "$(xp_banked_of "$XPLINE")" = 0 ] || fail "three points banked a whole item: $XPLINE"
+[ "$(xp_out_of "$XPLINE")" = empty ] || fail "three points made an output item: $XPLINE"
+# A crossing orb (13 more points: 16 total) banks exactly two items and resets the points.
+echo "  summon 13-point orb inside: $(ctl command "summon minecraft:experience_orb 2.5 101 $XPZ {Value:13s}")"
+XPOK=""
+for _ in $(seq 1 40); do
+    XPLINE=$(xp_info "$XP" 100 "$XPZ")
+    if [ "$(xp_out_of "$XPLINE")" = "actuallyadditions:solidified_experience x2" ]; then XPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after the crossing orb: $XPLINE (orbs=$(orbs_present))"
+[ -n "$XPOK" ] || fail "3+13 points did not bank two solidified items: $XPLINE"
+[ "$(xp_points_of "$XPLINE")" = 0 ] || fail "the crossing orb left points behind: $XPLINE"
+[ "$(xp_banked_of "$XPLINE")" = 0 ] || fail "banked items never reached the output slot: $XPLINE"
+[ "$(xp_comparator_of "$XPLINE")" = 1 ] || fail "two items in slot 0 should read comparator 1: $XPLINE"
+[ "$(orbs_present)" = 0 ] || fail "an absorbed orb was left loose: $(orbs_present)"
+if [ "$SELFTEST" = xp-solidifier ]; then
+    [ "$(xp_out_of "$XPLINE")" = empty ] || fail "SELFTEST xp-solidifier: the crossing orb banked two items (the real assertion); the flipped assertion 'the output stays empty' fails, so the real one can fail"
+    fail "SELFTEST xp-solidifier: the flipped assertion passed (nothing absorbed), so it proves nothing"
+fi
+# Take the output into the player's inventory through the harness slot.
+XPTAKE=$(take_slot "$XP" 100 "$XPZ" 0)
+echo "  take: $XPTAKE"
+case "$XPTAKE" in *"took actuallyadditions:solidified_experience x2"*) ;; *) fail "the take did not move the two solidified items: $XPTAKE" ;; esac
+XPLINE=$(xp_info "$XP" 100 "$XPZ")
+echo "  after the take: $XPLINE"
+[ "$(xp_out_of "$XPLINE")" = empty ] || fail "the output was not emptied by the take: $XPLINE"
+[ "$(xp_comparator_of "$XPLINE")" = 0 ] || fail "an emptied solidifier should read comparator 0: $XPLINE"
+# Using one solidified item grants exactly its 8 points (creative keeps the stack). Two
+# pin facts shape the measurement: the grant runs Mending first (`ExperienceOrb.playerTouch`
+# semantics in its player_give_experience_points), so the inventory is cleared to remove
+# that variable; and `xp query points` answers points INTO the current level, not the
+# total (`(progress * needed(level)) as i32`, commands/mod.rs in the pin) — the first two
+# XP legs measured 3 -> 4 and 1 -> 2, which are exactly +8 total (needed(0) = 7: 3+8=11
+# is level 1 + 4, 1+8=9 is level 1 + 2). So: set a known state (0 points, level 0), use
+# one item, and read level 1 + 1 progress point back.
+echo "  inventory mending scan before clear: $(ctl inventory | grep -o 'minecraft:mending' | wc -l) hit(s)"
+say "clear @s"
+ctl wait 10 >/dev/null
+say "xp set @s 0 points"
+ctl wait 10 >/dev/null
+ctl command "item replace entity @s hotbar.0 with actuallyadditions:solidified_experience 2" >/dev/null
+ctl wait 6 >/dev/null
+ctl select actuallyadditions:solidified_experience >/dev/null
+ctl wait 4
+xp_query() { # xp_query points|levels: the newest reply's number
+    say "xp query @s $1"
+    ctl wait 8 >/dev/null
+    ctl messages 5 | jq -r '.chat[]' | grep -oE '[0-9]+ experience' | head -1 | grep -oE '[0-9]+' || true
+}
+XPBEFORE=""
+for _ in $(seq 1 15); do
+    XPBEFORE=$(xp_query points)
+    [ "$XPBEFORE" = 0 ] && break
+done
+LVBEFORE=""
+for _ in $(seq 1 15); do
+    LVBEFORE=$(xp_query levels)
+    [ "$LVBEFORE" = 0 ] && break
+done
+echo "  before use: level=${LVBEFORE:-?} points=${XPBEFORE:-?} (held: $(ctl inventory | jq -c '.held | {item, count}'))"
+[ "$XPBEFORE" = 0 ] && [ "$LVBEFORE" = 0 ] || fail "the xp set/query baseline did not read back as level 0 points 0 ($LVBEFORE/$XPBEFORE)"
+ctl use-item >/dev/null 2>&1 || true
+ctl wait 12 >/dev/null
+XPAFTER=""; LVAFTER=""
+for _ in $(seq 1 20); do
+    p=$(xp_query points)
+    if [ "$p" = 1 ]; then
+        l=$(xp_query levels)
+        if [ "$l" = 1 ]; then XPAFTER=$p; LVAFTER=$l; break; fi
+    fi
+    ctl wait 4 >/dev/null
+done
+echo "  after one use: level=${LVAFTER:-?} points=${XPAFTER:-?} (held: $(ctl inventory | jq -c '.held | {item, count}'))"
+[ "$XPAFTER" = 1 ] && [ "$LVAFTER" = 1 ] || fail "one solidified item did not grant exactly 8 points (level 0/0 -> level 1 + 1 point; got level=${LVAFTER:-?} points=${XPAFTER:-?})"
+[ "$(ctl inventory | jq -r '.held.count // 0')" = 2 ] || fail "the creative stack was spent by the use: $(ctl inventory | jq -c '.held | {item, count}')"
+# An orb outside the ±5 box (eight blocks west) is untouched.
+echo "  summon 16-point orb outside: $(ctl command "summon minecraft:experience_orb -8.5 101 $XPZ {Value:16s}")"
+ctl wait 30 >/dev/null
+echo "  outside orb after 30 ticks: orbs=$(orbs_present)"
+[ "$(orbs_present)" = 1 ] || fail "the outside orb did not survive untouched: $(orbs_present) orbs"
+XPLINE=$(xp_info "$XP" 100 "$XPZ")
+[ "$(xp_points_of "$XPLINE")" = 0 ] && [ "$(xp_out_of "$XPLINE")" = empty ] || fail "the outside orb changed the working solidifier: $XPLINE"
+# A redstone-powered solidifier absorbs nothing; unpowering it resumes pickup.
+ctl command "setblock $((XP_OFF + 1)) 100 $XPZ minecraft:redstone_block" >/dev/null
+ctl wait 10
+XPOK=""
+for _ in $(seq 1 20); do
+    XPOFFLINE=$(xp_info "$XP_OFF" 100 "$XPZ")
+    if [ "$(xp_powered_of "$XPOFFLINE")" = on ]; then XPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  powered rig: $XPOFFLINE"
+[ -n "$XPOK" ] || fail "the powered solidifier does not read powered: $XPOFFLINE"
+echo "  summon 16-point orb inside the powered box: $(ctl command "summon minecraft:experience_orb 12.5 101 $XPZ {Value:16s}")"
+ctl wait 30 >/dev/null
+echo "  orbs while powered: $(orbs_present) (the outside one and this one)"
+[ "$(orbs_present)" = 2 ] || fail "the powered solidifier absorbed its in-box orb: $(orbs_present) orbs"
+XPOFFLINE=$(xp_info "$XP_OFF" 100 "$XPZ")
+[ "$(xp_points_of "$XPOFFLINE")" = 0 ] && [ "$(xp_out_of "$XPOFFLINE")" = empty ] || fail "the powered solidifier banked the orb: $XPOFFLINE"
+ctl command "setblock $((XP_OFF + 1)) 100 $XPZ minecraft:air" >/dev/null
+XPOK=""
+for _ in $(seq 1 40); do
+    XPOFFLINE=$(xp_info "$XP_OFF" 100 "$XPZ")
+    if [ "$(xp_out_of "$XPOFFLINE")" = "actuallyadditions:solidified_experience x2" ] && [ "$(orbs_present)" = 1 ]; then XPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after unpowering: $XPOFFLINE (orbs=$(orbs_present))"
+[ -n "$XPOK" ] || fail "the unpowered solidifier did not absorb the waiting orb: $XPOFFLINE"
+[ "$(xp_powered_of "$XPOFFLINE")" = off ] || fail "the unpowered solidifier still reads powered: $XPOFFLINE"
+XPTAKE2=$(take_slot "$XP_OFF" 100 "$XPZ" 0)
+case "$XPTAKE2" in *"took actuallyadditions:solidified_experience x2"*) ;; *) fail "the powered rig's take did not move its output: $XPTAKE2" ;; esac
+# A foreign item is refused by the melt slot; Solidified Experience melts back into the bank.
+feed "$XP" 100 "$XPZ" minecraft:stick 1
+ctl wait 10 >/dev/null
+XPLINE=$(xp_info "$XP" 100 "$XPZ")
+echo "  after the stick click: $XPLINE"
+[ "$(xp_in_of "$XPLINE")" = empty ] || fail "a stick was accepted by the melt slot: $XPLINE"
+feed "$XP" 100 "$XPZ" actuallyadditions:solidified_experience 3
+XPOK=""
+for _ in $(seq 1 40); do
+    XPLINE=$(xp_info "$XP" 100 "$XPZ")
+    if [ "$(xp_out_of "$XPLINE")" = "actuallyadditions:solidified_experience x3" ] && [ "$(xp_in_of "$XPLINE")" = empty ]; then XPOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  after melting three: $XPLINE (orbs=$(orbs_present))"
+[ -n "$XPOK" ] || fail "three melted items did not bank three outputs: $XPLINE"
+[ "$(xp_banked_of "$XPLINE")" = 0 ] || fail "melted items never reached the output slot: $XPLINE"
+[ "$(xp_comparator_of "$XPLINE")" = 1 ] || fail "three items in slot 0 should read comparator 1: $XPLINE"
+[ "$(orbs_present)" = 1 ] || fail "the outside orb did not survive the melt leg untouched: $(orbs_present) orbs"
+XPTAKE3=$(take_slot "$XP" 100 "$XPZ" 0)
+case "$XPTAKE3" in *"took actuallyadditions:solidified_experience x3"*) ;; *) fail "the melt take did not move its output: $XPTAKE3" ;; esac
+echo "  the 3-point orb banked points only, the crossing orb banked exactly two items (comparator 1, taken x2); one use granted exactly 8 points with the creative stack kept; the outside orb survived every leg; the powered machine absorbed nothing until unpowered, then banked x2; a stick was refused and three fed items melted into three outputs (comparator 1, taken x3)"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3)"

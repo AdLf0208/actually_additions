@@ -122,6 +122,14 @@ FLUID_PLACER = "fluid_placer"
 # is dead data, and the in-game rig gives the blocks.
 LAVA_FACTORY_CONTROLLER = "lava_factory_controller"
 LAVA_FACTORY_CASING = "lava_factory_casing"
+# Slice 25 (0.2.27): the XP Solidifier and the Solidified Experience item
+# (`BlockXPSolidifier`, `defaultPickProps(2.5, 10)` — a stone copy with stone sound).
+# The solidifier's own craft keys on `advanced_coil` and
+# `empowered_diamatine_crystal_block` — ids this package does not ship — so the recipe
+# is deliberately NOT carried: a recipe that can never craft is dead data, and the
+# in-game rig gives the blocks, exactly as for the Lava Factory in slice 24.
+XP_SOLIDIFIER = "xp_solidifier"
+SOLIDIFIED_EXPERIENCE = "solidified_experience"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -684,7 +692,7 @@ def main() -> None:
     # (`defaultPickProps(4.5, 20).sound(METAL)`, full-cube shapes on every facing, as for the
     # fluid pair) and a stone declaration for the casing (`miscBlockProperties().sound(METAL)`,
     # as for the iron casing). Their own crafts are not carried (see the constants above).
-    for factory_block in (LAVA_FACTORY_CONTROLLER, LAVA_FACTORY_CASING):
+    for factory_block in (LAVA_FACTORY_CONTROLLER, LAVA_FACTORY_CASING, XP_SOLIDIFIER):
         for source in ("blockstates", "items", "models/block", "models/item"):
             copy(
                 CARRY / f"assets/actuallyadditions/{source}/{factory_block}.json",
@@ -757,6 +765,49 @@ def main() -> None:
             indent=2,
         )
         + "\n",
+    )
+
+    # The XP Solidifier's declaration (slice 25, 0.2.27): `defaultPickProps(2.5, 10)` is a
+    # stone copy with the stone sound, on the furnace template exactly as for the Canola
+    # Press (whose jar blockstate is likewise the single "" variant); its textures ride the
+    # jar's own block model. The solidified item is a plain item on the stick template.
+    for texture in ("exp_solidifier_side.png", "exp_solidifier_top.png"):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    copy(
+        CARRY / f"assets/actuallyadditions/items/{SOLIDIFIED_EXPERIENCE}.json",
+        assets / f"items/{SOLIDIFIED_EXPERIENCE}.json",
+    )
+    copy(
+        CARRY / f"assets/actuallyadditions/models/item/{SOLIDIFIED_EXPERIENCE}.json",
+        assets / f"models/item/{SOLIDIFIED_EXPERIENCE}.json",
+    )
+    copy(
+        CARRY / f"assets/actuallyadditions/textures/item/{SOLIDIFIED_EXPERIENCE}.png",
+        assets / f"textures/item/{SOLIDIFIED_EXPERIENCE}.png",
+    )
+    write(
+        data / f"horizon/block/{XP_SOLIDIFIER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 2.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    write(
+        data / f"horizon/item/{SOLIDIFIED_EXPERIENCE}.json",
+        json.dumps({"template": "minecraft:stick"}, indent=2) + "\n",
     )
 
     # The crafting chain's first two pieces.
@@ -876,6 +927,7 @@ def main() -> None:
                         FLUID_PLACER,
                         LAVA_FACTORY_CONTROLLER,
                         LAVA_FACTORY_CASING,
+                        XP_SOLIDIFIER,
                     )
                 ]
             },
@@ -1230,7 +1282,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"],
             },
             indent=2,
         )

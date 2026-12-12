@@ -1798,6 +1798,126 @@ pub fn restored_lava_factory(energy: i32, work: i32) -> LavaFactory {
     }
 }
 
+/// Experience points one `solidified_experience` item holds
+/// (`ItemSolidifiedExperience.SOLID_XP_AMOUNT`, `:26`).
+pub const SOLID_XP_AMOUNT: i32 = 8;
+/// Half-width of the solidifier's orb-absorption box (`serverTick`'s `range = 5`, `:158`):
+/// the AABB runs from `pos - 5` to `pos + 1 + 5` on every axis.
+pub const XP_SOLIDIFIER_RANGE: i32 = 5;
+
+/// The XP Solidifier's saved state (`TileEntityXPSolidifier` at `cd9d9c63`): `amount` whole
+/// solidified items banked but not yet stacked into slot 0, and `points` (`singlePointAmount`)
+/// the sub-item remainder absorbed from orbs. No FE storage upstream (the tile extends
+/// `TileEntityInventoryBase` and declares none).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct XpSolidifier {
+    /// Whole solidified items banked (`amount`, `:50`).
+    pub amount: i32,
+    /// Absorbed points below one item (`singlePointAmount`, `:52`).
+    pub points: i32,
+}
+
+impl XpSolidifier {
+    /// Move banked items into slot 0, the output (`serverTick:141-155`): an empty slot takes
+    /// up to a full stack, a solidified stack grows toward 64. Returns the items moved. A
+    /// foreign stack in slot 0 is left untouched: upstream grows any stack there, which would
+    /// mint solidified count onto another item (recorded in notes.md as a fixed defect).
+    pub fn bank_to_output(&mut self, slot0: Option<(bool, u32)>) -> u32 {
+        let room = match slot0 {
+            None => 64,
+            Some((true, count)) => 64u32.saturating_sub(count),
+            Some((false, _)) => 0,
+        };
+        let moved = (self.amount.max(0) as u32).min(room);
+        self.amount -= moved as i32;
+        moved
+    }
+
+    /// Absorb one experience orb's value (`serverTick:163-170`): points bank until they cover
+    /// whole items, which join `amount`; the sub-item remainder is reset, not carried.
+    pub fn absorb(&mut self, value: i32) {
+        self.points = self.points.saturating_add(value.max(0));
+        if self.points >= SOLID_XP_AMOUNT {
+            self.amount = self.amount.saturating_add(self.points / SOLID_XP_AMOUNT);
+            self.points = 0;
+        }
+    }
+
+    /// Absorb every orb in the box this tick. A redstone-powered solidifier absorbs none
+    /// (`if (!tile.isRedstonePowered)`, `:157`). Returns how many orbs were absorbed.
+    pub fn absorb_orbs(&mut self, powered: bool, values: &[i32]) -> u32 {
+        if powered {
+            return 0;
+        }
+        for &value in values {
+            self.absorb(value);
+        }
+        values.len() as u32
+    }
+
+    /// Melt solidified items from slot 1 back into the bank (`serverTick:176-184`): consumes
+    /// as many as the bank's headroom takes. Returns how many items melted.
+    pub fn melt(&mut self, in_count: u32) -> u32 {
+        // Upstream's `remainingSpace = clamp(MAX - amount, 0, count)`, melting only when the
+        // whole remainder fits (`count >= remainingSpace`) and it is not zero (`:178-183`).
+        let remaining =
+            (i64::from(i32::MAX) - i64::from(self.amount)).clamp(0, i64::from(in_count));
+        if remaining == 0 || i64::from(in_count) < remaining {
+            return 0;
+        }
+        self.amount = self.amount.saturating_add(remaining as i32);
+        remaining as u32
+    }
+}
+
+/// Clamp an XP Solidifier restored from its item: both counters are whole counts, so a
+/// negative edited value reads as zero (upstream's `setChanged` guard would swing a negative
+/// bank to `Integer.MAX_VALUE`; a restored item must not mint items).
+#[must_use]
+pub fn restored_xp_solidifier(amount: i32, points: i32) -> XpSolidifier {
+    XpSolidifier {
+        amount: amount.max(0),
+        points: points.max(0),
+    }
+}
+
+/// One use of Solidified Experience (`ItemSolidifiedExperience.use`, `:33-58`): a plain use
+/// spends one item for `SOLID_XP_AMOUNT` points, a sneak use spends the whole stack for that
+/// many times its count; a creative player's stack is never spent. Upstream's default config
+/// (`solidXPOrbs`, false) grants the points directly instead of spawning an orb.
+///
+/// Returns `(points granted, items consumed)`.
+#[must_use]
+pub fn solidified_use(count: u32, sneaking: bool, creative: bool) -> (i32, u32) {
+    if count == 0 {
+        return (0, 0);
+    }
+    let (points, consumed) = if sneaking {
+        (SOLID_XP_AMOUNT.saturating_mul(count as i32), count)
+    } else {
+        (SOLID_XP_AMOUNT, 1)
+    };
+    (points, if creative { 0 } else { consumed })
+}
+
+/// The comparator strength of a two-slot inventory
+/// (`TileEntityInventoryBase.getComparatorStrength` → `calcRedstoneFromInventory`): each
+/// slot's fill fraction summed, scaled over the slot count, plus one when anything is there.
+#[must_use]
+pub fn inventory_signal(counts: [u32; 2], max_stack: u32) -> i32 {
+    if max_stack == 0 {
+        return 0;
+    }
+    let fill: f32 = counts
+        .iter()
+        .map(|&count| count.min(max_stack) as f32 / max_stack as f32)
+        .sum();
+    if fill <= 0.0 {
+        return 0;
+    }
+    ((fill / counts.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
+}
+
 /// The bonus result for a `[0.0, 1.0)` roll: upstream's `roll <= chance`.
 #[must_use]
 pub fn bonus_for(recipe: &CrushingRecipe, roll: f32) -> Option<&CrushResult> {
@@ -4866,6 +4986,120 @@ mod tests {
             },
             "a restored counter at the firing tick must not begin there"
         );
+    }
+
+    #[test]
+    fn an_xp_solidifier_banks_points_until_they_cover_whole_items() {
+        let mut solidifier = XpSolidifier::default();
+        solidifier.absorb(3);
+        assert_eq!(
+            solidifier,
+            XpSolidifier {
+                amount: 0,
+                points: 3
+            },
+            "three points are below one solidified item"
+        );
+        solidifier.absorb(13);
+        assert_eq!(
+            solidifier,
+            XpSolidifier {
+                amount: 2,
+                points: 0
+            },
+            "16 points bank exactly two items"
+        );
+        solidifier.absorb(17);
+        assert_eq!(
+            solidifier,
+            XpSolidifier {
+                amount: 4,
+                points: 0
+            },
+            "upstream resets the remainder on conversion (17 points: 2 items, 1 point lost)"
+        );
+    }
+
+    #[test]
+    fn a_powered_xp_solidifier_absorbs_no_orbs() {
+        let mut solidifier = XpSolidifier::default();
+        assert_eq!(solidifier.absorb_orbs(true, &[16, 37]), 0);
+        assert_eq!(solidifier, XpSolidifier::default());
+        assert_eq!(solidifier.absorb_orbs(false, &[16, 3]), 2);
+        assert_eq!(
+            solidifier,
+            XpSolidifier {
+                amount: 2,
+                points: 3
+            }
+        );
+    }
+
+    #[test]
+    fn the_xp_solidifier_banks_into_the_output_and_never_grows_a_foreign_stack() {
+        // Empty slot 0 takes a full stack's worth at most.
+        let mut solidifier = XpSolidifier {
+            amount: 70,
+            points: 0,
+        };
+        assert_eq!(solidifier.bank_to_output(None), 64);
+        assert_eq!(solidifier.amount, 6);
+        // A solidified stack grows toward 64.
+        assert_eq!(solidifier.bank_to_output(Some((true, 62))), 2);
+        assert_eq!(solidifier.amount, 4);
+        // A full output takes none, and a foreign stack is never grown.
+        assert_eq!(solidifier.bank_to_output(Some((true, 64))), 0);
+        assert_eq!(solidifier.bank_to_output(Some((false, 10))), 0);
+        assert_eq!(
+            solidifier.amount, 4,
+            "nothing moved for a full or foreign slot 0"
+        );
+    }
+
+    #[test]
+    fn the_xp_solidifier_melts_slot_1_into_the_bank_within_its_headroom() {
+        let mut solidifier = XpSolidifier::default();
+        assert_eq!(solidifier.melt(3), 3);
+        assert_eq!(solidifier.amount, 3);
+        assert_eq!(solidifier.melt(0), 0);
+        let mut nearly_full = XpSolidifier {
+            amount: i32::MAX - 2,
+            points: 0,
+        };
+        assert_eq!(nearly_full.melt(5), 2, "only the headroom melts");
+        assert_eq!(nearly_full.amount, i32::MAX);
+        assert_eq!(nearly_full.melt(5), 0, "a full bank melts nothing");
+    }
+
+    #[test]
+    fn a_restored_xp_solidifier_clamps_negative_counters_to_zero() {
+        assert_eq!(restored_xp_solidifier(-9, -3), XpSolidifier::default());
+        assert_eq!(
+            restored_xp_solidifier(12, 5),
+            XpSolidifier {
+                amount: 12,
+                points: 5
+            }
+        );
+    }
+
+    #[test]
+    fn solidified_experience_use_grants_points_and_spends_unless_creative() {
+        assert_eq!(SOLID_XP_AMOUNT, 8);
+        assert_eq!(solidified_use(4, false, false), (8, 1));
+        assert_eq!(solidified_use(4, true, false), (32, 4));
+        assert_eq!(solidified_use(4, true, true), (32, 0));
+        assert_eq!(solidified_use(4, false, true), (8, 0));
+        assert_eq!(solidified_use(0, true, false), (0, 0));
+    }
+
+    #[test]
+    fn the_xp_solidifier_comparator_reads_its_inventory_fill() {
+        assert_eq!(inventory_signal([0, 0], 64), 0);
+        assert_eq!(inventory_signal([64, 0], 64), 8);
+        assert_eq!(inventory_signal([64, 64], 64), 15);
+        assert_eq!(inventory_signal([2, 0], 64), 1);
+        assert_eq!(inventory_signal([32, 0], 64), 4);
     }
 
     #[test]

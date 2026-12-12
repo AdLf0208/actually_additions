@@ -42,6 +42,7 @@ pub mod oil;
 pub mod press;
 pub mod runtime;
 pub mod support;
+pub mod xp;
 
 #[derive(Default)]
 struct Mod;
@@ -75,6 +76,9 @@ impl Hooks for Mod {
         // nothing out), no tank and no slots, spending 150,000 FE every 200 ticks of complete
         // four-casing shape to set one lava block above itself.
         lavafactory::declare(registrar);
+        // Slice 25 (0.2.27): the XP Solidifier — two slots (solidified output, melt input),
+        // no FE buffer, absorbing experience orbs in a ±5 box into solidified items.
+        xp::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

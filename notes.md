@@ -5311,3 +5311,198 @@ Lava Factory Controller, XP Solidifier)"*, with the first three now shipped at 0
   assertion to `EXIT:1`. Lava-factory/fluid/oil/coffee/ferment legs stay green in the same run.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Auto-Breaker/
   Auto-Placer blocks (which would unblock the fluid pair's own crafts), break-state carries.
+
+## Slice 25 (0.2.27, 2026-12-12) — the XP Solidifier
+
+**Family / gap line** (slice 24's `## Next slice (0.2.27)` above): the XP Solidifier,
+gating its orb-enumeration/removal and slot surfaces at `11cd443` first. The jar
+inventory (15 entries: blockstate, block/item models, side/top textures, GUI texture,
+item texture, loot table, craft, five classes) and the upstream sources at `cd9d9c63`
+(`TileEntityXPSolidifier.java:137-190`, `ItemSolidifiedExperience.java:26,33-58`,
+`BlockXPSolidifier.java:29`) were read before any code; the gate log is
+`evidence/actuallyadditions/repin-11cd443/gate-xpsolidifier-0.2.27.log`.
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-xpsolidifier.md`.
+
+### Gate verdicts (pin 11cd443) — every core part OPEN, no blocked(symbol)
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| orb enumeration in the ±5 box | `LevelRef::entities_in(host, min, max)` | SDK generated host `:1855`; reconstructor precedents `src/support.rs:1446` | **open** |
+| orb type filter | `EntityRef::kind(host)` → `EntityTypeKey::id(host)` | generated `:578`, `:1534` | **open** (`minecraft:experience_orb`) |
+| orb value | entity NBT `Value` via `EntityRef::nbt` — no typed orb read exists (grep: no orb-value fn) | generated `:1116`; pin `orb_data_tests.rs:35` writes `Value:3s` | **open** (Short/Int/Byte/Long spellings read) |
+| orb removal | `EntityRef::discard(host)` | generated `:1343` ("Removes the entity with no death and no loot") | **open** |
+| redstone-powered stop | `LevelRef::has_neighbor_signal` | generated `:2012`; oil precedent | **open** |
+| BE tick + slot read/write | `BlockEntityPart::block_entity_tick`, `event.entity.items` | press precedent | **open** |
+| container (2 slots) | `Registrar::block_container` | press/coffee precedents | **open** |
+| info/take readout | `status_line` arm + `xp::take_block` (coffee's route) | `src/support.rs`, `src/coffee.rs:403` | **open** |
+| item use → points | `PlayerRef::give_experience_points`, `EntityRef::is_shift_key_down`, `PlayerRef::is_creative` | generated `:4968`, `:948`, `:4451` | **open** |
+| comparator | `BlockPart::has_analog_output`/`analog_output` mirror (oil/fluid pattern) | `TileEntityInventoryBase.java:73` (inventory fill) | **open** |
+| FE buffer | — | upstream declares none (`TileEntityInventoryBase`, no `CustomEnergyStorage` in the tile) | **open as absent-by-design** |
+| `FromSolidified` orb exclusion | — | the item grants points directly at the default config (`solidXPOrbs` false, `CommonConfig.java:123`), so no orb this port spawns carries the flag | **absent-by-design** (config deviation below) |
+| GUI button (player XP → banked) | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** — recorded, not faked |
+
+### Behaviour (from the artefact)
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 0 output, 1 melt input; automation accepts only slot 1 (`getAcceptor:194`) | `block_container` 2 slots, inputs `[1]`, outputs `[0]`, faces `[1]` (`src/xp.rs::container`) |
+| bank → slot 0 | amount stacks into slot 0 up to 64 (`:141-155`) | `runtime::XpSolidifier::bank_to_output`; only a solidified stack grows (defect fix below) |
+| orb pickup | while `!isRedstonePowered`, orbs in `pos-5 .. pos+1+5` discard into `singlePointAmount`; at ≥ 8 they bank whole items and the remainder resets (`:157-174`) | `absorb_orbs(powered, values)`; values read from each orb's NBT `Value`, discard first, absorb only on a successful discard |
+| melt | slot-1 solidified items melt into `amount` within `Integer.MAX_VALUE` headroom (`:176-184`) | `runtime::XpSolidifier::melt` |
+| item use | 8 points a use, whole stack when sneaking, creative keeps the stack; default config grants points, no orb (`ItemSolidifiedExperience.java:33-58`) | `solidified_use` + `SolidifiedPart::use_item` (`give_experience_points`); sneak whole-stack is unit-tested, the plain use is proven in game |
+| comparator | inventory fill signal (`TileEntityInventoryBase:73`) | `runtime::inventory_signal` over the two slots; info line + analog mirror publish |
+| saved state | `Amount`/`SinglePointAmount` in the syncable NBT (`:118-122`) | `amount`/`points` ints in the BE compound |
+| block props | `defaultPickProps(2.5, 10)` — stone copy, stone sound (`BlockXPSolidifier.java:29`) | furnace template (the Canola Press's route: its jar blockstate is the same single `""` variant), hardness 2.5, resistance 10, stone sounds; pickaxe tag member (`BlockTagsGenerator.java:98`) |
+| own craft | keys on `advanced_coil` + `empowered_diamatine_crystal_block` | **not carried** — ids this package does not ship (dead data, as slices 23/24) |
+
+### Upstream defects fixed
+
+- **Slot 0 growth mints count onto foreign stacks.** `serverTick:148-154` grows *whatever*
+  stack stands in slot 0 (`stack.grow(toAdd)`) without checking it is Solidified
+  Experience, so a foreign stack a player leaves in the output slot gains free count
+  while the bank drains. The port grows only a solidified stack (`bank_to_output` takes
+  `slot0: Option<(is_solidified, count)>` and moves 0 for a foreign stack) and records
+  the deviation here rather than reproducing the mint. Pinned by
+  `the_xp_solidifier_banks_into_the_output_and_never_grows_a_foreign_stack` and the
+  in-game stick refusal (a stick click leaves `in empty` and nothing banked).
+
+### TDD
+
+- RED: `sdk-test-red-xpsolidifier.log`, exit 101, **140 passed / 7 failed** — named
+  `todo!()` failures for absorb, powered absorb, bank-to-output, melt, restored clamp,
+  item use and the comparator signal.
+- GREEN: **150 passed, 0 failed** (140 + 7 `runtime::` XP rules + 3 `src/xp.rs` glue
+  tests), `Compiling actuallyadditions v0.2.27` — `sdk-test-0.2.27.log`.
+  Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0; recipe-keys exit 0
+  (`8 recipe(s), 42 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.27.log`, 0.2.27)
+
+```
+  after the 3-point orb: Experience Solidifier at 0,100,-30: banked 0 (comparator 0, points 3, out empty, in empty, powered off, t=21670) (orbs=0)
+  after the crossing orb: Experience Solidifier at 0,100,-30: banked 0 (comparator 1, points 0, out actuallyadditions:solidified_experience x2, in empty, powered off, t=21688) (orbs=0)
+  take: took actuallyadditions:solidified_experience x2 from actuallyadditions:xp_solidifier at 0,100,-30 slot 0 into player slot 0
+  after the take: Experience Solidifier at 0,100,-30: banked 0 (comparator 0, points 0, out empty, in empty, powered off, t=21716)
+  points before use: level=0 points=0 (held: {"item":"actuallyadditions:solidified_experience","count":2})
+  after one use: level=1 points=1 (held: {"item":"actuallyadditions:solidified_experience","count":2})
+  outside orb after 30 ticks: orbs=1
+  powered rig: Experience Solidifier at 10,100,-30: banked 0 (comparator 0, points 0, out empty, in empty, powered on, t=21920)
+  orbs while powered: 2 (the outside one and this one)
+  after unpowering: Experience Solidifier at 10,100,-30: banked 0 (comparator 1, points 0, out actuallyadditions:solidified_experience x2, in empty, powered off, t=21984) (orbs=1)
+  after the stick click: Experience Solidifier at 0,100,-30: banked 0 (comparator 0, points 0, out empty, in empty, powered off, t=22086)
+  after melting three: Experience Solidifier at 0,100,-30: banked 0 (comparator 1, points 0, out actuallyadditions:solidified_experience x3, in empty, powered off, t=22109) (orbs=1)
+```
+
+Exact accounting: 3 points banked as points only (no item, orb gone); +13 crosses to
+exactly two items (`points 0`, comparator 1, taken x2 → comparator 0); one item use from
+level 0/0 grants exactly 8 (level 1, 1 progress point, creative stack kept at x2); the
+outside orb survives every leg (`orbs=1` throughout); the powered machine absorbs nothing
+(`orbs=2`) and banks the waiting orb as x2 once unpowered; a stick is refused; three fed
+items melt into three outputs (taken x3). Counterfactual `SELFTEST=xp-solidifier`:
+`FAIL` + `EXIT:1` (`e2e-launcher-selftest-xp-solidifier-0.2.27.log`). Lava-factory/fluid/
+oil/coffee/ferment legs green in the same default run; the unmodded control still
+refuses the ids.
+
+### Harness facts measured while getting there
+
+1. **`xp query @s points` answers points into the current level, not the total**
+   (`(progress * needed(level)) as i32`, pin `commands/mod.rs` `cmd_experience`). The
+   first two runs read 3 -> 4 and 1 -> 2 for one solidified use, which looks like +1 and
+   is exactly +8 total (`needed(0) = 7`: 3+8=11 is level 1 + 4; 1+8=9 is level 1 + 2).
+   The leg now sets a known baseline (`xp set @s 0 points`) and reads level 1 + 1 point.
+   A Mending-first grant (the pin's `player_give_experience_points` follows
+   `ExperienceOrb.playerTouch`) was the first hypothesis and is refuted as the cause:
+   the inventory was scanned (0 mending hits) and cleared, and +1 persisted identically.
+2. **The feed stand needs its own floor.** `feed` teleports to `z-2` of the machine; this
+   leg's row is z=-30, so the stand at z=-32.5 fell to terrain and `look-at-block` failed
+   silently under `set -e` (no FAIL line, output suppressed). Floor patch added.
+3. **The e2e guard's idle limit is read from the slot process's environment**, not from
+   run-leg arguments: `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` must be exported to
+   `build-slot.sh e2e` itself (the first attempt died at the 900 s default mid-suite,
+   output redirected into the evidence log).
+4. **`cargo fmt` forwarded does not sync sources back.** The remote fmt run formatted its
+   copy only; the fix landed with a scoped-local (`BUILD_LOCAL=1`) fmt-fix lease, after
+   which the forwarded ladder's `cargo fmt --check` reads exit 0.
+
+### Ladder (0.2.27, slot `W25-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **150 passed, 0 failed** — `sdk-test-0.2.27.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.27.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.27.log` |
+| recipe keys | exit 0, `8 recipe(s), 42 craftable, 0 blocked` — `check-recipe-keys-0.2.27.log` |
+| package ×2 (scoped local) | **348,086 B**, 346 entries, byte-identical — `sdk-build{,-second}-0.2.27.log` |
+| check (scoped local) | `actuallyadditions 0.2.27 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.27.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.27.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game `native-11cd443-7fd4a2a3874a`) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.27.log` |
+| counterfactual | `SELFTEST=xp-solidifier` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-xp-solidifier-0.2.27.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (19 logs; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…`, removed again as in slices 20–24) and `actuallyadditions-e2e --strict` exit 0 (37 logs) |
+
+Artifact: `actuallyadditions.hmod`, **348,086 B**, sha256
+`c238035948cda4ce0c36a9de6fbba9849e32136261ef32db741ebd245e251064`, **346 entries** (0.2.26:
+333; +12 content files, +1 source file), no `Cargo.lock` packed (R9). Content carry
+reproducible: assemble + stamp rerun byte-identical (329 files).
+
+### Coverage (slice 25)
+
+| Family | State |
+|---|---|
+| xp_solidifier block + item, solidified_experience item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads both blocks; ids refused on the unmodded control |
+| orb absorption in ±5 box, sub-threshold banking, crossing conversion (remainder reset) | **tested** — 3-point and 13-point orbs in game (parsed `info` lines above); exact remainder rule unit-tested |
+| outside-box orb untouched | **tested** — `orbs=1` after every leg segment, machine unchanged |
+| redstone-powered stop, resume on unpower | **tested** — `powered on` reads, `orbs=2` while powered, x2 banked after unpower |
+| slot-0 output banking + `take` | **tested** — taken x2 / x2 / x3 through the harness slot |
+| melt slot 1 (slot-1 fed items become outputs) | **tested** — three fed items → `out x3`, `in empty`; foreign stick refused (`in empty`) |
+| slot-0 foreign-stack growth | **fixed defect** (see above) — unit-tested, never grows a foreign stack |
+| solidified item use (plain, creative-kept) | **tested** — level 0/0 → level 1 + 1 point for exactly 8 |
+| solidified item use (sneak whole-stack, survival spend) | **unit-tested** (`solidified_use`); no sneak-air leg in game |
+| comparator (inventory fill) | **tested** — info reads 1 at x2/x3 in slot 0, 0 empty; analog hook + mirror declared (wire read precedent: oil/fluid legs) |
+| GUI button (player XP → banked) | **blocked(no-single-player-mod-screen)** |
+| `solidXPOrbs` config (orb-spawning use) | **not ported** — no config surface at this pin for this port; the shipped default (grant points) is upstream's default (false) |
+| own craft (solidifier) | **not carried** — keys on `advanced_coil` / `empowered_diamatine_crystal_block`, not shipped |
+| break-state carry | **not ported** — deviation recorded; restored clamp unit-tested |
+| everything 0.2.26 shipped (lava factory, fluid pair, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.27)
+
+> **0.2.27 — the XP Solidifier.** Two slots and no FE: while unpowered it absorbs every
+> experience orb in a ±5 box, banking points into whole Solidified Experience items at
+> 8 points each, and slot-1 items melt back into the bank; a redstone-powered machine
+> absorbs nothing and an outside orb is untouched. Using a solidified item grants its
+> 8 points (the whole stack when sneaking), computed from the comparator's inventory
+> fill. Package: 346 entries, **348,086 B**, sha256 `c2380359…064`; check and fits
+> exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=xp-solidifier` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.28)
+
+**Family:** the **Auto-Breaker and Auto-Placer** blocks (`actuallyadditions:breaker` /
+`actuallyadditions:placer`) — the pair every recent slice names as out of scope because
+their crafts would unblock the fluid pair's own recipes (slice 23's `## Next slice`
+line, carried through slices 24/25 "Out of scope").
+
+- **Gap line** (slice 20, "Out of scope", via slices 23–25): *"the Auto-Breaker/Auto-Placer
+  blocks (which would unblock the fluid pair's own crafts)"*. Slice 25 closes slice 20's
+  machine remainder (Oil 0.2.24, fluid pair 0.2.25, Lava Factory 0.2.26, XP Solidifier
+  0.2.27); the Breaker/Placer are the next machine-shaped blocks in the jar.
+- **Gate first:** read `TileEntityBreaker`/`TileEntityPlacer` (shared `BlockBreaker`
+  class) and `ActuallyBlocks.BREAKER/PLACER` at `cd9d9c63`; surfaces to confirm at
+  `11cd443` first, each `blocked(<symbol>)` if absent: breaking the faced block with
+  drops from a tick (players-only destroy routes at this pin are the known risk —
+  `blocked(destroy_block...)` if no non-player break surface exists), placing the held
+  block item, item-entity/drop handling, redstone pulse/level rules, facing state.
+- **In-game assertion that can fail:** place a breaker facing a stone block, pulse it,
+  assert the stone is gone and its drop entity exists (parsed via `ctl block` +
+  `ctl entities`); differential: the same breaker unpowered/leveled wrong keeps the
+  stone; placer: feed one block item, pulse, assert the faced cell holds that block and
+  the slot emptied. `SELFTEST=breaker-placer` flips an assertion to `EXIT:1`.
+  Lava/XP/fluid/oil/coffee/ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the fluid pair's
+  own crafts if the breaker/placer pieces still key on unshipped ids, break-state carries.

@@ -12,6 +12,7 @@
     "actuallyadditions:fluid_collector",
     "actuallyadditions:fluid_placer",
     "actuallyadditions:lava_factory_controller",
-    "actuallyadditions:lava_factory_casing"
+    "actuallyadditions:lava_factory_casing",
+    "actuallyadditions:xp_solidifier"
   ]
 }
