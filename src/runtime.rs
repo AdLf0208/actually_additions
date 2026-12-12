@@ -1860,6 +1860,105 @@ pub fn inventory_fill_signal(counts: &[u32], max_stack: u32) -> i32 {
     ((fill / counts.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
 }
 
+/// The Long-Range Breaker's range (`TileEntityLongRangeBreaker.RANGE`, `cd9d9c63`): cells
+/// 1..=8 in front of the machine. The booklet names the same span ("up to <range> blocks").
+pub const LONG_RANGE_BLOCKS: usize = 8;
+/// FE one block broken costs (`ENERGY_USE = 5`, charged per block actually broken).
+pub const LONG_RANGE_ENERGY_USE: i32 = 5;
+/// The firing gate upstream checks before the walk starts (`storage >= ENERGY_USE * RANGE`):
+/// below 40 FE the machine fires nothing at all, however many blocks it could afford.
+pub const LONG_RANGE_FIRE_ENERGY: i32 = LONG_RANGE_ENERGY_USE * LONG_RANGE_BLOCKS as i32;
+/// Its buffer (`CustomEnergyStorage(10000, 20, 0)`): 10,000 FE, 20 a call in, nothing out.
+pub const LONG_RANGE_CAPACITY: i32 = 10_000;
+/// Its per-call insert limit (the same storage's `maxReceive`).
+pub const LONG_RANGE_MAX_INSERT: i32 = 20;
+
+/// One cell of the range walk, as the glue surveyed it (`TileEntityLongRangeBreaker.doWork`):
+/// empty (air/fluid-empty), standing (unbreakable, a liquid, or a refused harvest), or
+/// breakable carrying the drops its tool preview rolled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LongRangeCell<'a> {
+    /// Nothing there to break; the walk steps over it and charges nothing.
+    Empty,
+    /// A block the walk leaves standing (destroy speed -1, a liquid, no harvest).
+    Standing,
+    /// A breakable block dropping these (item, count) pairs when it fits the slots.
+    Drops(&'a [(&'a str, u32)]),
+}
+
+/// The walk's verdict: the cell indices (0-based from the machine) to break, in order, and
+/// the FE they cost — exactly `LONG_RANGE_ENERGY_USE` per broken block.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LongRangeWalk {
+    pub broken: Vec<usize>,
+    pub spent: i32,
+}
+
+/// The Long-Range Breaker's `doWork` walk as a pure rule (`TileEntityLongRangeBreaker.java:96-121`
+/// at `cd9d9c63`): the firing needs `LONG_RANGE_FIRE_ENERGY` stored before anything moves;
+/// then cells 1..=8 are visited in order, empty and standing cells are stepped over with no
+/// charge, and a breakable cell breaks only while the slots (including this firing's earlier
+/// drops) hold its drops, charging `LONG_RANGE_ENERGY_USE` for that block alone.
+#[must_use]
+pub fn long_range_walk(
+    energy: i32,
+    slots: &[Option<(&str, u32)>],
+    cells: &[LongRangeCell<'_>],
+    max_stack: u32,
+) -> LongRangeWalk {
+    if energy < LONG_RANGE_FIRE_ENERGY || max_stack == 0 {
+        return LongRangeWalk::default();
+    }
+    // The simulated slots evolve as this firing's drops land, so a later cell is judged
+    // against the room earlier cells left (upstream's canAddAll over the live inventory).
+    let mut room: Vec<Option<(&str, u32)>> = slots.to_vec();
+    let mut walk = LongRangeWalk::default();
+    for (index, cell) in cells.iter().take(LONG_RANGE_BLOCKS).enumerate() {
+        let LongRangeCell::Drops(drops) = cell else {
+            continue;
+        };
+        if !breaker_can_add(&room, drops, max_stack) {
+            continue;
+        }
+        for &(item, count) in *drops {
+            let mut remaining = count;
+            // Merge into same-item stacks first, then spend empty slots (canAddAll's order).
+            for held in room.iter_mut() {
+                if remaining == 0 {
+                    break;
+                }
+                if let Some((held_item, held_count)) = held
+                    && *held_item == item
+                {
+                    let moved = max_stack.saturating_sub(*held_count).min(remaining);
+                    *held_count += moved;
+                    remaining -= moved;
+                }
+            }
+            for held in room.iter_mut() {
+                if remaining == 0 {
+                    break;
+                }
+                if held.is_none() {
+                    let moved = max_stack.min(remaining);
+                    *held = Some((item, moved));
+                    remaining -= moved;
+                }
+            }
+            debug_assert_eq!(remaining, 0, "can_add just proved the room for {item}");
+        }
+        walk.broken.push(index);
+        walk.spent += LONG_RANGE_ENERGY_USE;
+    }
+    walk
+}
+
+/// The Long-Range Breaker's restored buffer: clamped into `0..=LONG_RANGE_CAPACITY`.
+#[must_use]
+pub fn restored_long_range_energy(energy: i32) -> i32 {
+    clamp_energy(energy, LONG_RANGE_CAPACITY)
+}
+
 /// The Lava Factory Controller's buffer (`CustomEnergyStorage(300000, 2000, 0)`,
 /// `TileEntityLavaFactoryController.java:32` at `cd9d9c63`).
 pub const LAVA_FACTORY_CAPACITY: i32 = 300_000;
@@ -5038,6 +5137,84 @@ mod tests {
         );
         assert_eq!(inventory_fill_signal(&[], 64), 0);
         assert_eq!(inventory_fill_signal(&[64; 9], 0), 0);
+    }
+
+    #[test]
+    fn the_long_range_walk_needs_forty_fe_before_it_moves() {
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        let cells = [
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+        ];
+        // 39 FE could afford seven blocks, but upstream's gate is on the whole range:
+        // nothing fires (TileEntityLongRangeBreaker.doWork's outer if).
+        let walk = long_range_walk(39, &empty, &cells, 64);
+        assert!(walk.broken.is_empty(), "39 FE fires nothing: {walk:?}");
+        assert_eq!(walk.spent, 0);
+        // At the gate the wall breaks in order at 5 FE a block, not 40 up front.
+        let walk = long_range_walk(LONG_RANGE_FIRE_ENERGY, &empty, &cells, 64);
+        assert_eq!(walk.broken, [0, 1, 2]);
+        assert_eq!(walk.spent, 3 * LONG_RANGE_ENERGY_USE);
+    }
+
+    #[test]
+    fn the_long_range_walk_steps_over_air_and_unbreakable_without_charging() {
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        let cells = [
+            LongRangeCell::Empty,
+            LongRangeCell::Standing,
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+            LongRangeCell::Empty,
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+        ];
+        let walk = long_range_walk(100, &empty, &cells, 64);
+        assert_eq!(
+            walk.broken,
+            [2, 4],
+            "the walk does not stop at a gap or a wall it cannot take"
+        );
+        assert_eq!(walk.spent, 2 * LONG_RANGE_ENERGY_USE);
+    }
+
+    #[test]
+    fn the_long_range_walk_never_reaches_past_eight_cells() {
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        let cells = [LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]); 12];
+        let walk = long_range_walk(LONG_RANGE_CAPACITY, &empty, &cells, 64);
+        assert_eq!(walk.broken.len(), LONG_RANGE_BLOCKS);
+        assert_eq!(walk.broken.last(), Some(&(LONG_RANGE_BLOCKS - 1)));
+        assert_eq!(walk.spent, 8 * LONG_RANGE_ENERGY_USE);
+    }
+
+    #[test]
+    fn the_long_range_walk_applies_the_room_gate_as_it_goes() {
+        // One empty slot: the first cell's 63 cobblestone fill it partly, the second cell of
+        // the same item fits by merging to 64, a foreign drop does not — and indices stay
+        // ordered. (A full 64 stack has no merge room: the next cobblestone is refused.)
+        let mut slots: [Option<(&str, u32)>; 9] = [Some(("minecraft:stone", 64)); 9];
+        slots[8] = None;
+        let cells = [
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 63)]),
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+            LongRangeCell::Drops(&[("minecraft:dirt", 1)]),
+            LongRangeCell::Drops(&[("minecraft:cobblestone", 1)]),
+        ];
+        let walk = long_range_walk(100, &slots, &cells, 64);
+        assert_eq!(walk.broken, [0, 1]);
+        assert_eq!(walk.spent, 2 * LONG_RANGE_ENERGY_USE);
+        // A full inventory refuses every cell even fully charged.
+        let full = [Some(("minecraft:stone", 64)); 9];
+        let walk = long_range_walk(100, &full, &cells, 64);
+        assert!(walk.broken.is_empty());
+        assert_eq!(walk.spent, 0);
+    }
+
+    #[test]
+    fn a_restored_long_range_energy_clamps_into_its_buffer() {
+        assert_eq!(restored_long_range_energy(-5), 0);
+        assert_eq!(restored_long_range_energy(40), 40);
+        assert_eq!(restored_long_range_energy(99_999), LONG_RANGE_CAPACITY);
     }
 
     #[test]

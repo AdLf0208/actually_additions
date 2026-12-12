@@ -2789,6 +2789,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::xp::XP_SOLIDIFIER
         && kind != crate::breakerplacer::BREAKER
         && kind != crate::breakerplacer::PLACER
+        && kind != crate::longbreaker::LONG_RANGE_BREAKER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2916,6 +2917,22 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             t,
         );
     }
+    if kind == crate::longbreaker::LONG_RANGE_BREAKER {
+        let owned: Vec<Option<(String, u32)>> = (0..9).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        let (state, energy) = crate::longbreaker::read_lb(&saved);
+        return crate::longbreaker::line(
+            pos,
+            &state,
+            energy,
+            &texts,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
     if kind == crate::coffee::COFFEE_MACHINE {
         let slots = [slot(0), slot(1), slot(2)];
         let texts = slots
@@ -3025,7 +3042,9 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 Some(crate::xp::XP_SOLIDIFIER) => {
                     crate::xp::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0))
                 }
-                Some(crate::breakerplacer::BREAKER) | Some(crate::breakerplacer::PLACER) => {
+                Some(crate::breakerplacer::BREAKER)
+                | Some(crate::breakerplacer::PLACER)
+                | Some(crate::longbreaker::LONG_RANGE_BREAKER) => {
                     crate::breakerplacer::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0))
                 }
                 _ => crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0)),
@@ -3058,6 +3077,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
         && kind != crate::lavafactory::CONTROLLER
+        && kind != crate::longbreaker::LONG_RANGE_BREAKER
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
     }

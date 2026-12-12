@@ -131,7 +131,7 @@ pub fn placer_container() -> ModContainer {
 // ---------------------------------------------------------------------------
 
 /// A saved int, 0 when absent or of another type.
-fn int(saved: &Tag, key: &str) -> i32 {
+pub(crate) fn int(saved: &Tag, key: &str) -> i32 {
     match saved.get(key) {
         Some(Tag::Int(value)) => *value,
         _ => 0,
@@ -139,7 +139,7 @@ fn int(saved: &Tag, key: &str) -> i32 {
 }
 
 /// Write one int into a saved compound.
-fn set_int(saved: &mut Tag, key: &str, value: i32) {
+pub(crate) fn set_int(saved: &mut Tag, key: &str, value: i32) {
     if let Tag::Compound(nbt) = saved {
         nbt.insert(key.into(), Tag::Int(value));
     }
@@ -214,7 +214,11 @@ pub(crate) fn line(
 // ---------------------------------------------------------------------------
 
 /// What slot `index` holds, as the readout and the room check name it.
-fn slot_text(host: &dyn Host, items: &[Option<ItemStack>], index: usize) -> Option<(String, u32)> {
+pub(crate) fn slot_text(
+    host: &dyn Host,
+    items: &[Option<ItemStack>],
+    index: usize,
+) -> Option<(String, u32)> {
     items
         .get(index)
         .and_then(Option::as_ref)
@@ -235,7 +239,7 @@ fn faced_cell(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<(LevelR
 
 /// Add `drops` to the slot stacks, merging stackable-with stacks first (components included),
 /// then empty slots. Returns whatever did not fit, as stacks.
-fn add_drops(
+pub(crate) fn add_drops(
     host: &dyn Host,
     items: &mut [Option<ItemStack>],
     drops: Vec<ItemStack>,
@@ -480,7 +484,7 @@ fn toggle_pulse(
 /// Insert `held` into the first slot that takes it, keeping the caller's own stack
 /// (components included) and taking the amount from the hand first so a slot never gains
 /// items that were not paid for (the XP Solidifier's route).
-fn insert_from_hand(
+pub(crate) fn insert_from_hand(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
@@ -585,7 +589,7 @@ pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) ->
     let Some(kind) = level.block(&*host, pos).map(|key| key.id(&*host)) else {
         return "no block".to_owned();
     };
-    if kind != BREAKER && kind != PLACER {
+    if kind != BREAKER && kind != PLACER && kind != crate::longbreaker::LONG_RANGE_BREAKER {
         return format!(
             "{kind} at {},{},{} has no take slot",
             pos[0], pos[1], pos[2]

@@ -39,6 +39,7 @@ pub mod coffee;
 pub mod empowerer;
 pub mod fluid;
 pub mod lavafactory;
+pub mod longbreaker;
 pub mod oil;
 pub mod press;
 pub mod runtime;
@@ -84,6 +85,10 @@ impl Hooks for Mod {
         // one shared tile firing on a 15-tick cycle or on redstone rising edges after the
         // torch toggle.
         breakerplacer::declare(registrar);
+        // Slice 27 (0.2.29): the Long-Range Breaker — the same nine slots and redstone
+        // toggle, an eight-cell range walk, and a 10,000 FE buffer (20 in / nothing out)
+        // charging 5 FE per block broken behind a 40 FE firing gate.
+        longbreaker::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

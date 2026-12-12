@@ -138,6 +138,11 @@ SOLIDIFIED_EXPERIENCE = "solidified_experience"
 # recorded remainder.
 BREAKER = "breaker"
 PLACER = "placer"
+# Slice 27 (0.2.29): the Long-Range Breaker (`BlockLongRangeBreaker`, nine slots, a
+# 10,000 FE buffer at 20 FE a call in, `RANGE = 8`, `ENERGY_USE = 5` a block). Its own
+# craft keys on the Auto-Breaker and `void_crystal` — an Empowerer-chain id this package
+# does not ship — so that craft is deliberately NOT carried, as for the breaker/placer.
+LONG_RANGE_BREAKER = "long_range_breaker"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -890,6 +895,53 @@ def main() -> None:
             )
             + "\n",
         )
+    # The Long-Range Breaker (slice 27, 0.2.29): the jar's blockstate, models, its extended
+    # front/side textures and its plain self-drop loot table (no component copy upstream),
+    # with an end_rod declaration like the breaker pair's (`defaultPickProps()`, six facings).
+    # Its own craft is not carried (see the constant above).
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{LONG_RANGE_BREAKER}.json",
+            assets / f"{source}/{LONG_RANGE_BREAKER}.json",
+        )
+    for texture in (
+        "block_breaker_front_extended.png",
+        "block_breaker_side_extended.png",
+    ):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    copy(
+        CARRY / f"data/actuallyadditions/loot_table/blocks/{LONG_RANGE_BREAKER}.json",
+        data / f"loot_table/blocks/{LONG_RANGE_BREAKER}.json",
+    )
+    write(
+        data / f"horizon/block/{LONG_RANGE_BREAKER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:end_rod",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:stone",
+                },
+                "shapes": {
+                    "property": "facing",
+                    "values": {
+                        facing: [[0, 0, 0, 1, 1, 1]]
+                        for facing in ("down", "up", "north", "south", "west", "east")
+                    },
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # The fluid pair's own crafts (slice 23's remainder, closed by this slice): `BFB` /
     # `BPB` with a bucket each side and the breaker/placer in the middle.
     for fluid_recipe in (FLUID_COLLECTOR, FLUID_PLACER):
@@ -1018,6 +1070,7 @@ def main() -> None:
                         XP_SOLIDIFIER,
                         BREAKER,
                         PLACER,
+                        LONG_RANGE_BREAKER,
                     )
                 ]
             },
@@ -1372,7 +1425,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}"],
             },
             indent=2,
         )

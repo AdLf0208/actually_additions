@@ -5713,33 +5713,227 @@ Skills: superpowers/using-superpowers,writing-plans,test-driven-development,syst
 > byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=breaker-placer`
 > `FAIL`/`EXIT:1`.
 
-## Next slice (0.2.29)
+## Slice 27 (0.2.29, 2026-12-12) — the Long-Range Breaker
 
-**Family:** the **Long-Range Breaker** (`actuallyadditions:long_range_breaker`) — the
-breaker family member the jar ships beside this slice's pair (`TileEntityLongRangeBreaker`,
-`BlockLongRangeBreaker`, `ContainerDirectionalBreaker`), whose booklet line reads: it works
-like a normal Breaker but breaks up to a ranged number of blocks in front of it, per block
-broken it uses CF, and the torch toggles the same two redstone modes.
+**Family / gap line** (slice 26's `## Next slice (0.2.29)` above): the Long-Range Breaker
+(`actuallyadditions:long_range_breaker`), gating its range-walk stopping rules and per-block
+FE surface at `11cd443` first. Jar inventory per block: blockstate with six `facing`
+variants, block/item models, `items` entry, `block_breaker_front_extended` /
+`block_breaker_side_extended` textures, plain self-drop loot table, shaped craft
+(`AAA` breaker over `void_crystal`). Upstream sources at `cd9d9c63` read before any code
+(`TileEntityLongRangeBreaker.java:39-157`, `BlockLongRangeBreaker.java:27-52`,
+`ContainerDirectionalBreaker.java`, booklet `longRangeBreaker.text.1`); gate log
+`evidence/actuallyadditions/repin-11cd443/gate-longbreaker-0.2.29.log`.
 
-- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Long-Range
-  Breaker"* beside the shipped Breaker/Placer; slice 26's gate measured the non-player
-  break surface open at `11cd443`, which this family reuses at range.
-- **Why it fits `machines`:** one directional block entity sharing this slice's tile
-  shape, extended by a range walk and an FE cost per block broken (the booklet's CF line);
-  the pin's FE buffer surface (API 142 precedents across this port) and
-  `LevelRef::destroy_block` are both proven.
-- **Gate first:** read `TileEntityLongRangeBreaker` + `BlockLongRangeBreaker` +
-  `ContainerDirectionalBreaker` at `cd9d9c63` and the jar's blockstate/models/loot/craft;
-  surfaces to confirm at `11cd443`: the range walk's stopping rules (air, unbreakable,
-  the Nth-wall sequence-break rule the booklet names), the FE buffer declaration and its
-  per-block cost, and whether the faced-line drops merge into the same nine slots under
-  the same room gate. Each absent part is `blocked(<symbol>)` per part.
-- **In-game assertion that can fail:** a wall of three stones in front of a charged
-  Long-Range Breaker loses exactly the blocks its range and FE afford — parsed cells air
-  in order, drops collected in slot order, FE spent exactly per block upstream charges —
-  with an undercharged differential (FE for fewer blocks) stopping early and a
-  `SELFTEST=long-range-breaker` flipping the break assertion to `EXIT:1`. The 0.2.28
-  breaker/placer, XP, lava, fluid, oil, coffee and ferment legs stay green in the same run.
-- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), Phantom
-  Breaker/Placer (needs phantomface linkage), break-state carries, the craft if its keys
-  still name unshipped ids.
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-longbreaker.md`.
+
+### Gate verdicts (pin 11cd443) — every core part OPEN
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| powered read | `LevelRef::has_neighbor_signal` | generated host `:2012` | **open** |
+| facing read / placement | `LevelRef::block_property(..,"facing")`; `BlockPart::state_for_placement` | slice-26 breaker precedents in-port | **open** |
+| non-player break with drops, per walked cell | `LevelRef::destroy_block(host,pos,drop,tool,collect)` | generated host `:2344`; slice 26 proven in game | **open** |
+| drop preview for the room gate | `LevelRef::block_drops(host,pos,tool,entity)` | generated host `:2480` | **open** |
+| unbreakable gate | `BlockStates::destroy_speed` (-1 = unbreakable) | slice-26 usage | **open** |
+| FE buffer | `Registrar::block_energy` (`ModEnergyBuffer`) | vocab `containers.rs:241`; in-port crusher precedent | **open** |
+| FE charging (harness) | `/actuallyadditions charge` through the capability | in-port harness command, allowlisted for this block | **open** |
+| slots / container | `event.entity.items`; `Registrar::block_container` | slice-26 `breaker_container()` reused | **open** |
+| pulse toggle click | `BlockPart::use_item_on` with held `minecraft:redstone_torch` | slice-26 breaker, proven in game | **open** |
+| comparator | `has_analog_output`/`analog_output` + `support::publish_analog_value` | inventory fill (base tile, no override) | **open** |
+| GUI screen | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (from the artefact)
+
+`TileEntityLongRangeBreaker.doWork` (`cd9d9c63:96-121`) is **not** "break the first N blocks
+and stop": the whole firing is gated on `storage >= ENERGY_USE * RANGE` (40 FE) first, then
+cells 1..=8 ahead (`getDirectionByPistonRotation` is the block's `FACING`) are visited in
+order. A cell breaks when it is non-empty, its destroy speed is > -1, the fake-AIOT harvest
+chance passes and `StackUtil.canAddAll` holds its drops — and only then is 5 FE charged, for
+that block alone. Air, unbreakable and refused cells are stepped over with no charge, so a
+firing can break a block behind a bedrock or an air gap, and a 39 FE buffer (enough for
+seven blocks at 5 FE) fires nothing at all. The booklet's line matches: "Per block broken,
+it uses <rf> CF".
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 9, max stack 64, manual-only acceptor (`TileEntityLongRangeBreaker:48,124-126`) | slice 26's `breaker_container()`; player click inserts, automation cannot (`src/longbreaker.rs::declare`) |
+| buffer | `CustomEnergyStorage(10000, 20, 0)` (`:43`) | `block_energy` 10,000 / 20 in / 0 out, all faces; tick spends the saved `energy` int |
+| firing gate | `stored >= 5 * 8` before the walk (`:97`) | `runtime::LONG_RANGE_FIRE_ENERGY`; 39 FE proven inert, 40 FE proven at the edge |
+| walk | cells 1..8 in order, skip empty/unbreakable/refused, 5 FE per break (`:101-119`) | `runtime::long_range_walk` over surveyed cells; survey previews drops with the AIOT tool, execution breaks in order |
+| cycle / pulse | 15-tick countdown while unpowered in level mode; `activateOnPulse → doWork` (`:79-88,137-140`) | slice 26's `BreakerPlacer::tick` reused; torch click toggles (proven) |
+| levels/facing | `FullyDirectionalBlock`, six facings, placement opposite the look (`BlockLongRangeBreaker`) | end_rod template + `state_for_placement` |
+| comparator | inventory fill (`TileEntityInventoryBase.getComparatorStrength`, no override here) | `inventory_fill_signal` over the nine slots |
+| saved state | `Energy` to the block save; `CurrentTime` sync-only | `energy` + `cycle`/`pulse`/`redstone` ints in the BE compound, clamped on read/restore |
+| block props | `defaultPickProps()` — stone copy, strength 1.5/10, stone sound | end_rod declaration, hardness 1.5, resistance 10, stone sounds; pickaxe tag member |
+| own craft | `AAA` breaker over `void_crystal` | **not carried** — `void_crystal` is not shipped (dead data, as slices 23–26) |
+| break carry | loot is a plain self-drop, no component copy | nothing added to the break allowlist: a broken breaker loses its FE, upstream's own behaviour; the restored clamp is unit-tested and ready |
+
+### Upstream defects fixed
+
+- **Each walked cell's drops are computed with no tool.** `TileEntityLongRangeBreaker:106`
+  calls `Block.getDrops(state, level, pos, be)` — no tool — so tool-gated drops (stone ->
+  cobblestone, ores) roll empty, while `:107` gates each break on the fake player's
+  netherite AIOT passing the harvest check. The port passes the netherite pickaxe as the
+  tool to the pin's `destroy_block`/`block_drops` preview, so the promised drop is the
+  collected one — slice 26's fix, now at range. Pinned by
+  `the_long_range_walk_applies_the_room_gate_as_it_goes` and the in-game x5 collection below.
+- **Kept, not fixed:** the 40 FE whole-range gate. It is upstream's stated rule (the walk
+  simply does not run below it), so the port reproduces it exactly and the e2e proves both
+  sides of the boundary (39 FE inert, 40 FE firing on the edge) rather than "improving" it
+  into a per-block affordability check.
+
+### Deviations
+
+- **Survey-then-break.** Upstream previews each cell's drops just before breaking it; the
+  port surveys all eight cells (classification + drop preview) before the pure walk plans,
+  then executes the breaks in order. For the stone wall proven in game the previews and the
+  collected rolls agree; a cell whose drops would change because an earlier break in the
+  same firing moved it (falling blocks) is not re-previewed within the firing.
+- **Liquids are left standing** (slice 26's deviation, kept): a water/lava/bubble cell is a
+  standing cell — stepped over, no charge — rather than drained.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts, a torch
+  toggles, an empty hand reads the status, `/actuallyadditions charge` fills the buffer
+  through its capability and `/actuallyadditions take` is the harness slot route.
+- **Break-state carry:** upstream's loot copies nothing, so the port strips nothing and
+  carries nothing; the restored clamp (`restored_long_range_energy`,
+  `restored_breakerplacer`) is unit-tested.
+
+### TDD
+
+- RED: `sdk-test-red-longbreaker.log`, exit 101, **158 passed / 4 failed** — named `todo!()`
+  failures for the 40 FE gate, the step-over rule, the eight-cell cap and the evolving
+  room gate.
+- GREEN: **164 passed, 0 failed** (157 + 5 `runtime::` walk/clamp tests + 2
+  `src/longbreaker.rs` glue tests), `Compiling actuallyadditions v0.2.29` —
+  `sdk-test-0.2.29.log`. Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0;
+  recipe-keys exit 0 (`10 recipe(s), 44 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.29.log`, 0.2.29)
+
+```
+  charged walk: Long-Range Breaker at 40,100,-40: inv minecraft:cobblestone x5@0 (comparator 1, cycle 6/15, mode Deactivation, powered off, energy 75/10000 FE, t=23033) | cells 41=minecraft:air 42=minecraft:air 43=minecraft:air 44=minecraft:bedrock 45=minecraft:air 47=minecraft:air
+  after the torch click: Long-Range Breaker at 52,100,-40: inv empty (comparator 0, cycle 14/15, mode Pulse, powered off, energy 0/10000 FE, t=23135)
+  undercharged at 39 FE: Long-Range Breaker at 52,100,-40: inv empty (comparator 0, cycle 14/15, mode Pulse, powered off, energy 39/10000 FE, t=23215) | cell=minecraft:stone
+  at the 40 FE gate, pulse mode waiting: Long-Range Breaker at 52,100,-40: inv empty (comparator 0, cycle 14/15, mode Pulse, powered off, energy 40/10000 FE, t=23293) | cell=minecraft:stone
+  after the rising edge at the gate: Long-Range Breaker at 52,100,-40: inv minecraft:cobblestone x3@0 (comparator 1, cycle 14/15, mode Pulse, powered on, energy 25/10000 FE, t=23309) | cells 53=minecraft:air 54=minecraft:air 55=minecraft:air
+  range boundary: Long-Range Breaker at 64,100,-40: inv minecraft:cobblestone x1@0 (comparator 1, cycle 10/15, mode Deactivation, powered off, energy 95/10000 FE, t=23365) | cell8=minecraft:air cell9=minecraft:stone
+```
+
+Exact accounting: charged to 100 FE, one level-mode firing breaks the stones at cells
+1, 2, 3, the stone behind the bedrock at cell 4 and the stone behind the air gap at cell 6
+— exactly `cobblestone x5@0` (comparator 1), every broken cell read back air, the bedrock
+standing, and the buffer at exactly 75 (5 blocks × 5 FE). The pulse rig at 39 FE stands
+inert through 48 ticks (stone standing, energy 39), waits at exactly 40 FE with no edge,
+then one rising edge breaks its three stones for exactly 15 FE (40 -> 25, cells air).
+The range rig breaks cell 8 and leaves cell 9 standing (100 -> 95, x1@0). Counterfactual
+`SELFTEST=long-range-breaker`: `FAIL: SELFTEST long-range-breaker: the charged walk
+collected its five cobblestone drops (the real assertion); the flipped assertion 'the
+inventory stays empty' fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-long-range-breaker-0.2.29.log`). Breaker/placer/XP/
+lava/fluid/oil/coffee/ferment legs and the unmodded control green in the same default run.
+
+### Harness facts measured while getting there
+
+1. **`cargo fmt` forwarded does not sync sources back** (slice 26's measurement, again):
+   the fix landed with a scoped-local (`BUILD_LOCAL=1`) fmt-fix lease using
+   `--manifest-path` (the slot runner's local cwd is the campaign root), after which the
+   forwarded `cargo fmt --check` reads exit 0.
+2. **The e2e guard's idle limit is read from the slot process's environment**:
+   `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` exported to `build-slot.sh e2e` itself.
+3. **A full 64-stack has no merge room** — the walk's room-gate test first expected a
+   65th cobblestone to merge into a full stack; the simulation (and upstream's
+   `canAddAll`) refuse it. The test now fills 63 then merges 1 to 64.
+
+### Ladder (0.2.29, slot `W27-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **164 passed, 0 failed** — `sdk-test-0.2.29.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.29.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.29.log` |
+| recipe keys | exit 0, `10 recipe(s), 44 craftable, 0 blocked` — `check-recipe-keys-0.2.29.log` |
+| package ×2 (scoped local) | **381,807 B**, 374 entries, byte-identical — `sdk-build{,-second}-0.2.29.log` |
+| check (scoped local) | `actuallyadditions 0.2.29 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.29.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.29.log` |
+| launcher build (scoped local) | `native-11cd443-510c0bb4513f built and selected`, exit 0 — `launcher-build-0.2.29.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.29.log` |
+| counterfactual | `SELFTEST=long-range-breaker` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-long-range-breaker-0.2.29.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (23 logs including this slice's two copied into `repin-11cd443/`; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…`, removed again as in slices 20–26) and `actuallyadditions-e2e --strict` exit 0 (41 logs) |
+
+Artifact: `actuallyadditions.hmod`, **381,807 B**, sha256
+`039e091a6b626b0cd163da5680e0eb1a5014f169f33671f0394bf3056f041d7a`, **374 entries**
+(0.2.28: 365; +8 content files — blockstate/items/models/textures/loot/declaration — +1
+source file), no `Cargo.lock` packed (R9). Content carry reproducible: assemble + stamp
+rerun byte-identical (tree hash before/after equal).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Coverage (slice 27)
+
+| Family | State |
+|---|---|
+| long-range breaker block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at all three rigs; id refused on the unmodded control |
+| charged walk in order, past bedrock and air gap, exact FE | **tested** — cells 41/42/43/45/47 air, 44 bedrock standing, `cobblestone x5@0`, energy 100 -> 75 |
+| 40 FE firing gate (39 inert, 40 at the edge) | **tested** — 39 FE: stone stands, energy 39; pulse edge at 40: three stones, 40 -> 25 |
+| pulse toggle + rising edge (`activateOnPulse`) | **tested** — torch click -> `mode Pulse`, no free-run, edge fires once |
+| range boundary (cell 8 in, cell 9 out) | **tested** — cell 8 air, cell 9 stone, energy 100 -> 95 |
+| room gate across a firing (later cells judged on evolved slots) | **unit-tested** (`long_range_walk`); no full-inventory leg in game |
+| comparator (inventory fill) | **tested** — 1 at x5/x3/x1, 0 empty (info line); analog hook + mirror declared |
+| own craft (`breaker` + `void_crystal`) | **not carried** — `void_crystal` not shipped |
+| break-state carry (FE kept on the item) | **not ported** — upstream loot copies nothing; restored clamp unit-tested |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.28 shipped (breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.29)
+
+> **0.2.29 — the Long-Range Breaker.** The breaker's nine slots and redstone toggle,
+> extended by a range walk and an FE buffer (10,000 FE, 20 a call in): a firing needs at
+> least 40 FE stored, then breaks every breakable cell among the eight ahead — stepping
+> over air and unbreakable cells without charge, so a charged breaker breaks stones
+> behind a bedrock and a gap — at 5 FE per block broken. Its in-game proof is a wall of
+> five stones collected as exactly x5 cobblestone for exactly 25 FE, a 39 FE rig firing
+> nothing, its pulse edge at exactly 40 FE breaking three stones for 15 FE, and cell 8
+> breaking while cell 9 stands. Package: 374 entries, **381,807 B**, sha256
+> `039e091a…41d7a`; check, fits and the launcher build exit 0, two builds byte-identical,
+> gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=long-range-breaker` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.30)
+
+**Family:** the **Ranged Collector** (`actuallyadditions:ranged_collector`,
+`TileEntityRangedCollector` at `cd9d9c63:40-110`): six slots, `RANGE = 6` — every tick in
+level mode (not a 15-tick cycle: `serverTick` calls `activateOnPulse` whenever unpowered
+and not in pulse mode) it collects the alive, no-pickup-delay item entities in the ±6 cube
+its filter accepts and its slots hold (`getEntitiesOfClass(ItemEntity, AABB ±RANGE)`,
+`filter.check`, `canAddAll`, then `discard`), no FE buffer, the shared redstone toggle.
+The filter is `FilterSettings(12, true, false, false, false)` — twelve filter slots whose
+default mode the gate must read before promising any filtering behaviour.
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Ranged
+  Collector"* beside the shipped Long-Range Breaker; slice 27's gate measured every
+  break/buffer surface this family does not need, and the XP Solidifier (slice 25) already
+  reads entities in a box at this pin.
+- **Why it fits `machines`:** one block entity sharing the inventory-tile shape, extended
+  by an entity-box collection rule instead of a block walk; the pin's entity listing
+  (XP Solidifier precedent) is proven, and no FE surface is involved.
+- **Gate first:** read `TileEntityRangedCollector` + its block/container + `FilterSettings`
+  at `cd9d9c63` and the jar's blockstate/models/loot/craft; surfaces to confirm at
+  `11cd443`: item entities in a box (ids, counts, pickup delay), removing a collected item
+  entity (`discard` — or `blocked(<symbol>)` for that part alone), the filter's default
+  accept rule, and whether pickup-delay is readable at all. Each absent part is
+  `blocked(<symbol>)` per part.
+- **In-game assertion that can fail:** a dropped cobblestone inside the ±6 box is collected
+  (entity gone via `ctl entities`, slot reads `minecraft:cobblestone x1@0`) while the same
+  drop one block outside the box survives untouched; a powered rig collects nothing in
+  level mode and a pulse rig waits for its rising edge; `SELFTEST=ranged-collector` flips
+  the collection assertion to `EXIT:1`. The 0.2.29 long-range breaker, breaker/placer, XP,
+  lava, fluid, oil, coffee and ferment legs stay green in the same run.
+- **Out of scope:** the GUI and the filter screen (`blocked(no-single-player-mod-screen)`),
+  the Vertical Digger and Dropper if the collector's entity surface proves closed,
+  break-state carries, the craft if its keys still name unshipped ids.
