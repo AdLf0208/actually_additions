@@ -153,6 +153,15 @@
 #    x2 — while the placer sets its one fed stone block in the faced cell and spends it,
 #    and an occupied faced cell keeps its fed dirt; SELFTEST=breaker-placer inverts the
 #    drop assertion to `EXIT:1`;
+#  - (0.2.31) the Vertical Digger: every fifth tick while unpowered it mines one cell of
+#    the 5x5 shaft below at 650 FE a block (1,950 in ore-only mode), top layer
+#    raster-first, then down. Uncharged it stalls on its first cell; charged to exactly
+#    15,600 FE it removes the whole top layer (24 breakable cells past the bedrock
+#    centre, the coal ore's coal among the cobblestone) and stops at 0 FE with the
+#    next layer untouched and the out-of-range cells standing; a powered rig freezes
+#    (this tile has no pulse mode) and resumes unpowered; ore-only mode steps over
+#    stone for free and breaks only the ore at triple cost; SELFTEST=vertical-digger
+#    inverts the charged-shaft assertion to `EXIT:1`;
 #  - (0.2.29) the Long-Range Breaker: a 10,000 FE buffer, an eight-cell walk at 5 FE a
 #    block behind a 40 FE firing gate. Charged to 100 FE it breaks five stones past a
 #    bedrock and an air gap (100 -> 75 FE, x5@0); at 39 FE nothing fires, and at exactly
@@ -199,13 +208,16 @@
 # absorbed 16-point bank makes false; SELFTEST=breaker-placer flips the breaker drop assertion
 # ("the inventory stays empty"), which the collected cobblestone makes false;
 # SELFTEST=long-range-breaker flips the charged-walk drop assertion ("the inventory stays
-# empty"), which the five collected cobblestone make false.
+# empty"), which the five collected cobblestone make false; SELFTEST=ranged-collector
+# flips the whitelisted-drop assertion ("the inventory stays empty"), which the collected
+# cobblestone makes false; SELFTEST=vertical-digger flips the charged-shaft assertion
+# ("the inventory stays empty"), which the mined layer makes false.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -527,6 +539,38 @@ filter_cmd() { # filter_cmd X Y Z ITEM
         fi
     done
     echo "NO-FILTER $(jq -c '{chat,action_bar}' <<<"$out")"
+}
+# The Vertical Digger's parsed fields: the same inv/comparator/powered spellings as the
+# breaker's line, plus its walk cursor ("check X,Y,Z"), its ore-only mode ("ores on|off")
+# and its buffer ("energy E/200000 FE").
+vd_energy_of() { sed -nE 's/.*energy ([0-9]+)\/200000 FE.*/\1/p' <<<"$1"; }
+vd_check_of() { sed -nE 's/.*check ([^,]*,[^,]*,[^,]*),.*/\1/p' <<<"$1"; }
+vd_ores_of() { sed -nE 's/.* ores (on|off),.*/\1/p' <<<"$1"; }
+vd_line_of() { # vd_line_of X Z INPUT: the newest info line for the digger at X,100,Z
+    local line input=${3#NO-INFO }
+    line=$(jq -r '.chat[]?' <<<"$input" 2>/dev/null | grep -E "^Vertical Digger at $1,100,$2:" | head -1 || true)
+    if [ -z "$line" ]; then
+        line=$(printf '%s\n' "$input" | grep -oE "Vertical Digger at $1,100,$2: [^\"]*" | head -1 || true)
+    fi
+    printf '%s' "$line"
+}
+vd_info() { vd_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
+# ores_cmd X Y Z: flip the digger's ore-only mode through the harness command (the GUI
+# button's stand-in), waiting for a fresh reply.
+ores_cmd() { # ores_cmd X Y Z
+    local out line before
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "ores .* at $1,$2,$3:" | head -1 || true)
+    say "actuallyadditions ores $1 $2 $3"
+    for _ in $(seq 1 20); do
+        ctl wait 4 >/dev/null
+        out=$(ctl messages 20)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "ores .* at $1,$2,$3:" | head -1 || true)
+        if [ -n "$line" ] && [ "$line" != "$before" ]; then
+            echo "$line"
+            return
+        fi
+    done
+    echo "NO-ORES $(jq -c '{chat,action_bar}' <<<"$out")"
 }
 # rc_items ITEM CX CZ: item entities of ITEM inside the ±6 box centred at CX,100,CZ (the
 # collector's own box), counted from the player's entity list.
@@ -4021,6 +4065,119 @@ echo "  after the rising edge: $RCPULSELINE (cobble in its box=$(rc_items minecr
 [ -n "$RCOK" ] || fail "the rising edge did not sweep the pulse collector's drop into slot 0: $RCPULSELINE"
 ctl command "setblock $RC_PULSE 101 $RCZ minecraft:air" >/dev/null
 echo "  a fresh collector (empty whitelist) left its in-box drop standing; whitelisting cobblestone collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0); unwhitelisted dirt and the outside-box cobblestone waited untouched, a delayed x2 stack waited until its delay cleared and then landed x2@0; the powered rig swept nothing until unpowered, and the pulse rig swept once on its rising edge"
+
+echo "== the Vertical Digger: an uncharged rig stalls on its first cell, a charged one mines the top layer in raster order at 650 FE a block and stops at the layer below, a powered rig freezes (no pulse mode on this tile), and ore-only mode breaks only ores at triple cost (0.2.31) =="
+# TileEntityVerticalDigger (cd9d9c63): buffer CustomEnergyStorage(200000,2000,0), nine slots,
+# ENERGY_USE_PER_BLOCK=650 (x3 in ore-only mode), DEFAULT_RANGE=2. serverTick mines one cell
+# every fifth tick while unpowered: checkY starts at the layer under the machine, checkX/Z at
+# -range, advancing x, then z, then down a layer. mine() charges only for a block actually
+# broken whose drops fit; air/unbreakable/refused cells are stepped over free, and an
+# unpayable call (or drops that fit nowhere) stalls the walk on that cell. The tile overrides
+# neither isRedstoneToggle nor activateOnPulse, so a neighbour signal only freezes it — there
+# is no pulse mode to toggle. Three rigs on the row z=-60: the working shaft at x=0 (two stone
+# layers, a bedrock centre cell, a coal ore as the layer's last cell, stone one block past the
+# ±2 boundary on +x and +z), a powered rig at x=36, and an ore-only rig at x=54.
+VD=0; VD_PWR=36; VD_ORE=54; VDZ=-60
+ctl command "fill -4 98 $VDZ 4 99 $VDZ minecraft:stone" >/dev/null
+ctl command "fill -4 98 $((VDZ - 2)) 4 99 $((VDZ + 2)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((VDZ - 4)) 62 102 $((VDZ + 4)) minecraft:air" >/dev/null
+ctl command "fill 32 98 $VDZ 40 99 $VDZ minecraft:stone" >/dev/null
+ctl command "fill 32 98 $((VDZ - 2)) 40 99 $((VDZ + 2)) minecraft:stone" >/dev/null
+ctl command "fill 50 98 $VDZ 58 99 $VDZ minecraft:stone" >/dev/null
+ctl command "fill 50 98 $((VDZ - 2)) 58 99 $((VDZ + 2)) minecraft:stone" >/dev/null
+ctl command "setblock 0 99 $VDZ minecraft:bedrock" >/dev/null
+ctl command "setblock 2 99 $((VDZ + 2)) minecraft:coal_ore" >/dev/null
+ctl command "setblock $VD 100 $VDZ actuallyadditions:vertical_digger" >/dev/null
+ctl command "setblock $((VD_PWR - 1)) 100 $VDZ minecraft:redstone_block" >/dev/null
+ctl command "setblock $VD_PWR 100 $VDZ actuallyadditions:vertical_digger" >/dev/null
+ctl command "setblock $VD_ORE 100 $VDZ actuallyadditions:vertical_digger" >/dev/null
+ctl command "setblock 53 99 $((VDZ - 2)) minecraft:coal_ore" >/dev/null
+ctl wait 12
+expect_block "$VD" 100 "$VDZ" actuallyadditions:vertical_digger
+expect_block "$VD_PWR" 100 "$VDZ" actuallyadditions:vertical_digger
+expect_block "$VD_ORE" 100 "$VDZ" actuallyadditions:vertical_digger
+# Uncharged: the walk starts (check at the first cell) and stalls there — every cell stands,
+# nothing is collected, no FE exists to spend.
+ctl wait 30 >/dev/null
+VDLINE=$(vd_info "$VD" 100 "$VDZ")
+echo "  uncharged: $VDLINE | first cell=$(block_state_of -2 99 $((VDZ - 2)))"
+[ "$(vd_energy_of "$VDLINE")" = 0 ] || fail "the uncharged digger holds FE: $VDLINE"
+[ "$(bp_inv_of "$VDLINE")" = empty ] || fail "an uncharged digger collected: $VDLINE"
+[ "$(vd_check_of "$VDLINE")" = "-2,99,-2" ] || fail "the uncharged digger's walk did not start at the first cell: $VDLINE"
+case "$(block_state_of -2 99 $((VDZ - 2)))" in "minecraft:stone"*) ;; *) fail "the uncharged digger's first cell changed: $(block_state_of -2 99 $((VDZ - 2)))" ;; esac
+# Charged to exactly one top layer (24 breakable cells: 25 minus the bedrock centre, at
+# 650 FE each = 15,600): the walk removes the layer in raster order — the coal ore is its
+# last cell, dropping coal among the cobblestone (the pickaxe tool, slice 26's fix) — and
+# stops at 0 FE on the next layer's first cell, which stands.
+charge "$VD" 100 "$VDZ" 15600 >/dev/null
+VDOK=""
+for _ in $(seq 1 80); do
+    VDLINE=$(vd_info "$VD" 100 "$VDZ")
+    if [ "$(bp_inv_of "$VDLINE")" = "minecraft:cobblestone x23@0, minecraft:coal x1@1" ] && [ "$(vd_energy_of "$VDLINE")" = 0 ]; then VDOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  charged shaft: $VDLINE | first=$(block_state_of -2 99 $((VDZ - 2))) centre=$(block_state_of 0 99 $VDZ) last=$(block_state_of 2 99 $((VDZ + 2))) below=$(block_state_of -2 98 $((VDZ - 2))) outx=$(block_state_of 3 99 $VDZ) outz=$(block_state_of 0 99 $((VDZ + 3)))"
+[ -n "$VDOK" ] || fail "the charged digger did not mine its top layer for exactly 15600 FE (cobblestone x23@0, coal x1@1, 0 left): $VDLINE"
+[ "$(bp_comparator_of "$VDLINE")" = 1 ] || fail "24 items in nine slots should read comparator 1: $VDLINE"
+[ "$(vd_check_of "$VDLINE")" = "-2,98,-2" ] || fail "the spent digger did not stall on the next layer's first cell: $VDLINE"
+case "$(block_state_of -2 99 $((VDZ - 2)))" in *air*) ;; *) fail "the first shaft cell was not removed: $(block_state_of -2 99 $((VDZ - 2)))" ;; esac
+case "$(block_state_of 0 99 $VDZ)" in "minecraft:bedrock"*) ;; *) fail "the bedrock centre cell changed: $(block_state_of 0 99 $VDZ)" ;; esac
+case "$(block_state_of 2 99 $((VDZ + 2)))" in *air*) ;; *) fail "the coal ore cell (the layer's last) was not removed: $(block_state_of 2 99 $((VDZ + 2)))" ;; esac
+case "$(block_state_of -2 98 $((VDZ - 2)))" in "minecraft:stone"*) ;; *) fail "the layer below was mined past the buffer: $(block_state_of -2 98 $((VDZ - 2)))" ;; esac
+case "$(block_state_of 3 99 $VDZ)" in "minecraft:stone"*) ;; *) fail "the +x out-of-range cell changed: $(block_state_of 3 99 $VDZ)" ;; esac
+case "$(block_state_of 0 99 $((VDZ + 3)))" in "minecraft:stone"*) ;; *) fail "the +z out-of-range cell changed: $(block_state_of 0 99 $((VDZ + 3)))" ;; esac
+if [ "$SELFTEST" = vertical-digger ]; then
+    [ "$(bp_inv_of "$VDLINE")" = empty ] || fail "SELFTEST vertical-digger: the charged digger mined its layer to cobblestone x23@0 and coal x1@1 (the real assertion); the flipped assertion 'the inventory stays empty' fails, so the real one can fail"
+    fail "SELFTEST vertical-digger: the flipped assertion passed (nothing mined), so the counterfactual proves nothing"
+fi
+VDTAKE=$(take_slot "$VD" 100 "$VDZ" 0)
+echo "  take: $VDTAKE"
+case "$VDTAKE" in *"took minecraft:cobblestone x23"*) ;; *) fail "the take did not move the mined cobblestone: $VDTAKE" ;; esac
+VDLINE=$(vd_info "$VD" 100 "$VDZ")
+echo "  after the take: $VDLINE"
+[ "$(bp_inv_of "$VDLINE")" = "minecraft:coal x1@1" ] || fail "the take did not leave exactly the coal in slot 1: $VDLINE"
+# The powered differential: a neighbour signal freezes the walk (this tile has no pulse
+# mode — a signal never starts a firing cycle here, it only holds the walk still), and
+# removing the signal resumes it on the next fifth tick. Charged to exactly one block's
+# fee (650 FE) so the resume is exact: one cell mined, buffer at 0.
+charge "$VD_PWR" 100 "$VDZ" 650 >/dev/null
+ctl wait 60 >/dev/null
+VDPOWLINE=$(vd_info "$VD_PWR" 100 "$VDZ")
+echo "  powered digger: $VDPOWLINE | first cell=$(block_state_of $((VD_PWR - 2)) 99 $((VDZ - 2)))"
+[ "$(bp_powered_of "$VDPOWLINE")" = on ] || fail "the powered digger does not read powered: $VDPOWLINE"
+[ "$(bp_inv_of "$VDPOWLINE")" = empty ] || fail "a powered digger collected: $VDPOWLINE"
+[ "$(vd_energy_of "$VDPOWLINE")" = 650 ] || fail "a powered digger spent FE: $VDPOWLINE"
+case "$(block_state_of $((VD_PWR - 2)) 99 $((VDZ - 2)))" in "minecraft:stone"*) ;; *) fail "the powered digger's first cell changed: $(block_state_of $((VD_PWR - 2)) 99 $((VDZ - 2)))" ;; esac
+ctl command "setblock $((VD_PWR - 1)) 100 $VDZ minecraft:air" >/dev/null
+VDOK=""
+for _ in $(seq 1 40); do
+    VDPOWLINE=$(vd_info "$VD_PWR" 100 "$VDZ")
+    if [ "$(bp_inv_of "$VDPOWLINE")" = "minecraft:cobblestone x1@0" ] && [ "$(vd_energy_of "$VDPOWLINE")" = 0 ]; then VDOK=yes; break; fi
+    ctl wait 5 >/dev/null
+done
+echo "  after unpowering: $VDPOWLINE | first cell=$(block_state_of $((VD_PWR - 2)) 99 $((VDZ - 2)))"
+[ -n "$VDOK" ] || fail "the unpowered digger did not resume and mine exactly one cell for 650 FE (650 -> 0): $VDPOWLINE"
+# Ore-only mode (the harness `ores` command stands in for the blocked GUI button): stone
+# cells are stepped over free, the one coal ore breaks at triple cost (1,950 FE), and the
+# walk then stalls on the next stone cell with the buffer empty.
+VDORES=$(ores_cmd "$VD_ORE" 100 "$VDZ")
+echo "  ores: $VDORES"
+case "$VDORES" in *"ores actuallyadditions:vertical_digger at $VD_ORE,100,$VDZ: on"*) ;; *) fail "the harness ores command did not switch ore-only mode on: $VDORES" ;; esac
+charge "$VD_ORE" 100 "$VDZ" 1950 >/dev/null
+VDOK=""
+for _ in $(seq 1 40); do
+    VDORELINE=$(vd_info "$VD_ORE" 100 "$VDZ")
+    if [ "$(bp_inv_of "$VDORELINE")" = "minecraft:coal x1@0" ] && [ "$(vd_energy_of "$VDORELINE")" = 0 ]; then VDOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  ore-only shaft: $VDORELINE | stone=$(block_state_of $((VD_ORE - 2)) 99 $((VDZ - 2))) ore=$(block_state_of $((VD_ORE - 1)) 99 $((VDZ - 2))) next=$(block_state_of $VD_ORE 99 $((VDZ - 2)))"
+[ -n "$VDOK" ] || fail "the ore-only digger did not break exactly its coal ore for 1950 FE (coal x1@0, 0 left): $VDORELINE"
+[ "$(vd_ores_of "$VDORELINE")" = on ] || fail "the info line does not read ores on: $VDORELINE"
+[ "$(vd_check_of "$VDORELINE")" = "0,99,-2" ] || fail "the ore-only digger did not stall on the stone cell after the ore: $VDORELINE"
+case "$(block_state_of $((VD_ORE - 2)) 99 $((VDZ - 2)))" in "minecraft:stone"*) ;; *) fail "ore-only mode broke a stone cell: $(block_state_of $((VD_ORE - 2)) 99 $((VDZ - 2)))" ;; esac
+case "$(block_state_of $((VD_ORE - 1)) 99 $((VDZ - 2)))" in *air*) ;; *) fail "ore-only mode left its coal ore standing: $(block_state_of $((VD_ORE - 1)) 99 $((VDZ - 2)))" ;; esac
+case "$(block_state_of $VD_ORE 99 $((VDZ - 2)))" in "minecraft:stone"*) ;; *) fail "the stone cell after the ore changed: $(block_state_of $VD_ORE 99 $((VDZ - 2)))" ;; esac
+echo "  an uncharged digger stalled on its first cell (check -2,99,-2, every cell standing); charged to exactly 15600 FE it mined the whole top layer in raster order past the bedrock centre (cobblestone x23@0, coal x1@1 from the last cell, comparator 1, taken x23) and stalled at 0 FE on the layer below with the ±2 boundary cells standing; the powered rig froze at 650 FE and mined exactly one cell for it once unpowered; ore-only mode stepped over stone and broke only the coal ore for 1950 FE"
 
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6

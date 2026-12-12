@@ -1959,6 +1959,192 @@ pub fn restored_long_range_energy(energy: i32) -> i32 {
     clamp_energy(energy, LONG_RANGE_CAPACITY)
 }
 
+/// The Vertical Digger's buffer (`CustomEnergyStorage(200000, 2000, 0)`,
+/// `TileEntityVerticalDigger.java:52` at `cd9d9c63`).
+pub const VERTICAL_DIGGER_CAPACITY: i32 = 200_000;
+/// Its per-call insert limit (the same storage's `maxReceive`).
+pub const VERTICAL_DIGGER_MAX_INSERT: i32 = 2_000;
+/// FE one block broken costs (`ENERGY_USE_PER_BLOCK = 650`, `:50`); ore-only mode
+/// triples it (`ENERGY_USE_PER_BLOCK * 3`, `:138-140`).
+pub const VERTICAL_DIGGER_ENERGY_USE: i32 = 650;
+/// How often the walk mines (`serverTick`'s `ticksElapsed % 5 == 0` gate, `:102`).
+pub const VERTICAL_DIGGER_INTERVAL: i64 = 5;
+/// The walk's default half-width (`DEFAULT_RANGE = 2`, `:51`): a 5x5 shaft.
+pub const VERTICAL_DIGGER_RANGE: i32 = 2;
+/// The widest half-width: three Phantom Boosters above double the range three times
+/// (`TileEntityPhantomface.upgradeRange`), 2 -> 16.
+pub const VERTICAL_DIGGER_MAX_RANGE: i32 = 16;
+/// The cursor value of a digger that has not started its walk in this port's saved
+/// compound (upstream's `onLoad` sentinel is `checkY = minBuildHeight - 1`).
+pub const VERTICAL_DIGGER_NOT_STARTED: i32 = i32::MIN;
+
+/// The digger's range with the three cells above it surveyed (`upgradeRange`,
+/// `TileEntityPhantomface.java:43-55` at `cd9d9c63`): each consecutive Phantom
+/// Booster directly above doubles the range, and the first non-booster stops the
+/// count. At most three cells are looked at.
+#[must_use]
+pub fn digger_range(above_is_booster: &[bool]) -> i32 {
+    let mut range = VERTICAL_DIGGER_RANGE;
+    for booster in above_is_booster.iter().take(3) {
+        if !booster {
+            break;
+        }
+        range *= 2;
+    }
+    range
+}
+
+/// FE one mined block costs in the current mode (`mine()`, `:138-141`): 650 FE, or
+/// 1,950 FE while ore-only mode is on.
+#[must_use]
+pub fn digger_energy_use(only_ores: bool) -> i32 {
+    if only_ores {
+        VERTICAL_DIGGER_ENERGY_USE * 3
+    } else {
+        VERTICAL_DIGGER_ENERGY_USE
+    }
+}
+
+/// The Vertical Digger's walk cursor (`checkX/checkY/checkZ`, `:54-56`) and its
+/// ore-only flag (`onlyMineOres`, `:53`). Upstream keeps the cursor sync-only (it is
+/// not in the block save, so a reloaded digger restarts at the top layer); this port
+/// saves it in the block entity compound (recorded deviation in notes.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerticalDigger {
+    /// `checkX`: the current cell's x offset from the machine.
+    pub check_x: i32,
+    /// `checkY`: the current layer's absolute y.
+    pub check_y: i32,
+    /// `checkZ`: the current cell's z offset from the machine.
+    pub check_z: i32,
+    /// `onlyMineOres`: ore-only mode (the GUI button this port cannot show).
+    pub only_ores: bool,
+}
+
+impl Default for VerticalDigger {
+    fn default() -> Self {
+        Self {
+            check_x: 0,
+            check_y: VERTICAL_DIGGER_NOT_STARTED,
+            check_z: 0,
+            only_ores: false,
+        }
+    }
+}
+
+impl VerticalDigger {
+    /// Start (or restart) the walk at the top layer's first cell (upstream's
+    /// `checkY < minHeight` reset, `:106-110`): the layer directly under the machine,
+    /// at the (-range, -range) corner.
+    pub fn ensure_started(&mut self, pos_y: i32, min_y: i32, range: i32) {
+        if self.check_y < min_y {
+            self.check_y = pos_y - 1;
+            self.check_x = -range;
+            self.check_z = -range;
+        }
+    }
+
+    /// The walk is done: the cursor reached the bottom layer (`checkY` walks down to
+    /// `minHeight` and the outer `checkY != minHeight` gate then idles, `:104,120`).
+    #[must_use]
+    pub fn finished(&self, min_y: i32) -> bool {
+        self.check_y == min_y
+    }
+
+    /// Move to the next cell (`:114-122`): x first, wrapping to the next z row, and
+    /// after the last z row down one layer.
+    pub fn advance(&mut self, range: i32) {
+        self.check_x += 1;
+        if self.check_x > range {
+            self.check_x = -range;
+            self.check_z += 1;
+            if self.check_z > range {
+                self.check_z = -range;
+                self.check_y -= 1;
+            }
+        }
+    }
+}
+
+/// One cell of the digger's walk, as the glue surveyed it (`TileEntityVerticalDigger.mine`):
+/// empty (air), standing (unbreakable, a liquid, not minable in this mode, or a refused
+/// harvest), or breakable carrying the drops its tool preview rolled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DiggerCell<'a> {
+    /// Nothing there to mine; the walk steps over it and charges nothing.
+    Empty,
+    /// A block the walk leaves standing but moves past.
+    Standing,
+    /// A breakable, minable block dropping these (item, count) pairs when they fit.
+    Drops(&'a [(&'a str, u32)]),
+}
+
+/// The verdict of one `mine()` call: whether a block broke (and its FE was spent),
+/// and whether the cursor moves to the next cell. Upstream's `mine()` returns false
+/// only when the buffer cannot pay, or a minable cell's drops fit nowhere — the walk
+/// then stalls on that cell (`:141,164,169-172`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiggerStep {
+    /// A block was removed and `spent` FE were charged for it.
+    pub broke: bool,
+    /// FE charged this call (one block at the mode's cost, or nothing).
+    pub spent: i32,
+    /// The cursor moves to the next cell.
+    pub advanced: bool,
+}
+
+/// One `mine()` call as a pure rule (`TileEntityVerticalDigger.java:137-172` at
+/// `cd9d9c63`): without the mode's FE in the buffer nothing moves; an empty or
+/// standing cell is stepped over free; a minable cell breaks only while the slots
+/// hold its drops, charging the mode's cost for that block alone.
+#[must_use]
+pub fn digger_mine(
+    energy: i32,
+    only_ores: bool,
+    slots: &[Option<(&str, u32)>],
+    cell: DiggerCell<'_>,
+    max_stack: u32,
+) -> DiggerStep {
+    let cost = digger_energy_use(only_ores);
+    if energy < cost || max_stack == 0 {
+        return DiggerStep::default();
+    }
+    match cell {
+        DiggerCell::Empty | DiggerCell::Standing => DiggerStep {
+            broke: false,
+            spent: 0,
+            advanced: true,
+        },
+        DiggerCell::Drops(drops) => {
+            if !breaker_can_add(slots, drops, max_stack) {
+                return DiggerStep::default();
+            }
+            DiggerStep {
+                broke: true,
+                spent: cost,
+                advanced: true,
+            }
+        }
+    }
+}
+
+/// The Vertical Digger's restored cursor: x/z clamped into the widest walk
+/// (`-16..=16`), y and the ore flag kept (an edited item must not teleport the walk).
+#[must_use]
+pub fn restored_vertical_digger(
+    check_x: i32,
+    check_y: i32,
+    check_z: i32,
+    only_ores: bool,
+) -> VerticalDigger {
+    VerticalDigger {
+        check_x: check_x.clamp(-VERTICAL_DIGGER_MAX_RANGE, VERTICAL_DIGGER_MAX_RANGE),
+        check_y,
+        check_z: check_z.clamp(-VERTICAL_DIGGER_MAX_RANGE, VERTICAL_DIGGER_MAX_RANGE),
+        only_ores,
+    }
+}
+
 /// The Lava Factory Controller's buffer (`CustomEnergyStorage(300000, 2000, 0)`,
 /// `TileEntityLavaFactoryController.java:32` at `cd9d9c63`).
 pub const LAVA_FACTORY_CAPACITY: i32 = 300_000;
@@ -5255,6 +5441,169 @@ mod tests {
         );
         assert_eq!(inventory_fill_signal(&[], 64), 0);
         assert_eq!(inventory_fill_signal(&[64; 9], 0), 0);
+    }
+
+    #[test]
+    fn the_digger_range_doubles_per_consecutive_booster_above() {
+        assert_eq!(digger_range(&[]), 2);
+        assert_eq!(digger_range(&[false, true, true]), 2);
+        assert_eq!(digger_range(&[true]), 4);
+        assert_eq!(digger_range(&[true, true]), 8);
+        assert_eq!(digger_range(&[true, true, true]), 16);
+        assert_eq!(digger_range(&[true, false, true]), 4);
+        assert_eq!(digger_range(&[true, true, true, true]), 16);
+    }
+
+    #[test]
+    fn the_digger_charges_650_fe_or_triple_in_ore_mode() {
+        assert_eq!(digger_energy_use(false), 650);
+        assert_eq!(digger_energy_use(true), 1950);
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        let drops = DiggerCell::Drops(&[("minecraft:cobblestone", 1)]);
+        assert_eq!(
+            digger_mine(649, false, &empty, drops, 64),
+            DiggerStep {
+                broke: false,
+                spent: 0,
+                advanced: false,
+            }
+        );
+        assert_eq!(
+            digger_mine(650, false, &empty, drops, 64),
+            DiggerStep {
+                broke: true,
+                spent: 650,
+                advanced: true,
+            }
+        );
+        assert_eq!(
+            digger_mine(1949, true, &empty, drops, 64),
+            DiggerStep {
+                broke: false,
+                spent: 0,
+                advanced: false,
+            }
+        );
+        assert_eq!(
+            digger_mine(1950, true, &empty, drops, 64),
+            DiggerStep {
+                broke: true,
+                spent: 1950,
+                advanced: true,
+            }
+        );
+    }
+
+    #[test]
+    fn the_digger_steps_over_empty_and_standing_cells_for_free() {
+        let empty: [Option<(&str, u32)>; 9] = [None; 9];
+        for cell in [DiggerCell::Empty, DiggerCell::Standing] {
+            assert_eq!(
+                digger_mine(650, false, &empty, cell, 64),
+                DiggerStep {
+                    broke: false,
+                    spent: 0,
+                    advanced: true,
+                }
+            );
+            // Without the FE for one block the walk does not move at all.
+            assert_eq!(
+                digger_mine(0, false, &empty, cell, 64),
+                DiggerStep {
+                    broke: false,
+                    spent: 0,
+                    advanced: false,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn the_digger_stalls_on_a_cell_whose_drops_fit_nowhere() {
+        let full: [Option<(&str, u32)>; 9] = [Some(("minecraft:dirt", 64)); 9];
+        let drops = DiggerCell::Drops(&[("minecraft:cobblestone", 1)]);
+        assert_eq!(
+            digger_mine(200_000, false, &full, drops, 64),
+            DiggerStep {
+                broke: false,
+                spent: 0,
+                advanced: false,
+            }
+        );
+        // One merging slot frees the break.
+        let mut roomy = full;
+        roomy[0] = Some(("minecraft:cobblestone", 63));
+        assert!(digger_mine(200_000, false, &roomy, drops, 64).broke);
+    }
+
+    #[test]
+    fn the_digger_walk_visits_each_layer_in_raster_order_then_descends() {
+        let mut digger = VerticalDigger::default();
+        digger.ensure_started(100, -64, 2);
+        assert_eq!(
+            digger,
+            VerticalDigger {
+                check_x: -2,
+                check_y: 99,
+                check_z: -2,
+                only_ores: false,
+            }
+        );
+        assert!(!digger.finished(-64));
+        // Five cells along x at z=-2, then the cursor wraps to the next z row.
+        for expected_x in [-1, 0, 1, 2] {
+            digger.advance(2);
+            assert_eq!(
+                (digger.check_x, digger.check_y, digger.check_z),
+                (expected_x, 99, -2)
+            );
+        }
+        digger.advance(2);
+        assert_eq!(
+            (digger.check_x, digger.check_y, digger.check_z),
+            (-2, 99, -1)
+        );
+        // The rest of the layer (20 cells left), then one layer down at the corner.
+        for _ in 0..20 {
+            digger.advance(2);
+        }
+        assert_eq!(
+            (digger.check_x, digger.check_y, digger.check_z),
+            (-2, 98, -2)
+        );
+        // ensure_started never disturbs a running walk.
+        digger.ensure_started(100, -64, 2);
+        assert_eq!(
+            (digger.check_x, digger.check_y, digger.check_z),
+            (-2, 98, -2)
+        );
+        // Descending onto the build-height floor finishes the walk.
+        let mut last = VerticalDigger {
+            check_x: 2,
+            check_y: -63,
+            check_z: 2,
+            only_ores: true,
+        };
+        last.advance(2);
+        assert_eq!(last.check_y, -64);
+        assert!(last.finished(-64));
+    }
+
+    #[test]
+    fn a_restored_digger_cursor_is_clamped_into_the_widest_walk() {
+        assert_eq!(
+            restored_vertical_digger(999, 42, -999, true),
+            VerticalDigger {
+                check_x: 16,
+                check_y: 42,
+                check_z: -16,
+                only_ores: true,
+            }
+        );
+        assert_eq!(
+            restored_vertical_digger(-1, VERTICAL_DIGGER_NOT_STARTED, 3, false).check_y,
+            VERTICAL_DIGGER_NOT_STARTED
+        );
     }
 
     #[test]

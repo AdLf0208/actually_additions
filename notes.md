@@ -6152,30 +6152,290 @@ Skills: superpowers/using-superpowers,writing-plans,test-driven-development,syst
 > exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
 > `SELFTEST=ranged-collector` `FAIL`/`EXIT:1`.
 
-## Next slice (0.2.31)
+## Slice 29 (0.2.31, 2026-12-12) — the Vertical Digger
 
-**Family:** the **Vertical Digger** (`actuallyadditions:vertical_digger`,
-`TileEntityVerticalDigger` at `cd9d9c63`) — the last automation/transport machine in
-`FINDINGS.md`'s list beside the shipped Ranged Collector and Long-Range Breaker (slice 27's
-"Out of scope" named it exactly here, conditional on the collector's entity surface, which
-slice 28 proved open).
+**Family / gap line** (slice 28's `## Next slice (0.2.31)` below): the Vertical Digger
+(`actuallyadditions:vertical_digger`), gating its column-break/FE surfaces at `11cd443` first.
+The jar inventory (one blockstate with four horizontal `facing` variants, block/item models,
+`vertical_digger_front` / `vertical_digger_side_a` / `vertical_digger_top_animation` textures,
+plain self-drop loot table, shaped craft `IRI/RCR/IDI` keying `empowered_void_crystal`, the
+`actuallyadditions:drills` tag, `iron_casing` and `c:storage_blocks/redstone`) and the upstream
+sources at `cd9d9c63` read before any code (`TileEntityVerticalDigger.java:48-266`,
+`BlockVerticalDigger.java:30-52`, `TileEntityPhantomface.upgradeRange:43-55`,
+`CommonConfig` miner lists, booklet `miner.text.1`: "Its default radius is <range>, but much
+like Phantomfaces, the Digger's range can be upgraded by placing 3 or less Phantom Boosters
+above it"); gate log `evidence/actuallyadditions/repin-11cd443/gate-verticaldigger-0.2.31.log`
+(fresh pin greps, re-derived, not assumed from slices 26/27).
 
-- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Vertical
-  Digger"* beside the shipped collectors/breakers; slices 26–28 proved the non-player break
-  surface (`LevelRef::destroy_block` with `collect`, `block_drops` preview,
-  `BlockStates::destroy_speed`) and the FE buffer declaration this family needs.
-- **Gate first:** read `TileEntityVerticalDigger` + its block/container + booklet chapter at
-  `cd9d9c63` and the jar's blockstate/models/loot/craft; surfaces to confirm at `11cd443`,
-  each `blocked(<symbol>)` if absent: breaking the column below with drops (re-derive the
-  slice-26/27 greps, do not assume), the energy buffer and per-block cost, the
-  range/depth rule and where the walk stops, redstone cycle/pulse behaviour, and the slot
-  routing. Absent part -> `blocked(<symbol>)` per part, audit-only complete acceptable.
-- **In-game assertion that can fail:** a charged digger removes the column cells below it in
-  order (parsed `ctl block` cells air, drops exact in slot 0, FE exact before/after) while
-  an uncharged rig and a powered rig keep their cells standing; range boundary cell breaks,
-  the next stands; `SELFTEST=vertical-digger` flips the collection assertion to `EXIT:1`.
-  The 0.2.30 ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil,
-  coffee and ferment legs stay green in the same run.
-- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Dropper/Farmer/
-  Feeder if the digger's break surface proves closed, break-state carries, the craft if its
-  keys still name unshipped ids.
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-verticaldigger.md`.
+
+### Gate verdicts (pin 11cd443) — every core part OPEN; no pulse mode exists on this tile
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| periodic cadence | `LevelRef::game_time` (`% 5`, upstream's `ticksElapsed % 5`) | generated host `:1944`; support precedent | **open** (global phase, deviation below) |
+| powered read | `LevelRef::has_neighbor_signal` | generated host `:2012` | **open** |
+| pulse toggle | — | `TileEntityVerticalDigger` overrides neither `isRedstoneToggle` (base `false`) nor `activateOnPulse`; upstream has no pulse mode on this tile | **open as absent-by-design** — a neighbour signal only freezes the walk |
+| non-player break with drops, per mined cell | `LevelRef::destroy_block(host,pos,drop,tool,collect)` | generated host `:2344`; slice 26 proven in game | **open** |
+| drop preview for the room gate | `LevelRef::block_drops(host,pos,tool,entity)` | generated host `:2480` | **open** |
+| unbreakable gate | `BlockStates::destroy_speed` (`>= 0` required, `:149`) | vocab `block_states.rs:125`; slice-26 usage | **open** |
+| block read + ore tag | `LevelRef::block`; `Host::block_in_tag` | generated host `:1881`; `host/tags.rs:21`; in-port fluid precedent (`fluid_in_tag`) | **open** (two-tag deviation below) |
+| build-height floor | `LevelRef::height` → `(min_y, height)` | generated host `:1911`; `host/levels.rs:421-426` | **open** |
+| range upgrade (boosters above) | block reads of the cells at +1..+3 | `TileEntityPhantomface.upgradeRange:43-55` re-derived | **open** as a rule; the Phantom Booster block itself is not shipped (below) |
+| FE buffer | `Registrar::block_energy` (`ModEnergyBuffer`) | in-port long-range breaker precedent | **open** |
+| FE charging (harness) | `/actuallyadditions charge` through the capability | in-port harness command, allowlisted for this block | **open** |
+| slots / container | `event.entity.items`; `Registrar::block_container` | slice-26 `breaker_container()` reused (9, manual-only) | **open** |
+| ore-only toggle + reset buttons (GUI) | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** — mode set via the harness `ores` command; the reset-walk button is not ported |
+| GUI screen | — | same | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (from the artefact)
+
+`TileEntityVerticalDigger.serverTick` (`cd9d9c63:98-135`) is not a single column: while no
+neighbour signal powers it, every fifth tick (`ticksElapsed % 5 == 0`, `:102`) it mines **one**
+cell and advances. The cursor starts at the layer under the machine (`checkY` sentinel
+`minBuildHeight - 1` on load, reset to `posY - 1`), `checkX/checkZ` at `-range`, and walks the
+layer in raster order (x, then z), then down one layer (`:106-124`), resting when the cursor
+reaches `minBuildHeight` (`:104` — the bottom layer itself is never mined). `mine()`
+(`:137-172`) first gates on the buffer holding the mode's cost (650 FE, or 1,950 FE in ore-only
+mode), then breaks the cursor's cell only when the fake AIOT harvests it, its destroy speed is
+>= 0, it is minable (not blacklisted; in ore-only mode an ore by item/block tag or the extra
+whitelist), the harvest chance passes and the slots hold its drops — charging the cost for that
+block alone. Air, refused and chance-failed cells advance free; an unpayable call or drops that
+fit nowhere stall the walk on that cell (returns false, no advance). The range is
+`DEFAULT_RANGE = 2` upgraded by `TileEntityPhantomface.upgradeRange`: each consecutive Phantom
+Booster in the cells directly above (up to three) doubles it. The booklet: "When mining a
+block, it uses about <rf> CF … Its default radius is <range>". The config lists
+`verticalDiggerBlacklist` and `verticalDiggerExtraWhitelist` both default to **empty**, so the
+default-config behaviour is: mine everything breakable, ores only in ore-only mode.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 9, manual-only acceptor (`super(..., 9)` `:63`; `getAcceptor: !automation` `:218-220`) | slice 26's `breaker_container()`; player click inserts, automation cannot (`src/digger.rs::declare`) |
+| buffer | `CustomEnergyStorage(200000, 2000, 0)` (`:52`) | `block_energy` 200,000 / 2,000 in / 0 out, all faces; the tick spends the saved `energy` int |
+| cadence | one cell per fifth server tick while unpowered (`:102`) | `game_time % 5 == 0` while `has_neighbor_signal` is false (global phase instead of a per-tile counter, deviation below) |
+| walk order | top layer first (directly under the machine), x then z raster, then down (`:106-124`) | `runtime::VerticalDigger` cursor (`ensure_started`/`advance`); the in-game shaft proves cells in order |
+| per-block cost | 650 FE, 1,950 FE ore-only (`:50,138-140`), charged only on a break | `runtime::digger_mine`; exact FE parsed before/after in game (15,600 for the layer, 650 one block, 1,950 the ore) |
+| stall rules | no FE or drops-fit-nowhere returns false — cursor stays (`:141,164`) | pure rule; the uncharged rig stalls at `check -2,99,-2` in game |
+| range | 2, doubled per consecutive Phantom Booster above, max 16 (`:51`, `upgradeRange`) | `runtime::digger_range` over the three cells above; default 2 proven (±2 boundary cells stand), boosters unshipped (below) |
+| ore-only mode | GUI button 0 toggles `onlyMineOres` (`:224-226`); GUI only | harness `/actuallyadditions ores` command toggles the saved flag (the filter/autosplit precedent); cost triples |
+| reset walk | GUI button 1 resets the cursor to the top (`:227-231`) | **not ported** — the GUI button is the blocked screen; a fresh digger starts at the top |
+| blacklist / extra whitelist | config lists, both empty by default (`CommonConfig:62-67`) | empty defaults reproduced (nothing ported to configure); ore-only admits the two tags below |
+| redstone | no toggle override: a neighbour signal freezes the walk; no pulse mode | powered rig proven frozen, resumes unpowered; no pulse leg exists to run |
+| facing | `DirectionalBlock.HORIZONTAL_FACING` (four-dir), placement opposite the horizontal look (`BlockVerticalDigger`, jar blockstate) | furnace template (jet horizontal `facing` + `lit` bound per facing in the blockstate, the coal-generator patch); facing is cosmetic — the shaft is symmetric |
+| comparator | inventory fill (`TileEntityInventoryBase.getComparatorStrength`) | `inventory_fill_signal` over the nine slots; info line + analog mirror publish |
+| saved state | `Energy` + `OnlyOres` saved; cursor sync-only (`:67-90`) | `energy`/`ores`/`checkx`/`checky`/`checkz` ints in the BE compound (cursor saved here — deviation below), clamped on read/restore |
+| block props | `defaultPickProps(8F, 30F)` — stone copy, strength 8/30, stone sound (`BlockVerticalDigger:34`) | furnace declaration, hardness 8.0, resistance 30.0, stone sounds; pickaxe tag member |
+| own craft | `IRI/RCR/IDI` keys `empowered_void_crystal`, `actuallyadditions:drills`, `iron_casing`, `c:storage_blocks/redstone` | **not carried** — `empowered_void_crystal` and the drills tag are not shipped (dead data, as slices 23–28) |
+| break carry | loot is a plain self-drop, no component copy | nothing added to the break allowlist: a broken digger loses its FE/cursor, upstream's own behaviour; the restored clamp is unit-tested and ready |
+
+### Upstream defects fixed
+
+- **Each mined cell's drops are computed with no tool.** `TileEntityVerticalDigger:150` calls
+  `Block.getDrops(state, level, pos, be)` — no tool — so tool-gated drops (stone ->
+  cobblestone, ores) roll empty, while `:149` gates each break on the fake player's netherite
+  AIOT being the correct tool and `:151` on its harvest chance. The port passes the netherite
+  pickaxe as the tool to the pin's `destroy_block`/`block_drops` preview, so the promised drop
+  is the collected one — slice 26's fix, now underground. Pinned by
+  `the_digger_charges_650_fe_or_triple_in_ore_mode` and the in-game coal drop below (the coal
+  ore cell yields `minecraft:coal`, which the no-tool roll would have vaporized).
+- **Kept, not fixed:** the walk resting at `minBuildHeight` without mining that layer, and the
+  free step-over of air/standing cells — both are upstream's stated walk rules, reproduced
+  exactly and unit-tested (`VerticalDigger::finished`).
+
+### Deviations
+
+- **Ore-only admits two block tags.** Upstream's `isMinable` admits a cell whose clone stack is
+  in NeoForge's `c:ores` item tag or whose state is in its `c:ores` block tag (`:182`). At 26.3
+  the merged `c:ores` **block** tag carries only this package's black-quartz entry (vanilla
+  ores are in `minecraft:ores`: `coal_ores`, `iron_ores`, …), so the port admits
+  `block_in_tag(.., "c:ores") || block_in_tag(.., "minecraft:ores")`. Measured the hard way:
+  with `c:ores` alone the in-game coal ore read as standing and the walk descended past the
+  floor. The item-tag half has no typed block-entity surface claimed here; the block tags cover
+  the vanilla and modded ore families this package ships.
+- **The walk cursor is saved.** Upstream's cursor is sync-only (`writeSyncableNBT` skips it for
+  `SAVE_BLOCK`, `:70-74`), so a reloaded digger restarts at its top layer; this port saves
+  `checkx/checky/checkz` in the BE compound, so a reloaded digger resumes its walk. Recorded,
+  not hidden — the restart is arguably the worse behaviour, but it is upstream's.
+- **Cadence phase is the level's game time**, not a per-tile tick counter: every digger mines
+  on the same fifth tick. Upstream's `ticksElapsed` phase differs per tile; observable only as
+  which fifth tick a given digger fires on.
+- **Liquids are left standing** (slice 26's deviation, kept): a water/lava/bubble cell is a
+  standing cell — stepped over, no charge — rather than drained. Upstream's destroy-speed gate
+  admits a liquid (speed 0) and its empty drop list would clear the cell.
+- **Phantom Booster range upgrade is rule-only.** `runtime::digger_range` implements
+  `upgradeRange` exactly (consecutive boosters above, capped at three, 2 -> 16) and the glue
+  surveys the three cells above every mining tick, but the `actuallyadditions:phantom_booster`
+  block is a later family this package does not ship, so no in-game rig can raise the range
+  yet. The default ±2 boundary is proven in game.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts, an empty hand
+  reads the status, `/actuallyadditions ores` flips ore-only mode, `/actuallyadditions charge`
+  fills the buffer through its capability and `/actuallyadditions take` is the harness slot
+  route. The GUI reset-walk button (`onButtonPressed` 1) has no stand-in.
+- **Break-state carry:** upstream's loot copies nothing, so the port strips nothing and carries
+  nothing; the restored clamp (`restored_vertical_digger`) is unit-tested.
+
+### TDD
+
+- RED: `sdk-test-red-verticaldigger.log`, exit 101, **173 passed / 6 failed** — named `todo!()`
+  failures for the range upgrade, the two FE costs, the step-over rule, the stall rule, the
+  raster walk and the restored clamp.
+- GREEN: **181 passed, 0 failed** (173 + 6 `runtime::` digger rules + 2 `src/digger.rs` glue
+  tests), `Compiling actuallyadditions v0.2.31` — `sdk-test-0.2.31.log`. Clippy `-D warnings`
+  exit 0; `cargo fmt --check` exit 0 (fix scoped local); recipe-keys exit 0
+  (`10 recipe(s), 44 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.31.log`, 0.2.31)
+
+```
+  uncharged: Vertical Digger at 0,100,-60: inv empty (comparator 0, check -2,99,-2, ores off, powered off, energy 0/200000 FE, t=24157) | first cell=minecraft:stone
+  charged shaft: Vertical Digger at 0,100,-60: inv minecraft:cobblestone x23@0, minecraft:coal x1@1 (comparator 1, check -2,98,-2, ores off, powered off, energy 0/200000 FE, t=24593) | first=minecraft:air centre=minecraft:bedrock last=minecraft:air below=minecraft:stone outx=minecraft:stone outz=minecraft:stone
+  take: took minecraft:cobblestone x23 from actuallyadditions:vertical_digger at 0,100,-60 slot 0 into player slot 0
+  after the take: Vertical Digger at 0,100,-60: inv minecraft:coal x1@1 (comparator 1, check -2,98,-2, ores off, powered off, energy 0/200000 FE, t=24833)
+  powered digger: Vertical Digger at 36,100,-60: inv empty (comparator 0, check -,-,-, ores off, powered on, energy 650/200000 FE, t=25111) | first cell=minecraft:stone
+  after unpowering: Vertical Digger at 36,100,-60: inv minecraft:cobblestone x1@0 (comparator 1, check -1,99,-2, ores off, powered off, energy 0/200000 FE, t=25321) | first cell=minecraft:air
+  ores: ores actuallyadditions:vertical_digger at 54,100,-60: on
+  ore-only shaft: Vertical Digger at 54,100,-60: inv minecraft:coal x1@0 (comparator 1, check 0,99,-2, ores on, powered off, energy 0/200000 FE, t=25551) | stone=minecraft:stone ore=minecraft:air next=minecraft:stone
+```
+
+Exact accounting: uncharged, the walk starts at `check -2,99,-2` and stalls — first cell
+standing stone, inv empty, 0 FE. Charged to exactly 15,600 FE (24 breakable cells of the top
+5x5 layer at 650 FE), it removes that layer in raster order past the bedrock centre cell —
+which stands — collecting `minecraft:cobblestone x23@0` plus `minecraft:coal x1@1` from the
+coal ore in the layer's last cell (the pickaxe-tool drop), comparator 1, taken x23 leaving
+exactly the coal; the buffer reads exactly 0 and the cursor stalls at `-2,98,-2` with the layer
+below untouched, and the stone cells one block past the ±2 boundary on +x and +z stand. The
+powered rig at 650 FE spends nothing and mines nothing while `powered on` (its cursor never
+starts, `check -,-,-`), then mines exactly one cell for its 650 FE once unpowered. Ore-only
+mode (harness `ores` command) steps over its first stone cell free and breaks only the coal
+ore for exactly 1,950 FE (`coal x1@0`, 0 left, stalled at `check 0,99,-2` on the next stone).
+Counterfactual `SELFTEST=vertical-digger`: `FAIL: SELFTEST vertical-digger: the charged digger
+mined its layer to cobblestone x23@0 and coal x1@1 (the real assertion); the flipped assertion
+'the inventory stays empty' fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-vertical-digger-0.2.31.log`). Ranged-collector/long-range-breaker/
+breaker/placer/XP/lava/fluid/oil/coffee/ferment legs and the unmodded control green in the same
+default run. No screenshot: the run is `--headless` ctl only, so no visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **`take_block` has its own kind gate** (`src/breakerplacer.rs`): routing the digger through
+   the harness `take` command in `support.rs` was not enough — the first default leg failed at
+   "has no take slot" with the shaft already mined exactly. The gate now names the digger too.
+2. **The ore tag at 26.3 is split** (see Deviations): `c:ores` (block) carries only
+   `#c:ores/black_quartz` in this package; vanilla ores are under `minecraft:ores`. The first
+   ore-mode leg walked its whole shaft down through air to y=32 with the buffer untouched —
+   the parsed `check` line is what showed it.
+3. **A one-cell poll window races a 5-tick cadence.** The powered rig first missed its exact
+   `x1@0, 5850 FE` read because the digger mined ten cells between polls; charging exactly one
+   block's fee (650 FE) makes the resume observation exact at any poll rate.
+4. **A selftest leg can die at launch under memory pressure** (1 GB available at one point):
+   the first selftest attempt exited 1 with no `FAIL:` verdict, which the strict log gate
+   rightly refuses. Re-running it reached the real flipped assertion.
+5. **The stale truncated `repin-11cd443/e2e-launcher.log`** (sha256 `918ff03e…`, a Dec 9 copy)
+   reappeared twice during the slice and was removed again, as in slices 20–28.
+6. **`cargo fmt` forwarded does not sync sources back** (slice 26/27/28's measurement): the fix
+   landed with a scoped-local (`BUILD_LOCAL=1`) fmt-fix lease. The slot runner's local cwd is
+   the campaign root, so the lease must name the script by its full port path.
+7. **The e2e guard's idle limit is read from the slot process's environment**:
+   `E2E_IDLE_TIMEOUT=3600 E2E_LEG_TIMEOUT=14400` exported to `build-slot.sh e2e` itself.
+
+### Ladder (0.2.31, slot `W29-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **181 passed, 0 failed** — `sdk-test-0.2.31.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.31.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.31.log` |
+| recipe keys | exit 0, `10 recipe(s), 44 craftable, 0 blocked` — `check-recipe-keys-0.2.31.log` |
+| package ×2 (scoped local) | **414,885 B**, 395 entries, byte-identical — `sdk-build{,-second}-0.2.31.log` |
+| check (scoped local) | `actuallyadditions 0.2.31 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.31.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.31.log` |
+| launcher build (scoped local) | `native-11cd443-14df3d4d5e65 built and selected`, exit 0 — `launcher-build-0.2.31.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.31.log` |
+| counterfactual | `SELFTEST=vertical-digger` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-vertical-digger-0.2.31.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (27 logs including this slice's two copied into `repin-11cd443/`; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…`, removed again as in slices 20–28) and `actuallyadditions-e2e --strict` exit 0 (45 logs) |
+
+Artifact: `actuallyadditions.hmod`, **414,885 B**, sha256
+`c637ba9dcfc8c6dfd97333b4fc92cded781fc746b3617c206856fde475279e62`, **395 entries**
+(0.2.30: 383; +11 content files — blockstate/items/models/textures+mcmeta/loot/declaration —
++1 source file), no `Cargo.lock` packed (R9). Content carry reproducible: assemble + stamp
+rerun byte-identical (374 files).
+
+### Coverage (slice 29)
+
+| Family | State |
+|---|---|
+| vertical digger block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at all three rigs; id refused on the unmodded control |
+| uncharged stall at the first cell | **tested** — `check -2,99,-2`, first cell stone standing, inv empty, 0 FE |
+| charged top-layer walk in raster order, exact FE, exact drops | **tested** — 15,600 FE -> 0, `cobblestone x23@0, coal x1@1`, taken x23, comparator 1, cells parsed air/bedrock/below-stone |
+| range boundary (±2 in, ±3 out on +x/+z) | **tested** — outx/outz stone standing after the layer |
+| powered freeze + resume (no pulse mode upstream) | **tested** — `powered on`, 650 FE kept, cell standing; unpowered mines exactly one cell to 0 FE |
+| ore-only mode: stone stepped over free, ore at triple cost | **tested** — harness `ores` on, stone standing, coal ore broken, 1,950 -> 0, stalled at `check 0,99,-2` |
+| stall on drops-fit-nowhere | **unit-tested** (`digger_mine` room gate); no full-inventory leg in game |
+| raster advance + layer descent + floor rest | **unit-tested** (`VerticalDigger::advance`/`finished`); layer descent proven in game by the `-2,98,-2` stall |
+| Phantom Booster range upgrade (2 -> 4 -> 8 -> 16) | **unit-tested** (`digger_range`); the booster block is not shipped, so no in-game leg |
+| comparator (inventory fill) | **tested** — 1 at x23+coal/x1, 0 empty (info line); analog hook + mirror declared |
+| reset-walk GUI button | **not ported** — the GUI button is `blocked(no-single-player-mod-screen)` |
+| miner blacklist / extra-whitelist config | **not ported** — upstream defaults are empty lists; the defaults are reproduced |
+| own craft (`empowered_void_crystal` + drills tag + iron casing + redstone block tag) | **not carried** — `empowered_void_crystal` and the drills tag are not shipped |
+| break-state carry (FE/cursor on the item) | **not ported** — upstream loot copies nothing; restored clamp unit-tested |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.30 shipped (ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.31)
+
+> **0.2.31 — the Vertical Digger.** Nine slots and a 200,000 FE buffer (2,000 a call in, none
+> out): every fifth tick while no neighbour signal powers it, it mines one cell of the shaft
+> below — a five-by-five square starting at the layer under the machine, walking across then
+> down — at 650 FE a block broken (1,950 FE in ore-only mode, which admits only ores),
+> stepping over air and unbreakable cells for free and stalling on a cell it cannot pay for or
+> whose drops fit nowhere; its half-width is 2, doubled per Phantom Booster above it, and a
+> neighbour signal simply freezes the walk (this tile has no pulse mode). Its in-game proof is
+> a charged shaft removing its whole top layer for exactly 15,600 FE (cobblestone x23 plus the
+> coal ore's coal, the bedrock centre standing, the layer below and the ±2 boundary untouched),
+> an uncharged rig stalled on its first cell, a powered rig frozen until unpowered, and
+> ore-only mode stepping over stone to break one ore at triple cost. Package: 395 entries,
+> **414,885 B**, sha256 `c637ba9d…e62`; check, fits and the launcher build exit 0, two builds
+> byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=vertical-digger` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.32)
+
+**Family:** the **Automatic Precision Dropper** (`actuallyadditions:dropper`,
+`TileEntityDropper` at `cd9d9c63`) — the next machine in `FINDINGS.md`'s
+"Automation/transport" list after the shipped Vertical Digger (slice 28's "Out of
+scope" named the Dropper/Farmer/Feeder exactly here, conditional on the digger's break
+surface, which slice 29 proved open).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Dropper"*
+  beside the shipped Placer/Breaker/Fluid pair/collectors/diggers. Read at `cd9d9c63`:
+  nine slots, **no FE storage** (`TileEntityDropper extends TileEntityInventoryBase`, no
+  `CustomEnergyStorage`), `isRedstoneToggle() == true` with `activateOnPulse -> doWork`
+  (`:108-114`, so unlike the digger this tile *has* pulse mode), and `doWork` drops the
+  first filled slot's stack at the faced side with `WorldUtil.dropItemAtSide` (`:82-88`) —
+  the booklet: "it will drop them straight into the direction you point it at". Its craft
+  keys `advanced_coil`, `c:cobblestones`, a vanilla dropper and `palis_crystal`.
+- **Why it fits `machines`:** one block entity sharing the inventory-tile shape, extended
+  by a faced-side item-entity spawn instead of a break/collect; the pin's item-entity
+  spawn (`LevelRef::spawn_item`, proven by the breaker family's leftovers at this pin) and
+  the slice-26/28 slot/toggle routes are the precedents.
+- **Gate first:** read `TileEntityDropper` + `BlockDropper` + `WorldUtil.dropItemAtSide`
+  at `cd9d9c63` and the jar's blockstate/models/loot/craft; surfaces to confirm at
+  `11cd443`, each `blocked(<symbol>)` if absent: spawning the dropped stack as an item
+  entity at the faced cell (exact position/delay), which slot `doWork` takes from and
+  what it does with a count > 1 stack, the 15-tick level cycle and pulse rising edge
+  (re-derive the slice-26 greps fresh), facing, and the slot routing. Absent part ->
+  `blocked(<symbol>)` per part, audit-only complete acceptable.
+- **In-game assertion that can fail:** a fed dropper facing an empty cell drops exactly
+  its first slot's stack there within one cycle (parsed `ctl entities` item at the faced
+  cell, slot emptied), a powered rig in level mode holds its stack and a pulse rig waits
+  for its rising edge; `SELFTEST=dropper` flips the drop assertion to `EXIT:1`. The
+  0.2.31 vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava,
+  fluid, oil, coffee and ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Farmer/Feeder,
+  break-state carries, the craft if its keys still name unshipped ids
+  (`advanced_coil`/`palis_crystal`).

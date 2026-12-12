@@ -2701,6 +2701,14 @@ pub(crate) fn declare_commands(commands: &mut Vec<Command>) {
         "actuallyadditions filter <pos:block_pos> <item:id>",
         OPERATOR_LEVEL,
     ));
+    // `ores` flips a Vertical Digger's ore-only mode: the mode button lives in the
+    // digger's GUI, which this pin cannot show in single player
+    // (`blocked(no-single-player-mod-screen)`), so this harness command stands in,
+    // exactly as `filter` stands in for the Ranged Collector's filter screen.
+    commands.push(Command::op(
+        "actuallyadditions ores <pos:block_pos>",
+        OPERATOR_LEVEL,
+    ));
 }
 
 /// The level `/actuallyadditions info` is registered at: 2, the game master level
@@ -2799,6 +2807,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::breakerplacer::PLACER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::collector::RANGED_COLLECTOR
+        && kind != crate::digger::VERTICAL_DIGGER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2942,6 +2951,22 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             t,
         );
     }
+    if kind == crate::digger::VERTICAL_DIGGER {
+        let owned: Vec<Option<(String, u32)>> = (0..9).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        let (state, energy) = crate::digger::read_vd(&saved);
+        return crate::digger::line(
+            pos,
+            &state,
+            energy,
+            &texts,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
     if kind == crate::collector::RANGED_COLLECTOR {
         let owned: Vec<Option<(String, u32)>> = (0..6).map(&slot).collect();
         let texts: Vec<Option<(&str, u32)>> = owned
@@ -3068,7 +3093,8 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 Some(crate::breakerplacer::BREAKER)
                 | Some(crate::breakerplacer::PLACER)
                 | Some(crate::longbreaker::LONG_RANGE_BREAKER)
-                | Some(crate::collector::RANGED_COLLECTOR) => {
+                | Some(crate::collector::RANGED_COLLECTOR)
+                | Some(crate::digger::VERTICAL_DIGGER) => {
                     crate::breakerplacer::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0))
                 }
                 _ => crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0)),
@@ -3083,6 +3109,13 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 return Flow::Continue;
             };
             let line = crate::collector::filter_block(host, *pos, item);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "ores" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let line = crate::digger::ores_block(host, *pos);
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,
@@ -3112,6 +3145,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::empowerer::EMPOWERER
         && kind != crate::lavafactory::CONTROLLER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
+        && kind != crate::digger::VERTICAL_DIGGER
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
     }
@@ -3876,14 +3910,19 @@ mod tests {
         declare_commands(&mut commands);
         assert_eq!(
             commands.len(),
-            6,
-            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill, its output take and the Ranged Collector's filter"
+            7,
+            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill, its output take, the Ranged Collector's filter and the Vertical Digger's ore-only toggle"
         );
         assert_eq!(
             commands[5].usage, "actuallyadditions filter <pos:block_pos> <item:id>",
             "the harness route to the Ranged Collector's filter screen (0.2.30)"
         );
         assert_eq!(commands[5].level, OPERATOR_LEVEL);
+        assert_eq!(
+            commands[6].usage, "actuallyadditions ores <pos:block_pos>",
+            "the Vertical Digger's ore-only toggle, the GUI button's stand-in (0.2.31)"
+        );
+        assert_eq!(commands[6].level, OPERATOR_LEVEL);
         assert_eq!(
             commands[4].usage, "actuallyadditions take <pos:block_pos> <slot:integer>",
             "the harness take of a machine slot into the player's inventory"

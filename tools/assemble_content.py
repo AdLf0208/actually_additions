@@ -148,6 +148,13 @@ LONG_RANGE_BREAKER = "long_range_breaker"
 # `void_crystal` — an Empowerer-chain id this package does not ship — so that craft is
 # deliberately NOT carried, as for the earlier machines' unshipped keys.
 RANGED_COLLECTOR = "ranged_collector"
+# Slice 29 (0.2.31): the Vertical Digger (`BlockVerticalDigger`, nine slots, a
+# 200,000 FE buffer at 2,000 a call in, 650 FE a block, `DEFAULT_RANGE = 2` doubled
+# per Phantom Booster above, horizontal facing only). Its own craft keys on
+# `empowered_void_crystal`, the `actuallyadditions:drills` tag, `iron_casing` and
+# `c:storage_blocks/redstone` — ids this package does not ship — so that craft is
+# deliberately NOT carried, as for the earlier machines' unshipped keys.
+VERTICAL_DIGGER = "vertical_digger"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -987,6 +994,63 @@ def main() -> None:
         + "\n",
     )
 
+    # The Vertical Digger (slice 29, 0.2.31): the jar's blockstate (four horizontal
+    # facings), models, its front/side/top-animation textures (plus the shared vent
+    # texture its model names) and its plain self-drop loot table (no component copy
+    # upstream), with a furnace declaration like the coal generator's — horizontal
+    # `facing` is the jar's only property (`DirectionalBlock.HORIZONTAL_FACING`),
+    # and `defaultPickProps(8F, 30F)` sets hardness 8 / resistance 30, stone sound.
+    # The furnace template carries `lit`, so the blockstate binds both lit values
+    # per facing, exactly as the coal generator's patch above. Its own craft is
+    # not carried (see the constant above).
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{VERTICAL_DIGGER}.json",
+            assets / f"{source}/{VERTICAL_DIGGER}.json",
+        )
+    for texture in (
+        "vertical_digger_front.png",
+        "vertical_digger_side_a.png",
+        "vertical_digger_top_animation.png",
+        "vertical_digger_top_animation.png.mcmeta",
+        "base_texture_vent.png",
+    ):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    copy(
+        CARRY / f"data/actuallyadditions/loot_table/blocks/{VERTICAL_DIGGER}.json",
+        data / f"loot_table/blocks/{VERTICAL_DIGGER}.json",
+    )
+    write(
+        data / f"horizon/block/{VERTICAL_DIGGER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 8.0,
+                    "explosion_resistance": 30.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    digger_blockstate = json.loads((assets / f"blockstates/{VERTICAL_DIGGER}.json").read_text())
+    digger_variants = digger_blockstate["variants"]
+    for facing, model in list(digger_variants.items()):
+        digger_variants[f"{facing},lit=false"] = model
+        digger_variants[f"{facing},lit=true"] = model
+        del digger_variants[facing]
+    write(
+        assets / f"blockstates/{VERTICAL_DIGGER}.json",
+        json.dumps(digger_blockstate, indent=2) + "\n",
+    )
+
     # The fluid pair's own crafts (slice 23's remainder, closed by this slice): `BFB` /
     # `BPB` with a bucket each side and the breaker/placer in the middle.
     for fluid_recipe in (FLUID_COLLECTOR, FLUID_PLACER):
@@ -1117,6 +1181,7 @@ def main() -> None:
                         PLACER,
                         LONG_RANGE_BREAKER,
                         RANGED_COLLECTOR,
+                        VERTICAL_DIGGER,
                     )
                 ]
             },
@@ -1471,7 +1536,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}", f"actuallyadditions:{RANGED_COLLECTOR}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}", f"actuallyadditions:{RANGED_COLLECTOR}", f"actuallyadditions:{VERTICAL_DIGGER}"],
             },
             indent=2,
         )

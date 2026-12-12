@@ -37,6 +37,7 @@ pub mod barrel;
 pub mod breakerplacer;
 pub mod coffee;
 pub mod collector;
+pub mod digger;
 pub mod empowerer;
 pub mod fluid;
 pub mod lavafactory;
@@ -94,6 +95,11 @@ impl Hooks for Mod {
         // ±6 box for clear-delay item entities its filter accepts (whitelist empty by
         // default) every tick unpowered, or once per redstone rising edge in pulse mode.
         collector::declare(registrar);
+        // Slice 29 (0.2.31): the Vertical Digger — the breaker's nine slots and a
+        // 200,000 FE buffer (2,000 in / nothing out), mining one cell of the shaft
+        // below every fifth tick at 650 FE a block (1,950 in ore-only mode) over a
+        // half-width of 2, doubled per Phantom Booster above.
+        digger::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

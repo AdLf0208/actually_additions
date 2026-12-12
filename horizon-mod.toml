@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "actuallyadditions"
 name = "Actually Additions"
-version = "0.2.30"
+version = "0.2.31"
 description = """A port of Actually Additions 1.3.26 for Horizon, slices 1-9: the Coal Generator, the Crusher, the
 state a broken machine keeps, the crafting chain's pieces, the Black Quartz Ore, and the Atomic
 Reconstructor's laser conversion — for blocks and for dropped items — with its redstone pulse mode.
@@ -39,6 +39,7 @@ The Lava Factory Controller has a 300,000 FE buffer (2,000 FE a call in, none ou
 The Auto-Breaker and the Auto-Placer share one nine-slot tile with no energy buffer: every 16 ticks (or once per redstone pulse in pulse mode, after a click with the redstone configurator) the breaker removes the block it faces and collects its drops into its slots — a full inventory leaves the block standing — and the placer spends one fed block item placing its block in the faced cell; a neighbour signal freezes the cycle, and the comparator reads the inventory fill. Their own crafts need crystals this package does not ship, so they are not carried; the Fluid Collector's and Fluid Placer's crafts, keyed on these two blocks, now craft.
 The Long-Range Breaker shares the breaker's nine slots and redstone toggle but walks the eight cells in front of it every 16 ticks (or once per redstone pulse): a firing needs at least 40 FE stored, breaks every breakable cell whose drops fit, steps over air and unbreakable cells without charge, and spends 5 FE per block broken from its 10,000 FE buffer. Its own craft needs the Auto-Breaker and a crystal this package does not ship, so it is not carried.
 The Ranged Collector has six slots and no FE buffer: every tick while unpowered (or once per redstone pulse after a click with the redstone configurator) it collects the dropped items with no pickup delay inside a box six blocks each way that its filter accepts — by default an empty whitelist, so nothing is collected until the filter is set — adding each whole stack to its slots and removing the entity. Its own craft needs a crystal this package does not ship, so it is not carried.
+The Vertical Digger has nine slots and a 200,000 FE buffer (2,000 a call in, none out): every fifth tick while no neighbour signal powers it, it mines one cell of the shaft below — a five-by-five square starting at the layer under the machine and walking across, then down — charging 650 FE a block broken (1,950 FE in ore-only mode, which admits only ores), stepping over air and unbreakable cells for free and stalling on a cell whose drops fit nowhere; its half-width is 2, doubled per Phantom Booster above it. Its own craft needs crystals this package does not ship, so it is not carried.
 Not yet ported: the GUI, the remaining machines (…), the rest of redstone control (only the reconstructor, the fluid pair, the breaker/placer and the long-range breaker toggle), energy relays, the booklet."""
 authors = ["Ellpeck", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,

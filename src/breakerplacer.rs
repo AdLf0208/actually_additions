@@ -593,6 +593,7 @@ pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) ->
         && kind != PLACER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::collector::RANGED_COLLECTOR
+        && kind != crate::digger::VERTICAL_DIGGER
     {
         return format!(
             "{kind} at {},{},{} has no take slot",
