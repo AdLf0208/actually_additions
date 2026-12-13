@@ -30,7 +30,7 @@
 use mod_api::{
     self, BlockDropsEvent, CanEatEvent, Flow, Hooks, Host, HostSide, LevelHost, LevelTickPostEvent,
     LivingEntityUseItemFinishEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RunModCommandEvent, ServerHost, WorldLifecycleEvent,
+    RightClickBlockEvent, RunModCommandEvent, ServerHost, WorldLifecycleEvent,
 };
 
 pub mod barrel;
@@ -47,6 +47,7 @@ pub mod iteminterface;
 pub mod lavafactory;
 pub mod longbreaker;
 pub mod oil;
+pub mod phantomface;
 pub mod playerinterface;
 pub mod press;
 pub mod runtime;
@@ -129,6 +130,12 @@ impl Hooks for Mod {
         // forwards the slot into that player's inventory while they are online and
         // in range, holding while unbound, offline or away.
         playerinterface::declare(registrar);
+        // Slice 35 (0.2.37): the Phantom Itemface — one pass-through slot, no FE buffer;
+        // the Phantom Connector binds it to a target block and the tick forwards the
+        // slot into that block's inventory while in boosted range, holding while
+        // unbound, out-of-range or handler-less. The Phantom Booster beside it is the
+        // carried content block the range count reads.
+        phantomface::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).
@@ -182,6 +189,13 @@ impl Hooks for Mod {
     fn can_eat(&self, host: &dyn Host, event: &mut CanEatEvent<'_>) -> Option<bool> {
         let stack = event.stack?;
         (stack.item().id(host) == coffee::COFFEE_CUP).then_some(true)
+    }
+
+    /// A right click anywhere: a held Phantom Connector stores the clicked block on its
+    /// stack (the store half of the phantom binding; a chest consumes the click before
+    /// the item phase at this pin, so `use_on` alone cannot store it).
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        phantomface::on_right_click_block(host, event)
     }
 
     /// A block broke: a machine's item keeps its saved state (FE, burn, progress), which vanilla

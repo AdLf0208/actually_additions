@@ -42,6 +42,9 @@
     "actuallyadditions:feeder",
     "actuallyadditions:item_interface",
     "actuallyadditions:hopping_item_interface",
-    "actuallyadditions:player_interface"
+    "actuallyadditions:player_interface",
+    "actuallyadditions:phantom_itemface",
+    "actuallyadditions:phantom_booster",
+    "actuallyadditions:phantom_connector"
   ]
 }

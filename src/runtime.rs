@@ -2358,6 +2358,82 @@ pub fn player_slot_number(index: usize) -> Option<i32> {
     }
 }
 
+/// The Phantom Face's base reach (`TileEntityPhantomface.RANGE`, `:28`): doubled per
+/// Phantom Booster directly above the face, up to three (`upgradeRange`, `:43-55`).
+pub const PHANTOM_RANGE: i64 = 16;
+
+/// The Phantom Itemface's saved binding: the target block position the Phantom Connector
+/// passed to it (`TileEntityPhantomface.boundPosition`). Upstream keeps it sync-only
+/// (never `SAVE_BLOCK`); this port saves it in the block entity compound with an explicit
+/// flag, so a bound `(0,0,0)` is a real target and the binding survives a relaunch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PhantomFace {
+    /// The bound target cell, `None` while unbound (nothing transfers then).
+    pub bound: Option<[i32; 3]>,
+}
+
+/// Restore the saved binding: only the exact flag `1` binds, with its three coordinates
+/// as saved; any other flag (absent, edited) reads unbound rather than guessing a target.
+#[must_use]
+pub fn restored_phantom_face(flag: i32, x: i32, y: i32, z: i32) -> PhantomFace {
+    PhantomFace {
+        bound: (flag == 1).then_some([x, y, z]),
+    }
+}
+
+/// The face's reach from its contiguous Phantom Boosters directly above it
+/// (`upgradeRange`, `:43-55`): each of the first three cells above that holds a booster
+/// doubles the base range, and the first non-booster stops the count.
+#[must_use]
+pub fn phantom_range(boosters_above: [bool; 3]) -> i64 {
+    let mut range = PHANTOM_RANGE;
+    for booster in boosters_above {
+        if !booster {
+            break;
+        }
+        range *= 2;
+    }
+    range
+}
+
+/// Whether `bound` may stand as a face's target (`hasBoundPosition`, `:140-150`): a
+/// phantom tile as the target, or the face binding itself, clears the binding instead.
+#[must_use]
+pub fn phantom_binding_valid(bound: [i32; 3], face_pos: [i32; 3], bound_is_phantom: bool) -> bool {
+    bound != face_pos && !bound_is_phantom
+}
+
+/// Whether the bound cell is within `range` of the face (`isBoundThingInRange`, `:169`):
+/// squared distance against squared range — both sides squared, as upstream's phantom
+/// face compares (the sibling Player Interface defect fixed in 0.2.36).
+#[must_use]
+pub fn phantom_in_range(bound: [i32; 3], face_pos: [i32; 3], range: i64) -> bool {
+    let dx = i64::from(bound[0]) - i64::from(face_pos[0]);
+    let dy = i64::from(bound[1]) - i64::from(face_pos[1]);
+    let dz = i64::from(bound[2]) - i64::from(face_pos[2]);
+    let reach = range.max(0);
+    dx * dx + dy * dy + dz * dz <= reach.saturating_mul(reach)
+}
+
+/// The vanilla container comparator signal for a bound inventory (`getComparatorStrength`
+/// forwarding the bound block's signal, `TileEntityPhantomface:192-203`): each slot
+/// contributes `count / limit`, scaled to 14 over the slot count plus one; an empty
+/// inventory reads 0. `slots` is (count, per-slot limit) per handler index.
+#[must_use]
+pub fn phantom_container_signal(slots: &[(u32, u32)]) -> i32 {
+    if slots.is_empty() {
+        return 0;
+    }
+    let fill: f32 = slots
+        .iter()
+        .map(|&(count, limit)| count as f32 / limit.max(1) as f32)
+        .sum();
+    if fill <= 0.0 {
+        return 0;
+    }
+    ((fill / slots.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -6411,6 +6487,88 @@ mod tests {
             None,
             "past the off hand there is no slot"
         );
+    }
+
+    #[test]
+    fn a_phantom_face_doubles_its_range_per_contiguous_booster_capped_at_three() {
+        // upgradeRange (:43-55): base 16, doubled per booster in the three cells above,
+        // stopping at the first cell that is not a booster.
+        assert_eq!(phantom_range([false, false, false]), 16);
+        assert_eq!(phantom_range([true, false, false]), 32);
+        assert_eq!(phantom_range([true, true, false]), 64);
+        assert_eq!(phantom_range([true, true, true]), 128);
+        assert_eq!(
+            phantom_range([false, true, true]),
+            16,
+            "a gap stops the doubling: only boosters directly above count"
+        );
+        assert_eq!(
+            phantom_range([true, false, true]),
+            32,
+            "the first non-booster breaks the run"
+        );
+    }
+
+    #[test]
+    fn a_phantom_face_reaches_squared_range_and_only_valid_targets() {
+        // isBoundThingInRange (:169): distSqr <= range * range, both sides squared.
+        assert!(phantom_in_range([16, 100, 0], [0, 100, 0], PHANTOM_RANGE));
+        assert!(!phantom_in_range([17, 100, 0], [0, 100, 0], PHANTOM_RANGE));
+        // The bare-number comparison (the player-interface defect) would refuse 10 blocks
+        // (100 > 16); the phantom face's own rule reaches them.
+        assert!(phantom_in_range([10, 100, 0], [0, 100, 0], PHANTOM_RANGE));
+        assert!(phantom_in_range([0, 100, -16], [0, 100, 0], PHANTOM_RANGE));
+        // Diagonal: 11^2 + 11^2 = 242 <= 256; 12^2 + 12^2 = 288 > 256.
+        assert!(phantom_in_range([11, 100, 11], [0, 100, 0], PHANTOM_RANGE));
+        assert!(!phantom_in_range([12, 100, 12], [0, 100, 0], PHANTOM_RANGE));
+        // With one booster (range 32) the 20-block chest is back in reach.
+        let boosted = phantom_range([true, false, false]);
+        assert!(phantom_in_range([20, 100, 0], [0, 100, 0], boosted));
+        assert!(!phantom_in_range([33, 100, 0], [0, 100, 0], boosted));
+        // hasBoundPosition (:140-150): itself or another phantom tile clears the binding.
+        assert!(!phantom_binding_valid([0, 100, 0], [0, 100, 0], false));
+        assert!(!phantom_binding_valid([4, 100, 0], [0, 100, 0], true));
+        assert!(phantom_binding_valid([4, 100, 0], [0, 100, 0], false));
+        // The saved shape: only the exact flag binds (a fresh tile reads unbound).
+        assert_eq!(
+            restored_phantom_face(1, 5, 100, -3),
+            PhantomFace {
+                bound: Some([5, 100, -3])
+            }
+        );
+        assert_eq!(
+            restored_phantom_face(1, 0, 0, 0),
+            PhantomFace {
+                bound: Some([0, 0, 0])
+            },
+            "the explicit flag binds the origin upstream's sync sentinel cannot name"
+        );
+        assert_eq!(restored_phantom_face(0, 5, 100, 0), PhantomFace::default());
+        assert_eq!(restored_phantom_face(9, 5, 100, 0), PhantomFace::default());
+    }
+
+    #[test]
+    fn a_phantom_face_forwards_the_bound_containers_vanilla_signal() {
+        // getComparatorStrength (:192-203) over a 27-slot chest of coal (limit 64 a slot):
+        // empty reads 0; x4 reads int((4/64)/27*14)+1 = 1; a full chest reads 15.
+        let mut chest: Vec<(u32, u32)> = vec![(0, 64); 27];
+        assert_eq!(phantom_container_signal(&chest), 0);
+        chest[0] = (4, 64);
+        assert_eq!(phantom_container_signal(&chest), 1);
+        chest[0] = (64, 64);
+        assert_eq!(phantom_container_signal(&chest), 1, "one full slot of 27");
+        for slot in chest.iter_mut() {
+            *slot = (64, 64);
+        }
+        assert_eq!(phantom_container_signal(&chest), 15);
+        // A smaller-limit item (ender pearls, 16) fills its slot at x16.
+        let pearls: Vec<(u32, u32)> = std::iter::once((16, 16)).chain([(0, 64); 26]).collect();
+        assert_eq!(
+            phantom_container_signal(&pearls),
+            1,
+            "the per-slot limit is the item's own max stack"
+        );
+        assert_eq!(phantom_container_signal(&[]), 0, "no slots, no signal");
     }
 
     #[test]

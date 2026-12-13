@@ -2827,6 +2827,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::iteminterface::INTERFACE
         && kind != crate::iteminterface::HOPPING
         && kind != crate::playerinterface::PLAYER_INTERFACE
+        && kind != crate::phantomface::PHANTOM_ITEMFACE
     {
         return NO_MACHINE.to_owned();
     }
@@ -3044,6 +3045,18 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             &state,
             &crate::playerinterface::read_pi_name(&saved),
             crate::playerinterface::read_pi_energy(&saved),
+            owned.as_ref().map(|(item, count)| (item.as_str(), *count)),
+            reach,
+            t,
+        );
+    }
+    if kind == crate::phantomface::PHANTOM_ITEMFACE {
+        let owned = slot(0);
+        let state = crate::phantomface::read_pf(&saved);
+        let (state, reach) = crate::phantomface::resolve(host, level, pos, state);
+        return crate::phantomface::line(
+            pos,
+            &state,
             owned.as_ref().map(|(item, count)| (item.as_str(), *count)),
             reach,
             t,

@@ -181,6 +181,17 @@ FEEDER = "feeder"
 ITEM_INTERFACE = "item_interface"
 HOPPING_ITEM_INTERFACE = "hopping_item_interface"
 PLAYER_INTERFACE = "player_interface"
+# Slice 35 (0.2.37): the Phantom Itemface (`BlockPhantom` type ITEMFACE,
+# `defaultPickProps(4.5, 10)`), the Phantom Booster (`BlockPhantomBooster`,
+# `defaultPickProps()` stone copy 1.5/10, content-only upstream) and the Phantom
+# Connector item (`defaultNonStacking`). The itemface craft keys `ender_casing` and
+# `advanced_coil`, the booster's keys `ender_casing` and `diamatine_crystal` — ids this
+# package does not ship — so neither craft is carried; the connector's keys
+# `#c:ender_pearls`, ender eye and `#c:rods/wooden`, so it is carried (the pearl tag is
+# declared below, as the chest tag is).
+PHANTOM_ITEMFACE = "phantom_itemface"
+PHANTOM_BOOSTER = "phantom_booster"
+PHANTOM_CONNECTOR = "phantom_connector"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -1344,6 +1355,85 @@ def main() -> None:
         + "\n",
     )
 
+    # The Phantom Itemface and Booster carried content (slice 35): the itemface is
+    # `defaultPickProps(4.5, 10)` (furnace template, as the other BE machines, for its
+    # block entity), the booster is `defaultPickProps()` (stone copy 1.5/10, stone
+    # template; its upstream block entity is commented out, so it is plain content the
+    # range count reads by id). Their crafts key unshipped ids (see the constants), so
+    # no recipes for either; the connector's craft resolves and is carried with its
+    # `#c:ender_pearls` tag.
+    for block in (PHANTOM_ITEMFACE, PHANTOM_BOOSTER):
+        for source in ("blockstates", "items", "models/block", "models/item"):
+            copy(
+                CARRY / f"assets/actuallyadditions/{source}/{block}.json",
+                assets / f"{source}/{block}.json",
+            )
+        copy(
+            CARRY / f"data/actuallyadditions/loot_table/blocks/{block}.json",
+            data / f"loot_table/blocks/{block}.json",
+        )
+    write(
+        data / f"horizon/block/{PHANTOM_ITEMFACE}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 4.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    write(
+        data / f"horizon/block/{PHANTOM_BOOSTER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:stone",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    copy(
+        CARRY / f"assets/actuallyadditions/textures/block/phantomface_standard.png",
+        assets / "textures/block/phantomface_standard.png",
+    )
+    copy(
+        CARRY / f"assets/actuallyadditions/textures/block/models/model_phantom_booster.png",
+        assets / "textures/block/models/model_phantom_booster.png",
+    )
+    for source, target in (
+        (f"assets/actuallyadditions/items/{PHANTOM_CONNECTOR}.json", f"items/{PHANTOM_CONNECTOR}.json"),
+        (f"assets/actuallyadditions/models/item/{PHANTOM_CONNECTOR}.json", f"models/item/{PHANTOM_CONNECTOR}.json"),
+        (f"assets/actuallyadditions/textures/item/{PHANTOM_CONNECTOR}.png", f"textures/item/{PHANTOM_CONNECTOR}.png"),
+    ):
+        copy(CARRY / source, assets / target)
+    # Upstream's connector is `defaultNonStacking`.
+    write(
+        data / f"horizon/item/{PHANTOM_CONNECTOR}.json",
+        json.dumps({"template": "minecraft:stick", "max_stack_size": 1}, indent=2) + "\n",
+    )
+    copy(
+        CARRY / f"data/actuallyadditions/recipe/{PHANTOM_CONNECTOR}.json",
+        data / f"recipe/{PHANTOM_CONNECTOR}.json",
+    )
+    write(
+        OUT / "data/c/tags/item/ender_pearls.json",
+        json.dumps({"values": ["minecraft:ender_pearl"]}, indent=2) + "\n",
+    )
+
     # The fluid pair's own crafts (slice 23's remainder, closed by this slice): `BFB` /
     # `BPB` with a bucket each side and the breaker/placer in the middle.
     for fluid_recipe in (FLUID_COLLECTOR, FLUID_PLACER):
@@ -1481,6 +1571,8 @@ def main() -> None:
                         ITEM_INTERFACE,
                         HOPPING_ITEM_INTERFACE,
                         PLAYER_INTERFACE,
+                        PHANTOM_ITEMFACE,
+                        PHANTOM_BOOSTER,
                     )
                 ]
             },
@@ -1839,7 +1931,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}", f"actuallyadditions:{RANGED_COLLECTOR}", f"actuallyadditions:{VERTICAL_DIGGER}", f"actuallyadditions:{DROPPER}"] + [f"actuallyadditions:{FEEDER}"] + [f"actuallyadditions:{ITEM_INTERFACE}", f"actuallyadditions:{HOPPING_ITEM_INTERFACE}"] + [f"actuallyadditions:{PLAYER_INTERFACE}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}", f"actuallyadditions:{RANGED_COLLECTOR}", f"actuallyadditions:{VERTICAL_DIGGER}", f"actuallyadditions:{DROPPER}"] + [f"actuallyadditions:{FEEDER}"] + [f"actuallyadditions:{ITEM_INTERFACE}", f"actuallyadditions:{HOPPING_ITEM_INTERFACE}"] + [f"actuallyadditions:{PLAYER_INTERFACE}"] + [f"actuallyadditions:{PHANTOM_ITEMFACE}", f"actuallyadditions:{PHANTOM_BOOSTER}", f"actuallyadditions:{PHANTOM_CONNECTOR}"],
             },
             indent=2,
         )

@@ -196,6 +196,12 @@
 #    forwarded into that player's inventory (parsed ctl inventory rise, slot spent) while
 #    they stand in range, held untouched while away (40 blocks) or unbound;
 #    SELFTEST=player-interface inverts the forward assertion to `EXIT:1`;
+#  - (0.2.37) the Phantom Itemface: the Phantom Connector stores a chest, then binds
+#    the face to it; a hopper-fed coal x4 is forwarded into that chest (parsed chest
+#    rise, slot spent, bound named) while an unbound face and a face whose chest stands
+#    20 blocks away (past the 16 reach) hold their x4, and a Phantom Booster above the
+#    face doubles the reach to 32 and the held four cross; the face's comparator mirrors
+#    the bound chest's signal; SELFTEST=phantomface inverts the forward assertion;
 #  - with CONTROL_GAME set, an unmodded game on the same scratch home knows neither id
 #    (`setblock` answers `Unknown block type`), so the ids are the package's.
 #
@@ -243,7 +249,7 @@
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -344,12 +350,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -654,6 +660,38 @@ pi_coal_total() { ctl inventory | jq -r '.counts["minecraft:coal"] // 0'; }
 pi_hopper_coal() { ctl container "$1" 101 "$2" | jq -r '[.slots[]? | select((.item // .id) == "minecraft:coal") | (.count // 0)] | add // 0'; }
 pi_bound() { case "$1" in *"(bound "*) echo yes ;; *) echo no ;; esac; }
 pi_away() { case "$1" in *"away,"*) echo yes ;; *) echo no ;; esac; }
+# The Phantom Itemface's parsed fields (slice 35): a hopper's coal total at X Y Z, the
+# bound target in the line, and the out-of-range token.
+pf_hopper_coal() { ctl container "$1" "$2" "$3" | jq -r '[.slots[]? | select((.item // .id) == "minecraft:coal") | (.count // 0)] | add // 0'; }
+pf_bound_of() { sed -nE 's/.*\(bound ([-0-9]+,[-0-9]+,[-0-9]+).*/\1/p' <<<"$1"; }
+pf_out_of_range() { case "$1" in *"out-of-range"*) echo yes ;; *) echo no ;; esac; }
+# pf_store_connector X Y Z: put a fresh Phantom Connector in hand and sneak-click the
+# block, storing that block's position on the stack. The store rides the mod's
+# right_click_block pre-hook (measured: a chest consumes the click before the item
+# phase at this pin, so ItemPart::use_on alone can never store a chest); the sneak
+# no-face-arg interact is the route the probe proved reaches both hooks.
+pf_store_connector() {
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(centre "$(( $3 - 2 ))")" >/dev/null
+    ctl wait 6 >/dev/null
+    ctl command "item replace entity @s hotbar.0 with actuallyadditions:phantom_connector 1" >/dev/null
+    ctl wait 4 >/dev/null
+    ctl select 1 >/dev/null
+    ctl wait 3 >/dev/null
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2 >/dev/null
+    ctl interact "$1" "$2" "$3" --sneak >/dev/null 2>&1 || true
+    ctl wait 6 >/dev/null
+}
+# pf_pass_connector X Y Z: sneak-click the face with the connector still in hand,
+# passing the stored target to it (no fresh replace: that would wipe the storage).
+pf_pass_connector() {
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(centre "$(( $3 - 2 ))")" >/dev/null
+    ctl wait 6 >/dev/null
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2 >/dev/null
+    ctl interact "$1" "$2" "$3" --sneak >/dev/null 2>&1 || true
+    ctl wait 6 >/dev/null
+}
 # dp_at ITEM FX FZ: total count of ITEM item entities inside the faced cell FX,FZ, summed
 # over every entity there (dropped singles may merge into one stack).
 dp_at() { ctl entities 40 item | jq --arg i "$1" --argjson fx "$2" --argjson fz "$3" '[.entities[] | select(.item.item == $i) | select(.pos[0] >= $fx and .pos[0] < ($fx + 1) and .pos[2] >= $fz and .pos[2] < ($fz + 1)) | (.item.count // 1)] | add // 0'; }
@@ -4808,9 +4846,125 @@ echo "  unbound player interface: $PILINE | player coal x$PICOAL (baseline x$PIB
 [ "$PICOAL" = $((PIB0 + 4)) ] || fail "the unbound player interface moved coal into the player (x$PIB0 -> x$PICOAL)"
 echo "  the bound player interface forwarded its hopper-fed coal x4 into the placing player's inventory (coal x$PIB0 -> x$((PIB0 + 4)) parsed, slot empty, bound named) once the player returned in range, holding all four in its slot untouched while the player stood 40 blocks away (away) and while unbound"
 
+# The Phantom Itemface (0.2.37, TileEntityPhantomface/Itemface + ItemPhantomConnector at
+# cd9d9c63): the connector stores a clicked block's position on its stack, then passes it
+# to the face, which fronts that block's inventory through one pass-through slot while the
+# target is within its reach (16, doubled per Phantom Booster above). Three rigs on the
+# fresh row z=-130: bound at x=0 to a chest at x=4, unbound at x=16 beside an unbound
+# chest, and far at x=24 bound to a chest 20 blocks away at x=44 (past the 16 reach until
+# a booster above the face doubles it to 32). The connector clicks are sneak-uses, so the
+# chest is never opened and the stored position is what the pass carries.
+PF=0; PF_UNBOUND=16; PF_FAR=24; PF_FARCHEST=44; PFZ=-130
+ctl command "fill -4 99 $((PFZ - 4)) 48 99 $((PFZ + 4)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((PFZ - 4)) 48 102 $((PFZ + 4)) minecraft:air" >/dev/null
+ctl command "setblock $PF 100 $PFZ actuallyadditions:phantom_itemface" >/dev/null
+ctl command "setblock 4 100 $PFZ minecraft:chest" >/dev/null
+ctl container 4 100 $PFZ minecraft:coal 2 >/dev/null
+ctl wait 8 >/dev/null
+expect_block "$PF" 100 "$PFZ" actuallyadditions:phantom_itemface
+expect_block 4 100 "$PFZ" minecraft:chest
+PFB0=$(ii_chest_coal 4 "$PFZ")
+pf_store_connector 4 100 "$PFZ"
+pf_pass_connector "$PF" 100 "$PFZ"
+PFOK=""
+for _ in $(seq 1 30); do
+    PFLINE=$(ii_info "$PF" "$PFZ" "Phantom Itemface")
+    if [ "$(pf_bound_of "$PFLINE")" = "4,100,$PFZ" ]; then PFOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  bound phantom itemface: $PFLINE | chest coal x$PFB0 (baseline)"
+[ -n "$PFOK" ] || fail "the phantom connector pass did not bind the face to the chest at 4,100,$PFZ: $PFLINE"
+ctl command "setblock $PF 101 $PFZ minecraft:hopper[facing=down]" >/dev/null
+ctl container $PF 101 $PFZ minecraft:coal 4 >/dev/null
+PFOK=""
+for _ in $(seq 1 40); do
+    PFLINE=$(ii_info "$PF" "$PFZ" "Phantom Itemface")
+    if [ "$(ii_chest_coal 4 "$PFZ")" = $((PFB0 + 4)) ] && [ "$(ii_inv_empty "$PFLINE")" = yes ] && [ "$(pf_hopper_coal "$PF" 101 "$PFZ")" = 0 ]; then PFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  bound phantom itemface after the hopper feed: $PFLINE | chest coal x$(ii_chest_coal 4 "$PFZ") (baseline x$PFB0) hopper coal x$(pf_hopper_coal "$PF" 101 "$PFZ")"
+[ -n "$PFOK" ] || fail "the bound phantom itemface did not forward its hopper-fed coal x4 into the chest at 4,100,$PFZ (chest x$PFB0 -> x$((PFB0 + 4)), slot empty, hopper drained): $PFLINE"
+if [ "$SELFTEST" = phantomface ]; then
+    [ "$(ii_coal_of "$PFLINE")" = 4 ] || fail "SELFTEST phantomface: the bound itemface forwarded exactly its hopper-fed coal x4 into the chest (chest x$PFB0 -> x$((PFB0 + 4)), slot empty, bound 4,100,$PFZ) (the real assertion); the flipped assertion 'the slot still holds x4' fails, so the real one can fail"
+    fail "SELFTEST phantomface: the flipped assertion passed (nothing forwarded), so the counterfactual proves nothing"
+fi
+# The face's comparator mirrors the bound chest (coal x6 of 27 slots reads signal 1);
+# the unbound face below reads 0.
+ctl command "setblock $((PF + 1)) 100 $PFZ minecraft:comparator[facing=west]" >/dev/null
+ctl command "setblock $((PF + 2)) 100 $PFZ minecraft:redstone_wire" >/dev/null
+PFSIG=""
+for _ in $(seq 1 20); do
+    PFSIG=$(comparator_power $((PF + 2)) 100 "$PFZ")
+    [ "$PFSIG" = 1 ] && break
+    ctl wait 10 >/dev/null
+done
+echo "  bound phantom itemface comparator: wire power $PFSIG (chest coal x$(ii_chest_coal 4 "$PFZ"))"
+[ "$PFSIG" = 1 ] || fail "the bound phantom itemface comparator should mirror its chest signal 1, got '$PFSIG'"
+# Unbound: a setblock face that was never passed a target holds its hopper-fed stack and
+# the chest beside it stays untouched; its comparator reads 0.
+ctl command "setblock $PF_UNBOUND 100 $PFZ actuallyadditions:phantom_itemface" >/dev/null
+ctl command "setblock $((PF_UNBOUND + 4)) 100 $PFZ minecraft:chest" >/dev/null
+ctl command "setblock $PF_UNBOUND 101 $PFZ minecraft:hopper[facing=down]" >/dev/null
+ctl container $PF_UNBOUND 101 $PFZ minecraft:coal 4 >/dev/null
+PFOK=""
+for _ in $(seq 1 40); do
+    PFLINE=$(ii_info "$PF_UNBOUND" "$PFZ" "Phantom Itemface")
+    if [ "$(ii_coal_of "$PFLINE")" = 4 ] && [ "$(pf_hopper_coal "$PF_UNBOUND" 101 "$PFZ")" = 0 ]; then PFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+PFUCHEST=$(ii_chest_coal $((PF_UNBOUND + 4)) "$PFZ")
+echo "  unbound phantom itemface: $PFLINE | chest coal x$PFUCHEST"
+[ -n "$PFOK" ] || fail "the unbound phantom itemface did not receive and hold the hopper's coal x4: $PFLINE"
+[ "$(ii_unbound "$PFLINE")" = yes ] || fail "the unbound phantom itemface should read unbound: $PFLINE"
+[ "$PFUCHEST" = 0 ] || fail "the unbound phantom itemface moved coal into the chest beside it (x$PFUCHEST)"
+ctl command "setblock $((PF_UNBOUND + 1)) 100 $PFZ minecraft:comparator[facing=west]" >/dev/null
+ctl command "setblock $((PF_UNBOUND + 2)) 100 $PFZ minecraft:redstone_wire" >/dev/null
+ctl wait 30 >/dev/null
+PFSIGU=$(comparator_power $((PF_UNBOUND + 2)) 100 "$PFZ")
+echo "  unbound phantom itemface comparator: wire power $PFSIGU"
+[ "$PFSIGU" = 0 ] || fail "the unbound phantom itemface comparator should read 0, got '$PFSIGU'"
+# Far: bound to a chest 20 blocks away it holds (past the 16 reach) until a Phantom
+# Booster directly above the face doubles the reach to 32 and the held four cross.
+ctl command "setblock $PF_FAR 100 $PFZ actuallyadditions:phantom_itemface" >/dev/null
+ctl command "setblock $PF_FARCHEST 100 $PFZ minecraft:chest" >/dev/null
+pf_store_connector "$PF_FARCHEST" 100 "$PFZ"
+pf_pass_connector "$PF_FAR" 100 "$PFZ"
+PFOK=""
+for _ in $(seq 1 30); do
+    PFLINE=$(ii_info "$PF_FAR" "$PFZ" "Phantom Itemface")
+    if [ "$(pf_bound_of "$PFLINE")" = "$PF_FARCHEST,100,$PFZ" ]; then PFOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+[ -n "$PFOK" ] || fail "the far phantom itemface did not bind to the chest at $PF_FARCHEST,100,$PFZ: $PFLINE"
+ctl command "setblock $((PF_FAR - 1)) 100 $PFZ minecraft:hopper[facing=east]" >/dev/null
+ctl container $((PF_FAR - 1)) 100 $PFZ minecraft:coal 4 >/dev/null
+PFOK=""
+for _ in $(seq 1 40); do
+    PFLINE=$(ii_info "$PF_FAR" "$PFZ" "Phantom Itemface")
+    if [ "$(ii_coal_of "$PFLINE")" = 4 ] && [ "$(pf_hopper_coal $((PF_FAR - 1)) 100 "$PFZ")" = 0 ]; then PFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+PFFCHEST=$(ii_chest_coal "$PF_FARCHEST" "$PFZ")
+echo "  far phantom itemface before the booster: $PFLINE | chest coal x$PFFCHEST"
+[ -n "$PFOK" ] || fail "the far phantom itemface did not receive and hold the hopper's coal x4: $PFLINE"
+[ "$(pf_out_of_range "$PFLINE")" = yes ] || fail "the far phantom itemface should read out-of-range (20 blocks past the 16 reach): $PFLINE"
+[ "$PFFCHEST" = 0 ] || fail "the out-of-range phantom itemface moved coal into its far chest (x$PFFCHEST)"
+ctl command "setblock $PF_FAR 101 $PFZ actuallyadditions:phantom_booster" >/dev/null
+ctl wait 12 >/dev/null
+expect_block "$PF_FAR" 101 "$PFZ" actuallyadditions:phantom_booster
+PFOK=""
+for _ in $(seq 1 40); do
+    PFLINE=$(ii_info "$PF_FAR" "$PFZ" "Phantom Itemface")
+    if [ "$(ii_chest_coal "$PF_FARCHEST" "$PFZ")" = 4 ] && [ "$(ii_inv_empty "$PFLINE")" = yes ]; then PFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  far phantom itemface after the booster: $PFLINE | chest coal x$(ii_chest_coal "$PF_FARCHEST" "$PFZ")"
+[ -n "$PFOK" ] || fail "the boosted phantom itemface did not forward its held coal x4 into the far chest once a Phantom Booster above it doubled the reach to 32: $PFLINE"
+echo "  the bound phantom itemface forwarded its hopper-fed coal x4 into its bound chest (chest x$PFB0 -> x$((PFB0 + 4)) parsed, slot empty, bound named, comparator mirroring signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0, and a far itemface held its x4 out-of-range until a Phantom Booster above it doubled the reach and the four crossed"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed"

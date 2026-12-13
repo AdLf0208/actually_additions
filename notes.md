@@ -7705,43 +7705,277 @@ Skills: superpowers/using-superpowers,writing-plans,test-driven-development,syst
 > the launcher build exit 0, two builds byte-identical, gate 1/1, e2e
 > `PASS`/`EXIT:0` with `SELFTEST=player-interface` `FAIL`/`EXIT:1`.
 
-## Next slice (0.2.37)
+## Slice 35 (0.2.37, 2026-12-13) — the Phantom Itemface (minimal bound-chest subset)
 
-**Family:** the **Phantom Face family** (`TileEntityPhantomface` at `cd9d9c63`;
-the Itemface/Liquiface/Redstoneface/Breaker/Placer phantom variants in
-`FINDINGS.md`'s "Automation/transport" list) — the next family after the shipped
-Player Interface (slice 34 named the automation boundary here).
+**Family / gap line** (slice 34's `## Next slice (0.2.37)` below): the **Phantom Face
+family** (`TileEntityPhantomface` at `cd9d9c63` — Itemface/Liquiface/Redstoneface/
+Energyface/Breaker/Placer variants), gating the binding set/clear, bound-handler reach,
+booster range and comparator per part first (`blocked(<symbol>)` per absent part),
+minimal bound-chest itemface subset acceptable. The jar inventories (seven phantom
+blockstates/models/loot tables, the connector item, the eleven phantom crafts) and the
+upstream tiles/blocks/connector at `cd9d9c63` were read before any code; gate log
+`evidence/actuallyadditions/repin-11cd443/gate-phantomface-0.2.37.log` (fresh pin
+greps, re-derived per part).
 
-- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"):
-  *"Phantom Face / Itemface / Liquiface / Redstoneface / Breaker / Placer"*
-  beside the shipped Placer/Breaker/Dropper/Farmer/Feeder/Fluid pair/collectors/
-  diggers/Item Interface/Player Interface. Read at `cd9d9c63` next slice: how a
-  phantom face binds its target position (the interact/binding rules and what
-  clears it), which handler view it fronts (bound block's inventory/fluid/
-  redstone), its range and phantom-booster doubling, and its comparator.
-- **Why it fits `machines`:** block entities in the same inventory-tile shape as
-  slices 33–34, extended by a stored target position — the pin surfaces those
-  slices proved (remote capability reads/writes from a tick, position binding
-  scans, `online_players`-style lookups) are the precedents; the phantom
-  binding's set/clear rules and the target-handler reach are this slice's gate.
-- **Gate first:** read `TileEntityPhantomface` and the phantom variants' tiles
-  and blocks at `cd9d9c63`, plus the jar blockstates/models/loot/crafts;
-  surfaces to confirm at `11cd443`, each `blocked(<symbol>)` if absent: binding
-  the face to a target position (stored pos, the click that sets/clears it),
-  reaching the bound block's handler from the face's tick (block `ITEMS`/`FLUIDS`
-  capability at a non-adjacent position), the range/boosters, automation
-  insert/extract through it, comparator. Absent part -> `blocked(<symbol>)` per
-  part, audit-only complete acceptable; a minimal bound-chest itemface subset
-  is acceptable if the general binding gates closed.
-- **In-game assertion that can fail:** an itemface bound to a chest inserts a
-  fed item into that chest (parsed count rise, one spent at the face) while an
-  unbound face holds its stack; `SELFTEST=phantomface` flips the insert
-  assertion to `EXIT:1`. The 0.2.36 player-interface, 0.2.35 item-interface,
-  0.2.34 feeder, 0.2.33 farmer, 0.2.32 dropper, vertical digger, ranged
-  collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee
-  and ferment legs stay green in the same run.
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`.
+
+### Gate verdicts (pin 11cd443) — the bound-chest itemface subset is expressible
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| binding set (connector store) | `Hooks::right_click_block` pre-hook (`BlockClick` stack/pos/hand/player) + `ItemPlace::edit` on the held stack; stack `components()`/`apply_components` | bibliocraft menu precedent. **Corrected by measurement** (probe-phantomface-0.2.37.log): `ItemPart::use_on` never fires on a consuming block (a chest opens, the item phase ends), so the store cannot ride `use_on` at this pin; the face *pass* does fire `use_on` (and the face click) on the sneak route | **open** (pre-hook store) |
+| binding clear | the same pass clears the storage; rebinding overwrites; auto-clear on self/phantom target in the tick (`hasBoundPosition`) | upstream has no face-click clear either | **open** (upstream shape) |
+| bound-handler reach | `LevelRef::capability(&ITEMS, bound, side)` + `insert_any` in a transaction | slice 33's neighbour scan proves the call; the bound pos is that call at distance | **open** |
+| booster range | `level.block` id reads in the three cells above + pure doubling rule | upstream `upgradeRange` (`:43-55`); the booster block carries as content | **open** |
+| comparator | `BlockPart::has_analog_output`/`analog_output` fed by `support::publish_analog_value` mirror | slice 14's route; no direct read-another-block's-analog surface exists | **open** (mirror) |
+| presenting the bound handler as the face's own | forwarding capability provider | unverified at slice scope (slices 33/34 verdict) | **blocked(no-phantom-proxy-provider)** — pass-through slot subset instead |
+| extract through the face | same provider | upstream forwards both directions | **blocked(no-phantom-proxy-provider)** |
+| liquiface / energyface variants | `FLUIDS` / `ENERGY` capabilities | surfaces exist in-port (fluid tanks, energy buffers) | **not ported** — deferred beyond the minimal subset |
+| redstoneface per-face bound signal | — | no surface reads a bound block's per-facing weak/strong signal (`block_signal` is an answer hook; `has_neighbor_signal` is any-neighbour only) | **blocked(no-bound-block-signal-read)** |
+| phantom placer/breaker work legs | dropper/breakerplacer precedents | surfaces exist; separate tiles (range 3) | **not ported** — deferred |
+| GUI/HUD/particles | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (from the artefact)
+
+`TileEntityPhantomface` has **zero slots** (`:39`): it fronts a bound block. The
+Phantom Connector stores a clicked block's position and dimension on its stack
+(`ItemPhantomConnector:57-86`) and passes it to the face on use, clearing the storage;
+a face bound to a phantom tile or to itself clears (`:140-150`). The reach is 16,
+doubled per Phantom Booster in the three cells directly above (`:43-55`, `:169` —
+*squared both sides*, the comparison the Player Interface slice fixed upstream's
+sibling defect against). The itemface additionally requires the bound block to answer
+an item handler on some facing (`TileEntityPhantomItemface:49-73`) and then forwards
+that handler; its comparator forwards the bound block's signal while in range
+(`:192-203`). The booster block's own block entity is commented out upstream
+(`BlockPhantomBooster`), so it is a plain content block counted by id.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | none (proxy = bound handler) | 1 pass-through slot (`phantom_container()`: inputs [0], outputs [], every face) |
+| binding set | connector pass, same dimension only, storage cleared on pass | store on the `right_click_block` pre-hook (a chest consumes the click before the item phase at this pin — measured, see the gate table), pass on the face's click/`use_on`; the position+dimension ride the held stack's `minecraft:custom_data`, written through `ItemPlace::edit`; the store consumes the click (`Success`), so no chest opens behind it |
+| binding clear | self/phantom target auto-clears; rebind overwrites; binding sync-only (never saved) | same auto-clear in the tick; saved in the BE compound behind an explicit flag (a relaunch keeps it here, loses it upstream; `(0,0,0)` binds, upstream's sync sentinel cannot name it) |
+| reach | 16, doubled per contiguous booster above (cap 3) | `phantom_range` over the three cells above, `phantom_in_range` squared both sides |
+| insert | automation into the bound handler | tick-forward of the held slot into the bound block's `ITEMS` handler (first answering facing), one transaction |
+| extract | automation out of the bound handler | **not ported** — `blocked(no-phantom-proxy-provider)` |
+| comparator | bound block's signal while in range | tick mirror of the bound handler's vanilla container signal (`phantom_container_signal` over amount/limit pairs), published slice-14 style |
+| redstone | none on the itemface (own block carries no signal) | no powered read |
+| block props | `defaultPickProps(4.5, 10)` (`BlockPhantom:41`) | furnace-template declaration, hardness 4.5, resistance 10.0, stone sound, requires_tool |
+| booster props | `defaultPickProps()` stone copy 1.5/10, custom voxel shape | stone-template declaration 1.5/10 stone; the carried model renders the shape on a full-cube template (its BE is commented out upstream too) |
+| own crafts | itemface keys `ender_casing`/`advanced_coil`; booster keys `ender_casing`/`diamatine_crystal` | **not carried** (unshipped keys); the connector's craft (ender pearls/eye/wooden rod) **carried** |
+| break carry | plain self-drop; binding sync-only, never travels | nothing carried |
+
+### TDD
+
+- RED: `sdk-test-red-phantomface.log`, exit 101, **214 passed / 3 failed** —
+  named `todo!()` failures on the booster range doubling, the squared reach + binding
+  validity, and the bound container signal.
+- GREEN: **219 passed, 0 failed** (214 + 3 `runtime::` phantom rules + 2
+  `src/phantomface.rs` glue tests), `Compiling actuallyadditions v0.2.37` —
+  `sdk-test-0.2.37.log`. Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0
+  (fix scoped local after the forwarded check failed exit 1); recipe-keys exit 0
+  (47 craftable, +1 connector).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.37.log`, 0.2.37)
+
+```
+  bound phantom itemface: Phantom Itemface at 0,100,-130: inv empty (bound 4,100,-130, range 16, t=28532) | chest coal x2 (baseline)
+  bound phantom itemface after the hopper feed: Phantom Itemface at 0,100,-130: inv empty (bound 4,100,-130, range 16, t=28576) | chest coal x6 (baseline x2) hopper coal x0
+  bound phantom itemface comparator: wire power 1 (chest coal x6)
+  unbound phantom itemface: Phantom Itemface at 16,100,-130: inv minecraft:coal x4@0 (unbound, range 16, t=28650) | chest coal x0
+  unbound phantom itemface comparator: wire power 0
+  far phantom itemface before the booster: Phantom Itemface at 24,100,-130: inv minecraft:coal x4@0 (bound 44,100,-130 out-of-range, range 16, t=28872) | chest coal x0
+  far phantom itemface after the booster: Phantom Itemface at 24,100,-130: inv empty (bound 44,100,-130, range 32, t=28908) | chest coal x4
+```
+
+Exact accounting: the connector stores the chest (`custom_data` ax/ay/az/adim, read back
+in the probe), the pass binds the face (`bound 4,100,-130` in the line), and the
+hopper-fed coal x4 lands exactly in that chest (x2 -> x6 parsed in the chest, slot
+empty, hopper x0). The face's comparator mirrors the bound chest (wire power 1 at coal
+x6). The setblock face that was never passed a target holds its hopper x4 `unbound`
+with the chest beside it at coal x0 and comparator 0. The far face bound to a chest 20
+blocks away holds its x4 `out-of-range` at range 16 with the chest untouched; one
+Phantom Booster setblock above it doubles the reach (the line reads `range 32`) and
+the held four cross (chest coal x4 parsed, slot empty). Counterfactual
+`SELFTEST=phantomface`: `FAIL: SELFTEST phantomface: the bound itemface forwarded
+exactly its hopper-fed coal x4 into the chest (chest x2 -> x6, slot empty, bound
+4,100,-130) (the real assertion); the flipped assertion 'the slot still holds x4'
+fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-phantomface-0.2.37.log`). Player-interface/item-interface/
+feeder/farmer/dropper/vertical-digger/ranged-collector/long-range-breaker/breaker/
+placer/XP/lava/fluid/oil/coffee/ferment legs and the unmodded control green in the
+same default run. No screenshot: the run is `--headless` ctl only, so no visual
+check is claimed.
+
+### Harness facts measured while getting there
+
+1. **`ItemPart::use_on` never runs on a consuming block at this pin** (probe
+   `tools/probe-phantomface-0.2.37.sh`, log in the repin dir): a chest opens and the
+   item phase ends, in every click route tried (sneak/plain, face-arg/no-face-arg).
+   The connector store therefore rides `Hooks::right_click_block` (the bibliocraft
+   precedent), which hears the click before consumption; the face pass still fires
+   both the face click and `use_on` on the sneak/no-face-arg route. The probe also
+   read the stored stack back: `custom_data {ax, ay, az, adim}` present after the
+   store, `bound` in the info line after the pass, clear edit = true (the client
+   snapshot in `data get SelectedItem` still showed the old components after the
+   clear — a sync lag in the headless read, not a second bind).
+2. **Guard timeouts must be exported on the build-slot invocation**, not inside the
+   leg command: the guard reads its env when build-slot execs it, before the leg's
+   `env` runs. Two default legs died at the coffee-ingredient charge polls (900 s
+   log-idle under a saturated box — five other ports' games running) before the
+   exports landed outside; with `E2E_IDLE_TIMEOUT=2400 E2E_LEG_TIMEOUT=10800` on the
+   build-slot command the same leg ran clean.
+3. **A setblock read back immediately races the tick** even when the reply is
+   discarded: the booster read `air` in the first run while the game log showed
+   `Changed the block at 24, 101, -130` in the same second. The leg now waits 12
+   ticks after that setblock.
+4. **The launcher native-build lock is contended across ports**: the scoped-local
+   build exited 10 (`A native build or cache cleanup is running`) twice while another
+   port compiled, then built `native-11cd443-2961dd7fab81` on re-issue. The forwarded
+   attempt logged the standing exit 10 (ALSA/udev on the far box).
+5. **The stale truncated `repin-11cd443/e2e-launcher.log`** was removed again, as in
+   slices 20–34, and this slice's two legs copied into `repin-11cd443/` under their
+   versioned names.
+
+### Ladder (0.2.37, slot `W35-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+Forwarded first per step (BUILD_LOCAL unset): unit/clippy/fmt-check/recipe-keys,
+package x2 + check, and fits all ran forwarded and green. Scoped local exactly where
+the forwarded step failed or cannot land: fmt-fix (the forwarded fmt check failed
+exit 1 and does not sync sources back; its exact diff hunks were applied and the
+forwarded recheck exited 0), the launcher build (forwarded exit 10 ALSA/udev; the
+pinned fmt-check precedent), and the e2e legs (launcher-exported game; the first
+forwarded `run --step e2e` attempt executed local through the guard and is the
+failed-bind log above, superseded by the probe).
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **219 passed, 0 failed** — `sdk-test-0.2.37.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.37.log` |
+| format (forwarded check; fix from its diff, recheck forwarded) | exit 0 — `sdk-fmt-0.2.37.log` |
+| recipe keys | exit 0 (47 craftable, +1 connector) — `check-recipe-keys-0.2.37.log` |
+| package x2 (forwarded) | **511,811 B**, 476 entries, byte-identical — `sdk-build{,-second}-0.2.37.log` |
+| check (forwarded) | `actuallyadditions 0.2.37 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.37.log` |
+| fits (forwarded) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.37.log` |
+| launcher build (scoped local, after forwarded exit 10) | `native-11cd443-2961dd7fab81 built and selected`, exit 0 — `launcher-build-0.2.37.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.37.log` |
+| counterfactual | `SELFTEST=phantomface` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-phantomface-0.2.37.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`) |
+
+Artifact: `actuallyadditions.hmod`, **511,811 B**, sha256
+`5ca5f39e0ad53faf1b63aa37c645553399380bf6edead1c545e6305d46c6f01f`, **476
+entries** (0.2.36: 455; +21 content files — itemface/booster blockstates/items/models
+×2, textures ×2, loot ×2, declarations ×2, connector item/model/texture/declaration/
+recipe, one tag — +1 source file), no `Cargo.lock` packed (R9). Content carry
+reproducible: assemble + stamp rerun byte-identical (449 files hashed both runs).
+
+### Deviations
+
+- **One pass-through slot, not the bound handler presented.** Items land in the slot
+  first (click, hopper or other automation) and are forwarded on the tick while the
+  target is live; automation cannot extract back out of the bound block through the
+  face (`blocked(no-phantom-proxy-provider)`). Upstream presents the handler directly,
+  so its insert is immediate and two-way.
+- **The binding is saved** (explicit flag + coordinates) where upstream's is
+  sync-only: a relaunch keeps this face bound. The origin `(0,0,0)` also binds here;
+  upstream's sync read treats it as "no target".
+- **Connector storage rides `minecraft:custom_data`** keys (`ax`/`ay`/`az`/`adim`)
+  instead of upstream's `POSITION`/`LEVEL` component types (the coffee cup's route);
+  clearing writes an empty custom_data, which the reader reads as nothing stored.
+- **The booster is a full-cube template block** carrying the jar's stepped model (its
+  custom voxel shape and its commented-out block entity do not port; the range count
+  reads block ids, which is all upstream's `upgradeRange` ever reads).
+- **No GUI/HUD/particles** (`blocked(no-single-player-mod-screen)`): a right click
+  inserts or reads the status, the connector passes at a face, `/actuallyadditions
+  info` is the readout (which also names range and the reach state — upstream's HUD
+  shows the bound position only).
+- The other variants stay unshipped: liquiface/energyface (surfaces open, deferred),
+  redstoneface (`blocked(no-bound-block-signal-read)`), phantom placer/breaker
+  (separate range-3 tiles, deferred).
+
+### Coverage (slice 35)
+
+| Family | State |
+|---|---|
+| phantom_itemface block + item, loot, models/texture, creative tab, pickaxe tag | **tested** — `expect_block` reads the face at both rigs; id refused on the unmodded control |
+| phantom_booster block + item, loot, model/texture, creative tab, pickaxe tag | **tested** — `expect_block` reads the booster above the far face; its range effect proven below |
+| phantom_connector item + model/texture, declaration (max stack 1), craft | **tested in game as the binding tool** (store + pass below); craft **carried, keys resolve** (47 craftable), not crafted in game this slice |
+| connector store (clicked block + dimension on the stack) | **tested** — the pass that follows binds exactly the stored chest (bound readout names it) |
+| connector pass binds the face; storage cleared on pass | **tested** — `bound 4,100,-130` read after the pass; a second pass is not staged (clearing is the same write path, unit-visible only through the bind) |
+| bound insert: hopper-fed coal x4 forwarded into the bound chest, both ends parsed | **tested** — parsed chest x2 -> x6, slot empty, hopper x0 |
+| unbound hold (never passed a target) | **tested** — slot holds x4 `(unbound, …)`, chest beside it coal x0, comparator 0 |
+| out-of-range hold (bound chest 20 blocks past the 16 reach) | **tested** — slot holds x4 `(bound … out-of-range, range 16, …)`, chest coal x0 |
+| booster doubling (one Phantom Booster above the face: 16 -> 32) | **tested** — the held x4 crosses into the far chest (coal x4 parsed, slot empty, `range 32` read) |
+| range rule incl. squared-both-sides, booster cap/contiguity, binding validity, restored flag | **unit-tested** (`phantom_range`, `phantom_in_range`, `phantom_binding_valid`, `restored_phantom_face`) |
+| comparator forwards the bound chest's signal | **tested** — wire power 1 beside the live bound face (chest coal x6), 0 beside the unbound face; formula unit-tested (`phantom_container_signal`) |
+| dimension-mismatched pass refused | **unit-shaped** (the pass compares the stored dimension to the face level; single-dimension e2e cannot stage a second dimension — the away/offline-style null path is the same Fail) |
+| extract back through the face | **blocked(no-phantom-proxy-provider)** |
+| liquiface / energyface variants | **not ported** — capability surfaces gated open, deferred beyond the minimal subset |
+| redstoneface variant | **blocked(no-bound-block-signal-read)** |
+| phantom placer / breaker variants | **not ported** — separate range-3 tiles, deferred |
+| itemface/booster crafts | **not carried** — `ender_casing`/`advanced_coil`/`diamatine_crystal` unshipped |
+| break carry | **not ported** — upstream loot is a plain self-drop and the binding never travels; no in-game break leg this slice |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.36 shipped (player interface, item interface, feeder, farmer, dropper, vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.37)
+
+> **0.2.37 — the Phantom Itemface (bound-chest subset), the Phantom Booster and the
+> Phantom Connector.** The connector stores a clicked block on its stack (on the
+> pin's right-click pre-hook — measured: `use_on` never runs on a consuming block
+> like a chest at this pin) and passes it to the face; while the bound block is
+> within the 16-block reach (doubled per Phantom Booster above, squared both sides
+> as upstream's phantom face compares) and answers an item handler, the face
+> forwards its pass-through slot into that inventory and mirrors its comparator
+> signal, holding while unbound, out of range or handler-less. Its in-game proof
+> is a hopper-fed coal x4 forwarded into the connector-bound chest (x2 -> x6
+> parsed, slot empty, bound named, comparator 1) while an unbound face holds its
+> x4 (comparator 0) and a far face holds its x4 out-of-range at 20 blocks until a
+> booster above it doubles the reach to 32 and the four cross.
+> Package: 476 entries, **511,811 B**, sha256 `5ca5f39e…01f`; check, fits and
+> the launcher build exit 0, two builds byte-identical, gate 1/1, e2e
+> `PASS`/`EXIT:0` with `SELFTEST=phantomface` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.38)
+
+**Family:** the **Phantom Liquiface** (`TileEntityPhantomLiquiface` at `cd9d9c63`) —
+the next phantom variant after the shipped Itemface (slice 35 coverage table named
+it exactly there).
+
+- **Gap line** (slice 35 coverage table): *"liquiface / energyface variants — not
+  ported — capability surfaces gated open, deferred beyond the minimal subset"*.
+  Read at `cd9d9c63` next slice: `TileEntityPhantomLiquiface` (the `FLUIDS` any-facing
+  reach, `:42-66`), the `ISharingFluidHandler` split-share rules it plugs into
+  (`TileEntityBase`'s fluid sharing: what it pushes/pulls, when, how much), its
+  comparator (the base face forwards the bound block's signal), and the jar's
+  blockstate/model/texture/loot/craft (its craft keys a bucket, the itemface, and
+  itself — resolvable if the itemface key resolves in the carried tag/item set).
+- **Why it fits `machines`:** the same phantom tile shape slice 35 shipped — the
+  connector binding, booster range and comparator mirror carry over unchanged; only
+  the forwarded handler changes from `ITEMS` to `FLUIDS`, a capability this port
+  already proves on its own tanks (press/barrel/oil/fluid pair).
+- **Gate first:** surfaces to confirm at `11cd443`, each `blocked(<symbol>)` if
+  absent: reaching a bound block's fluid handler from the face's tick (the `FLUIDS`
+  capability at a non-adjacent position, any facing — the slice-33/35 reach shape
+  over fluids), the sharing cadence/amounts the artefact's base class applies, and
+  which shipped block can serve as the bound tank in game (a Fermenting Barrel or
+  Canola Press tank read through its existing info line). A minimal subset (one
+  direction of transfer through a bound tank) is acceptable if the general sharing
+  gates closed.
+- **In-game assertion that can fail:** a liquiface bound to a tank block moves a fed
+  fluid amount into/out of that tank (parsed mB rise/fall at both ends through the
+  bound machine's info line) while an unbound liquiface holds and the bound tank
+  stays exact; `SELFTEST=liquiface` flips the transfer assertion to `EXIT:1`. The
+  0.2.37 phantom-itemface, player-interface, item-interface and feeder/farmer/
+  dropper/digger/collector/breaker-placer/XP/lava/fluid/oil/coffee/ferment legs
+  stay green in the same run.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the laser
-  relay network (`blocked(no-laser-relay-network-surface)`), phantom variants
-  beyond the gated subset, and any craft whose keys still name unshipped ids.
+  relay network (`blocked(no-laser-relay-network-surface)`), the redstoneface
+  (`blocked(no-bound-block-signal-read)`), the phantom placer/breaker tiles, and
+  any craft whose keys still name unshipped ids.
 
 
