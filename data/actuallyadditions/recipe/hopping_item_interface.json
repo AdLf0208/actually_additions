@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:item_interface"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:hopping_item_interface"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

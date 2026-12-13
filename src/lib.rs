@@ -43,6 +43,7 @@ pub mod empowerer;
 pub mod farmer;
 pub mod feeder;
 pub mod fluid;
+pub mod iteminterface;
 pub mod lavafactory;
 pub mod longbreaker;
 pub mod oil;
@@ -117,6 +118,11 @@ impl Hooks for Mod {
         // upstream, surveying the animals in its ±5 box every hundredth tick and
         // feeding one adult cow wheat (into love) while 2..30 animals stand in range.
         feeder::declare(registrar);
+        // Slice 33 (0.2.35): the Item Interface pair — one pass-through slot each, no FE
+        // buffer; the interface fronts exactly one inventory-bearing neighbour (upstream's
+        // exactly-one-relay rule over the pin's item capability) and forwards its slot into
+        // it, and the hopping variant collects the column above on its twenty-tick beat.
+        iteminterface::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

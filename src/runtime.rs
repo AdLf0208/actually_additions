@@ -2218,6 +2218,70 @@ pub fn restored_feeder(timer: i32, animals: i32) -> Feeder {
     }
 }
 
+/// The Item Interface's binding rule (`TileEntityItemInterface.saveDataOnChangeOrWorldStart`,
+/// `:245-268` at `cd9d9c63`): the tile fronts exactly one adjacent Laser Relay Item — none
+/// found leaves it unbound, and a second relay found clears the binding outright. The relay
+/// network itself has no pin surface (`blocked(no-laser-relay-network-surface)`); this slice's
+/// stand-in names the same exactly-one rule over the inventory-bearing neighbours instead.
+/// `candidates` holds one entry per neighbour scan: `Some(pos)` where that neighbour answers
+/// an item inventory, `None` where it does not.
+#[must_use]
+pub fn interface_binding(candidates: &[Option<[i32; 3]>]) -> Option<[i32; 3]> {
+    let mut iter = candidates.iter().flatten();
+    match (iter.next(), iter.next()) {
+        (Some(only), None) => Some(*only),
+        _ => None,
+    }
+}
+
+/// The Hopping Item Interface's collect cadence (`TileEntityItemInterfaceHopping.serverTick`,
+/// `:54-58`): with no handler above to pull from, item entities are collected on the
+/// twenty-tick beat inside the ten-tick operating beat.
+pub const IFACE_HOP_COLLECT_PERIOD: i64 = 20;
+
+/// Whether a collect is due at `game_time` (the `% 20 == 0` beat, `:58`).
+#[must_use]
+pub fn hopping_collect_due(game_time: i64) -> bool {
+    game_time % IFACE_HOP_COLLECT_PERIOD == 0
+}
+
+/// The hopping collect box (`:60`): `AABB(x, y+0.5, z, x+1, y+2, z+1)` — the column the
+/// interface stands in and the cell above it. Returns `(min, max)` as `entities_in` takes them.
+#[must_use]
+pub fn hopping_collect_box(pos: [i32; 3]) -> ([f64; 3], [f64; 3]) {
+    (
+        [
+            f64::from(pos[0]),
+            f64::from(pos[1]) + 0.5,
+            f64::from(pos[2]),
+        ],
+        [
+            f64::from(pos[0]) + 1.0,
+            f64::from(pos[1]) + 2.0,
+            f64::from(pos[2]) + 1.0,
+        ],
+    )
+}
+
+/// The Item Interface's saved binding (`connectedRelay`'s stand-in): the bound neighbour's
+/// position, kept in the block entity compound so the readout can name it. Upstream keeps no
+/// such saved field (the relay is re-found on world start); the recomputed scan writes it here
+/// every tick, so a restored compound only ever carries the last tick's answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ItemInterface {
+    /// The one bound neighbour, `None` while unbound (no transfer happens then).
+    pub bound: Option<[i32; 3]>,
+}
+
+/// Restore the saved binding: only the exact flag `1` binds, with its three coordinates as
+/// saved; any other flag (absent, edited) reads unbound rather than guessing a neighbour.
+#[must_use]
+pub fn restored_interface(flag: i32, x: i32, y: i32, z: i32) -> ItemInterface {
+    ItemInterface {
+        bound: (flag == 1).then_some([x, y, z]),
+    }
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -6112,6 +6176,59 @@ mod tests {
         );
         assert_eq!(restored_feeder(-1, 7).timer, 0);
         assert_eq!(restored_feeder(42, 7).animals, 7);
+    }
+
+    #[test]
+    fn an_interface_binds_exactly_one_inventory_neighbour() {
+        assert_eq!(interface_binding(&[]), None, "no neighbours: unbound");
+        assert_eq!(
+            interface_binding(&[None, None, None]),
+            None,
+            "no inventory around it: unbound, and it holds its stack (:176-219)"
+        );
+        assert_eq!(
+            interface_binding(&[None, Some([5, 100, 0]), None]),
+            Some([5, 100, 0]),
+            "exactly one bound inventory fronts through the interface"
+        );
+        assert_eq!(
+            interface_binding(&[Some([5, 100, 0]), Some([3, 100, 0])]),
+            None,
+            "a second bound neighbour clears the binding (:257-260, the two-relay rule)"
+        );
+    }
+
+    #[test]
+    fn the_hopping_collect_rides_the_twenty_tick_beat_over_its_column() {
+        assert!(hopping_collect_due(0));
+        assert!(
+            !hopping_collect_due(10),
+            "the ten-tick beat only pulls/pushes (:54)"
+        );
+        assert!(!hopping_collect_due(19));
+        assert!(hopping_collect_due(20), "the collect beat (:58)");
+        assert!(hopping_collect_due(40));
+        assert_eq!(
+            hopping_collect_box([4, 100, -2]),
+            ([4.0, 100.5, -2.0], [5.0, 102.0, -1.0]),
+            "AABB(x, y+0.5, z, x+1, y+2, z+1) (:60)"
+        );
+    }
+
+    #[test]
+    fn a_restored_interface_binds_only_on_its_saved_flag() {
+        assert_eq!(
+            restored_interface(1, 5, 100, 0),
+            ItemInterface {
+                bound: Some([5, 100, 0])
+            }
+        );
+        assert_eq!(restored_interface(0, 5, 100, 0), ItemInterface::default());
+        assert_eq!(
+            restored_interface(7, 5, 100, 0),
+            ItemInterface::default(),
+            "an edited flag never guesses a neighbour"
+        );
     }
 
     #[test]

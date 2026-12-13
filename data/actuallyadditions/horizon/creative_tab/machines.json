@@ -39,6 +39,8 @@
     "actuallyadditions:ranged_collector",
     "actuallyadditions:vertical_digger",
     "actuallyadditions:dropper",
-    "actuallyadditions:feeder"
+    "actuallyadditions:feeder",
+    "actuallyadditions:item_interface",
+    "actuallyadditions:hopping_item_interface"
   ]
 }

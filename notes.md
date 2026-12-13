@@ -7221,3 +7221,265 @@ Placer/Breaker/Fluid pair/collectors/diggers/Dropper/Farmer/Feeder boundary set
   beyond what the interface's own binding needs, the craft if its keys still
   name unshipped ids.
 
+## Slice 33 (0.2.35, 2026-12-13) — the Item Interface pair (minimal bound-inventory subset)
+
+**Family / gap line** (slice 32's `## Next slice (0.2.35)` above): the **Item
+Interface** (`actuallyadditions:item_interface`) and its **Hopping** variant
+(`actuallyadditions:hopping_item_interface`, `TileEntityItemInterface` +
+`TileEntityItemInterfaceHopping` at `cd9d9c63`), gating binding/remote-access
+first (`blocked(<symbol>)` per absent part), minimal bind+insert subset
+acceptable. The jar inventory (one blockstate variant each, block/item models,
+`item_interface_side`/`_top`/`_hopper` textures over the already-carried
+`base_texture`, plain self-drop loot tables with no functions, shaped craft
+`OBO/RCR/OBO` keying `basic_coil`, `restonia_crystal`, `#c:dusts/redstone` and
+`#c:chests/wooden`, shapeless hopping upgrade from the interface) and the
+upstream sources at `cd9d9c63` read before any code (`TileEntityItemInterface`,
+`TileEntityItemInterfaceHopping`, `TileEntityLaserRelayItem`,
+`BlockItemInterface{,Hopping}`); gate log
+`evidence/actuallyadditions/repin-11cd443/gate-iteminterface-0.2.35.log`
+(fresh pin greps, re-derived per part).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-iteminterface.md`.
+
+### Gate verdicts (pin 11cd443) — the bound-inventory subset is expressible; the relay network is not
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| pass-through slot | `Registrar::block_container` (inputs [0], outputs []) | feeder precedent | **open** |
+| FE cost / redstone | — | neither tile declares an energy buffer or reads powered upstream (`TileEntityItemInterface` has no tick work at all; the hopping tick is transfer-only, `:49-103`) | **none upstream** — no declaration |
+| remote inventory access | `LevelRef::capability(&ITEMS, pos, side)` (the `horizon:items` capability answers a vanilla chest's `WorldlyContainer` sides as readily as a mod container's) + `ResourceHandler::insert_any` in a transaction | Modern Dynamics / Ender IO conduit precedents at this pin | **open** — any position, not only adjacent |
+| binding | exactly-one inventory-bearing neighbour scan (`runtime::interface_binding`) | upstream's exactly-one-adjacent-relay rule (`:245-268`, two relays clear it) | **open as the stand-in** (below) |
+| laser relay network | — | no relay block ships in this port; the network is the mod's laser API (`TileEntityLaserRelayItem.getItemHandlersInNetwork`, `:122-147`) with no pin surface | **blocked(no-laser-relay-network-surface)** |
+| proxy slot presentation | `Registrar::provide_block_entity_capability` with a forwarding `ResourceHandlerItemResource` provider | the provider surface exists (`BlockSide` carries pos/level/side); a forwarding handler is unverified at slice scope | **blocked(no-item-interface-proxy-provider)** |
+| whitelist / relay priority | — | upstream checks each relay's whitelist on insert/extract (`:270-278`) and orders handlers by relay priority | **blocked(no-laser-relay-network-surface)** with the network |
+| hopping collect | `LevelRef::entities_in` over `AABB(x, y+0.5, z, x+1, y+2, z+1)` (:60), whole-stack add + discard | Ranged Collector precedent (same route) | **open** |
+| hopping pull-from-above / push-to-facing | the same `ITEMS` capability above / at the faced neighbour | `WorldUtil.doItemInteraction(..., 4)` on the ten-tick beat (`:54-56,98-100`) | **surfaces open, deferred** from the minimal subset (not ported) |
+| GUI | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+
+### Artefact correction to the brief's shorthand
+
+The dispatch described the interface as "binding to a target inventory". The
+artefact does not: `TileEntityItemInterface` holds no inventory and binds to no
+position. It fronts exactly one adjacent **Laser Relay Item** (`:245-268`), and
+through that relay's laser network it exposes every inventory handler around
+every relay in the network as its own slots (`:49-112`, `:176-219`). There is
+no click-to-bind and no stored target. The minimal subset therefore keeps
+upstream's exactly-one rule over the neighbours answering the pin's item
+capability and fronts the one bound inventory through a single pass-through
+slot — the slice-1 adjacency stand-in for a relay, kept consistent — instead
+of pretending a network exists.
+
+### Behaviour (from the artefact)
+
+The plain interface tile does no tick work upstream; all movement is automation
+insert/extract through its proxy handler. The hopping tile ticks: every tenth
+tick it pulls up to 4 items from the handler above into the proxy (or, with
+nothing above, collects item entities in its column every twentieth tick) and
+pushes up to 4 items from the proxy into the faced handler. Neither tile
+declares FE storage; neither reads redstone.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | none of its own (proxy slots = bound handlers' slots) | 1 pass-through slot (`interface_container()`: inputs [0], outputs [], every face) |
+| binding | exactly one adjacent Laser Relay Item; two clear it (`:257-260`) | exactly one inventory-bearing neighbour (`interface_binding`); the interface family itself never counts |
+| insert | forwarded to the bound handler's slot, whitelist-checked (`:67-78`) | tick-forward of the whole slot into the bound inventory via the `ITEMS` capability, one transaction |
+| extract | forwarded from the bound handler (`:82-96`) | **not ported** — `blocked(no-item-interface-proxy-provider)` |
+| hopping collect | item entities in `AABB(x, y+0.5, z, x+1, y+2, z+1)` inserted into the proxy every 20 ticks when nothing is above (`:58-95`) | whole stacks from the column added to the slot on the 20-tick beat while bound (collector route), then forwarded the same tick |
+| hopping pull/push | 4 items above→proxy and proxy→faced handler every 10 ticks (`:54-56,98-100`) | **not ported** — surfaces open, deferred from the subset |
+| buffer / redstone | none, none | no energy declaration; no powered read |
+| block props | `defaultPickProps()` (1.5/10, stone copy + sound) | furnace-template declarations, hardness 1.5, resistance 10.0, stone sound, requires_tool |
+| own crafts | interface keys shipped items + the two `c:` tags; hopping is its shapeless upgrade | **both carried**; `#c:chests/wooden` declared with the single 26.3 member `minecraft:chest` (NeoForge's per-wood list collapsed in 26.3) |
+| break carry | plain self-drop loot (no functions) | nothing carried; the slot spills as usual |
+
+### Deviations
+
+- **Adjacency stand-in for the relay network.** The binding is the one
+  inventory-bearing neighbour, not a relay plus a laser network
+  (`blocked(no-laser-relay-network-surface)`); the binding is re-scanned every
+  tick and saved in the compound for the readout (upstream re-finds its relay
+  on change and saves nothing).
+- **One pass-through slot, not proxy slots.** Items are forwarded on the tick
+  after they land in the slot instead of at insert time, and automation cannot
+  extract back through the interface
+  (`blocked(no-item-interface-proxy-provider)`). Upstream's whitelist and
+  relay-priority ordering do not exist here (same blocked network).
+- **Hopping collect only.** Pull-from-above and push-to-facing are gated open
+  (the same capability) but deferred; unbound, the hopping interface collects
+  nothing, matching upstream's zero-slot proxy.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts
+  or reads the status; `/actuallyadditions info` is the readout.
+
+### TDD
+
+- RED: `sdk-test-red-iteminterface.log`, exit 101, **204 passed / 3 failed** —
+  named `todo!()` failures on the exactly-one binding, the collect beat/box
+  and the restored flag.
+- GREEN: **209 passed, 0 failed** (204 + 3 `runtime::` interface rules + 2
+  `src/iteminterface.rs` glue tests), `Compiling actuallyadditions v0.2.35` —
+  `sdk-test-0.2.35.log`. Clippy `-D warnings` exit 0; `cargo fmt --check`
+  exit 0 (fix scoped local after the forwarded check failed); recipe-keys
+  exit 0 (46 craftable, +2).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.35.log`, 0.2.35)
+
+```
+  bound interface: Item Interface at 0,100,-110: inv empty (bound 1,100,-110, t=26637) | chest coal x6
+  unbound interface: Item Interface at 10,100,-110: inv minecraft:coal x4@0 (unbound, t=26775)
+  two-chest interface: Item Interface at 20,100,-110: inv minecraft:coal x4@0 (unbound, t=26911)
+  hopping interface: Hopping Item Interface at 30,100,-110: inv empty (bound 31,100,-110, t=26951) | chest coal x3 dropped x0
+```
+
+Exact accounting: the bound chest is seeded to coal x2 through its own
+container (parsed), the interface is fed coal x4 by click, and the forward
+lands exactly those four in the chest (x2 -> x6 parsed in the chest, the
+pass-through slot empty, `bound 1,100,-110` in the line). The unbound rig
+holds its x4 untouched; the two-chest rig holds its x4 under the exactly-one
+rule with both chests at coal x0. The hopping rig's dropped coal x3 is
+collected whole into its bound chest (parsed x3, entity gone, slot empty).
+Counterfactual `SELFTEST=item-interface`: `FAIL: SELFTEST item-interface: the
+bound interface forwarded exactly its fed coal x4 into the chest (x2 -> x6,
+slot empty, bound 1,100,-110) (the real assertion); the flipped assertion
+'the slot still holds x4' fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-iteminterface-0.2.35.log`). Feeder/farmer/dropper/
+vertical-digger/ranged-collector/long-range-breaker/breaker/placer/XP/lava/
+fluid/oil/coffee/ferment legs and the unmodded control green in the same
+default run. No screenshot: the run is `--headless` ctl only, so no visual
+check is claimed.
+
+### Harness facts measured while getting there
+
+1. **A negative coordinate suffix is not a centre.** The first three default
+   attempts failed at the hopping drop with the entity "gone": the summon
+   used `$IIZ.5` with `IIZ=-110`, i.e. z=-110.5 — the cell *north* of the rig,
+   where the item rested on the floor at y=100.0, below the collect box's
+   y+0.5 floor. A raw entity dump in the fourth attempt showed
+   `[30.5, 100.0, -110.5]`; the fix summons at `$(centre "$IIZ")` (-109.5).
+   Two isolation probes (`tools/probe-iteminterface{,2}-0.2.35.sh`) proved
+   the collect leg itself green from the first probe.
+2. **The collect can beat the read.** With the position fixed, the dropped
+   x3 was already in the chest (dropped x0, chest x3) at the first post-drop
+   read four ticks after the summon — the %20 beat landed inside the wait.
+   The leg therefore asserts only the poll's end state, which can still fail
+   (three attempts did).
+3. **The local launcher lock is contended.** The first scoped-local launcher
+   build exited 10 with "A native build or cache cleanup is running" while
+   five other ports' e2e legs held the box; the re-issue queued and built
+   `native-11cd443-85569371f8ad` green.
+4. **The stale truncated `repin-11cd443/e2e-launcher.log`** was removed
+   again, as in slices 20–32, and this slice's two legs copied into
+   `repin-11cd443/` under their versioned names.
+
+### Ladder (0.2.35, slot `W33-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+Forwarded first per step (BUILD_LOCAL unset): unit/clippy/fmt-check/
+recipe-keys, package x2 + check, and fits all ran forwarded and green.
+Scoped local exactly where the forwarded step failed or cannot land: fmt-fix
+(the forwarded fmt check failed exit 1 and does not sync sources back; one
+root-relative re-issue after an exit 127 path miss, as the farmer slice
+measured), the launcher build (forwarded logged exit 10 — ALSA/udev
+development files missing on the far box), and the e2e legs (the
+launcher-exported game; the runner also keeps the leg local for its absolute
+paths).
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **209 passed, 0 failed** — `sdk-test-0.2.35.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.35.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.35.log` |
+| recipe keys | exit 0 (46 craftable) — `check-recipe-keys-0.2.35.log` |
+| package x2 (forwarded) | **477,693 B**, 447 entries, byte-identical — `sdk-build{,-second}-0.2.35.log` |
+| check (forwarded) | `actuallyadditions 0.2.35 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.35.log` |
+| fits (forwarded) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.35.log` |
+| launcher build (scoped local) | `native-11cd443-85569371f8ad built and selected`, exit 0 — `launcher-build-0.2.35.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.35.log` |
+| counterfactual | `SELFTEST=item-interface` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-iteminterface-0.2.35.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`) |
+
+Artifact: `actuallyadditions.hmod`, **477,693 B**, sha256
+`c57230543999b475e2ab01863421d6310718a63de27b569af76d952806e46aeb`, **447
+entries** (0.2.34: 428; +18 content files — blockstates/items/models ×2,
+textures ×3, loot ×2, declarations ×2, recipes ×2, one tag — +1 source file),
+no `Cargo.lock` packed (R9). Content carry reproducible: assemble + stamp
+rerun byte-identical (422 files hashed both runs).
+
+### Coverage (slice 33)
+
+| Family | State |
+|---|---|
+| both blocks + items, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads both interface blocks and the chest; ids refused on the unmodded control |
+| bound insert: fed coal x4 forwarded into the bound chest, source spent, chest exact | **tested** — parsed chest x2 -> x6, slot empty, `bound 1,100,-110` |
+| unbound hold (no transfer) | **tested** — coal x4 held, `unbound` read, over 60+ ticks |
+| exactly-one rule (two bound neighbours hold) | **tested** — coal x4 held, both chests coal x0, `unbound` read |
+| automation insert into the slot | **unit-tested** (container declaration); the click route is the in-game feed |
+| hopping collect of dropped items above | **tested** — dropped coal x3 collected whole into the bound chest (x3 parsed, entity x0, slot empty) |
+| collect beat/box, binding rule, restored flag | **unit-tested** (`interface_binding`, `hopping_collect_due`, `hopping_collect_box`, `restored_interface`, glue compound round-trip) |
+| extract back through the interface | **blocked(no-item-interface-proxy-provider)** |
+| laser relay network binding, whitelist, relay priority | **blocked(no-laser-relay-network-surface)** |
+| hopping pull-from-above (4/10t) and push-to-facing (4/10t) | **not ported** — surfaces gated open, deferred from the minimal subset |
+| break carry | **not ported** — upstream loot is a plain self-drop (no component to copy); no in-game break leg this slice |
+| own crafts (interface + hopping upgrade) | **carried, keys resolve** (46 craftable, recipe-keys exit 0); not crafted in game this slice |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.34 shipped (feeder, farmer, dropper, vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.35)
+
+> **0.2.35 — the Item Interface pair (bound-inventory subset).** Upstream the
+> interface has no inventory of its own: it fronts exactly one adjacent Laser
+> Relay Item and exposes that network's inventories as its slots — a network
+> with no pin surface (`blocked(no-laser-relay-network-surface)`), so this
+> slice keeps upstream's exactly-one rule over the neighbours answering the
+> pin's item capability and fronts the one bound inventory through a single
+> pass-through slot. Its in-game proof is a fed coal x4 forwarded into the
+> bound chest (x2 -> x6 parsed in the chest, slot empty, bound named) while
+> an unbound interface and a two-chest interface hold their x4 with neither
+> chest touched, and the Hopping Item Interface collecting its dropped coal
+> x3 into its bound chest with the entity gone.
+> Package: 447 entries, **477,693 B**, sha256 `c5723054…6aeb`; check, fits and
+> the launcher build exit 0, two builds byte-identical, gate 1/1, e2e
+> `PASS`/`EXIT:0` with `SELFTEST=item-interface` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.36)
+
+**Family:** the **Player Interface** (`TileEntityPlayerInterface` at
+`cd9d9c63`) — the next family in `FINDINGS.md`'s "Automation/transport" list
+after the shipped Item Interface pair (slice 33 named it exactly there).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"):
+  *"Player Interface"* beside the shipped Item Interface (+ Hopping). Read at
+  `cd9d9c63` next slice: how the player interface binds a player (the stored
+  player reference/UUID and how it is set), which inventory view it fronts
+  (the player's own inventory as automation reaches it), and its slot/
+  acceptor behaviour.
+- **Why it fits `machines`:** a block entity in the same inventory-tile shape
+  as slice 33, extended by a player binding — the pin surfaces slice 33
+  proved (remote `ITEMS` capability access from a tick/click, exactly-one
+  binding scans) are the precedents; the player lookup and inventory reach
+  are this slice's gate.
+- **Gate first:** read `TileEntityPlayerInterface` and the jar's
+  blockstate/models/loot/craft at `cd9d9c63`; surfaces to confirm at
+  `11cd443`, each `blocked(<symbol>)` if absent: naming/finding the bound
+  player from the tile (entity lookup by UUID or dimension player list),
+  reaching that player's inventory slots from the tile's tick/click (the
+  pin's entity-items capability), automation insert/extract through it, and
+  the unbound/offline hold. Absent part -> `blocked(<symbol>)` per part,
+  audit-only complete acceptable; a minimal bound-to-the-online-player
+  subset is acceptable if the general binding gates closed.
+- **In-game assertion that can fail:** an interface bound to the (only)
+  player inserts a fed item into that player's inventory (parsed count rise
+  in `ctl inventory`, one spent at the interface) while an unbound interface
+  holds its stack; `SELFTEST=player-interface` flips the insert assertion to
+  `EXIT:1`. The 0.2.35 item-interface, 0.2.34 feeder, 0.2.33 farmer, 0.2.32
+  dropper, vertical digger, ranged collector, long-range breaker,
+  breaker/placer, XP, lava, fluid, oil, coffee and ferment legs stay green
+  in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the
+  laser relay network behind the faithful item-interface binding
+  (`blocked(no-laser-relay-network-surface)`), phantom-face linking, and the
+  craft if its keys still name unshipped ids.
+
