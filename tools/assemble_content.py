@@ -180,6 +180,7 @@ FEEDER = "feeder"
 # (declared below), and the hopping craft is the shapeless upgrade from the interface.
 ITEM_INTERFACE = "item_interface"
 HOPPING_ITEM_INTERFACE = "hopping_item_interface"
+PLAYER_INTERFACE = "player_interface"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -1308,6 +1309,41 @@ def main() -> None:
             assets / f"textures/block/{texture}",
         )
 
+    # The Player Interface's carried content (slice 34): `defaultPickProps(4.5, 10)` — stone
+    # copy, strength 4.5/10, stone sound, pickaxe required. Its craft keys `ender_casing`,
+    # `advanced_coil` and `empowered_diamatine_crystal`, none shipped here, so no recipe
+    # is carried (the constants above name the gap).
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{PLAYER_INTERFACE}.json",
+            assets / f"{source}/{PLAYER_INTERFACE}.json",
+        )
+    copy(
+        CARRY / f"assets/actuallyadditions/textures/block/{PLAYER_INTERFACE}.png",
+        assets / f"textures/block/{PLAYER_INTERFACE}.png",
+    )
+    copy(
+        CARRY / f"data/actuallyadditions/loot_table/blocks/{PLAYER_INTERFACE}.json",
+        data / f"loot_table/blocks/{PLAYER_INTERFACE}.json",
+    )
+    write(
+        data / f"horizon/block/{PLAYER_INTERFACE}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 4.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # The fluid pair's own crafts (slice 23's remainder, closed by this slice): `BFB` /
     # `BPB` with a bucket each side and the breaker/placer in the middle.
     for fluid_recipe in (FLUID_COLLECTOR, FLUID_PLACER):
@@ -1444,6 +1480,7 @@ def main() -> None:
                         FEEDER,
                         ITEM_INTERFACE,
                         HOPPING_ITEM_INTERFACE,
+                        PLAYER_INTERFACE,
                     )
                 ]
             },
@@ -1802,7 +1839,7 @@ def main() -> None:
             {
                 "title": "itemGroup.actuallyadditions.machines",
                 "icon": "actuallyadditions:coal_generator",
-                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}", f"actuallyadditions:{RANGED_COLLECTOR}", f"actuallyadditions:{VERTICAL_DIGGER}", f"actuallyadditions:{DROPPER}"] + [f"actuallyadditions:{FEEDER}"] + [f"actuallyadditions:{ITEM_INTERFACE}", f"actuallyadditions:{HOPPING_ITEM_INTERFACE}"],
+                "items": [f"actuallyadditions:{b}" for b in BLOCKS + (DOUBLE_CRUSHER, POWERED_FURNACE, CANOLA_PRESS, CASING, ORE)] + [f"actuallyadditions:{GEM}"] + [f"actuallyadditions:{i}" for i in ITEMS] + [f"actuallyadditions:{CANOLA}"] + [f"actuallyadditions:{COFFEE_MACHINE}", f"actuallyadditions:{COFFEE_BEANS}", f"actuallyadditions:{COFFEE_CUP}", f"actuallyadditions:{EMPTY_CUP}", f"actuallyadditions:{FERMENTING_BARREL}"] + [f"actuallyadditions:{RECONSTRUCTOR}", f"actuallyadditions:{CRYSTAL}"] + [f"actuallyadditions:{i}" for i in LENS_ITEMS] + [f"actuallyadditions:{MINER_LENS}", f"actuallyadditions:{KILLER_LENS}", f"actuallyadditions:{DISENCHANT_LENS}"] + [f"actuallyadditions:{OIL_GENERATOR}"] + [f"actuallyadditions:{FLUID_COLLECTOR}", f"actuallyadditions:{FLUID_PLACER}"] + [f"actuallyadditions:{LAVA_FACTORY_CONTROLLER}", f"actuallyadditions:{LAVA_FACTORY_CASING}"] + [f"actuallyadditions:{XP_SOLIDIFIER}", f"actuallyadditions:{SOLIDIFIED_EXPERIENCE}"] + [f"actuallyadditions:{BREAKER}", f"actuallyadditions:{PLACER}", f"actuallyadditions:{LONG_RANGE_BREAKER}", f"actuallyadditions:{RANGED_COLLECTOR}", f"actuallyadditions:{VERTICAL_DIGGER}", f"actuallyadditions:{DROPPER}"] + [f"actuallyadditions:{FEEDER}"] + [f"actuallyadditions:{ITEM_INTERFACE}", f"actuallyadditions:{HOPPING_ITEM_INTERFACE}"] + [f"actuallyadditions:{PLAYER_INTERFACE}"],
             },
             indent=2,
         )

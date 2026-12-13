@@ -47,6 +47,7 @@ pub mod iteminterface;
 pub mod lavafactory;
 pub mod longbreaker;
 pub mod oil;
+pub mod playerinterface;
 pub mod press;
 pub mod runtime;
 pub mod support;
@@ -123,6 +124,11 @@ impl Hooks for Mod {
         // exactly-one-relay rule over the pin's item capability) and forwards its slot into
         // it, and the hopping variant collects the column above on its twenty-tick beat.
         iteminterface::declare(registrar);
+        // Slice 34 (0.2.36): the Player Interface — one pass-through slot and a
+        // 30,000/50/0 FE buffer; placement binds the placer by UUID and the tick
+        // forwards the slot into that player's inventory while they are online and
+        // in range, holding while unbound, offline or away.
+        playerinterface::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

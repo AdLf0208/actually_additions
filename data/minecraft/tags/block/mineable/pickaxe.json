@@ -23,6 +23,7 @@
     "actuallyadditions:farmer",
     "actuallyadditions:feeder",
     "actuallyadditions:item_interface",
-    "actuallyadditions:hopping_item_interface"
+    "actuallyadditions:hopping_item_interface",
+    "actuallyadditions:player_interface"
   ]
 }

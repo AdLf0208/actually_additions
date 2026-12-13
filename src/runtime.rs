@@ -2282,6 +2282,82 @@ pub fn restored_interface(flag: i32, x: i32, y: i32, z: i32) -> ItemInterface {
     }
 }
 
+/// The Player Interface's default reach (`TileEntityPlayerInterface.DEFAULT_RANGE`, `:33`):
+/// doubled per Phantom Booster above the tile by `TileEntityPhantomface.upgradeRange`
+/// (no booster ships in this port, so the default always stands here).
+pub const PLAYER_INTERFACE_RANGE: i32 = 32;
+
+/// The Player Interface's saved binding (`connectedPlayer`): the placer player's UUID, kept
+/// in the block entity compound in two `Long`s. Upstream saves it to the world
+/// (`SAVE_TILE`, `:124-128`) but never onto the broken item (`SAVE_BLOCK` excluded), so a
+/// broken interface comes back unbound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerInterface {
+    /// The bound player, `None` while unbound (no transfer happens then).
+    pub bound: Option<u128>,
+}
+
+/// Restore the saved binding from its two `Long` halves: a zero pair (absent keys) reads
+/// unbound, exactly upstream's `connectedPlayer == null` (`:51`).
+#[must_use]
+pub fn restored_player_interface(hi: i64, lo: i64) -> PlayerInterface {
+    let uuid = ((hi as u64 as u128) << 64) | u128::from(lo as u64);
+    PlayerInterface {
+        bound: (uuid != 0).then_some(uuid),
+    }
+}
+
+/// Split a player UUID into the two saved `Long`s (most-significant half first).
+#[must_use]
+pub fn player_uuid_parts(uuid: u128) -> (i64, i64) {
+    (
+        (uuid >> 64) as u64 as i64,
+        (uuid & u128::from(u64::MAX)) as u64 as i64,
+    )
+}
+
+/// The placement binding rule (`BlockPlayerInterface.setPlacedBy`, `:51-56`): the placer
+/// binds only while the tile is unbound; an already-bound tile keeps its player.
+#[must_use]
+pub fn player_interface_bound(existing: Option<u128>, placer: u128) -> Option<u128> {
+    Some(existing.unwrap_or(placer))
+}
+
+/// Whether `player` (feet position) is within `range` of the block cell, the comparison
+/// upstream's `getPlayer` makes (`:50`) against `distanceToSqr` — squared on both sides,
+/// as the sibling `TileEntityPhantomface` compares (`distSqr <= range * range`, `:169`).
+/// Upstream compares the square distance to the bare range here (`<= this.range`), an
+/// effective radius of `sqrt(32)`; that unit mismatch is the defect this port does not
+/// reproduce (see `notes.md`).
+#[must_use]
+pub fn player_in_range(player: [f64; 3], block: [i32; 3], range: i32) -> bool {
+    let dx = player[0] - f64::from(block[0]);
+    let dy = player[1] - f64::from(block[1]);
+    let dz = player[2] - f64::from(block[2]);
+    let reach = f64::from(range);
+    dx * dx + dy * dy + dz * dz <= reach * reach
+}
+
+/// Whether one inventory slot takes part in the charging tick
+/// (`TileEntityPlayerInterface.serverTick`, `:94`): only a stack of exactly one is charged.
+#[must_use]
+pub fn charge_eligible(count: u32) -> bool {
+    count == 1
+}
+
+/// Map an `ENTITY_ITEMS` index (0..36 main, 36..40 armour feet-to-head, 40 off hand) onto
+/// the `ItemPlace::PlayerSlot` numbering for the same slot (armour 100..=103, off hand
+/// -106). `None` outside the 41 player slots.
+#[must_use]
+pub fn player_slot_number(index: usize) -> Option<i32> {
+    match index {
+        0..=35 => Some(index as i32),
+        36..=39 => Some(100 + (index as i32 - 36)),
+        40 => Some(-106),
+        _ => None,
+    }
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -6228,6 +6304,112 @@ mod tests {
             restored_interface(7, 5, 100, 0),
             ItemInterface::default(),
             "an edited flag never guesses a neighbour"
+        );
+    }
+
+    #[test]
+    fn a_player_interface_binds_its_placer_once_and_restores_its_uuid() {
+        // Placement binds only while unbound (BlockPlayerInterface.setPlacedBy:51-56).
+        assert_eq!(player_interface_bound(None, 42), Some(42));
+        assert_eq!(
+            player_interface_bound(Some(7), 42),
+            Some(7),
+            "an already-bound interface keeps its player"
+        );
+        // The uuid survives its two-Long saved split, sign bits included.
+        for uuid in [
+            1u128,
+            42,
+            u128::MAX,
+            0x8000_0000_0000_0000_0000_0000_0000_0001,
+        ] {
+            let (hi, lo) = player_uuid_parts(uuid);
+            assert_eq!(
+                restored_player_interface(hi, lo),
+                PlayerInterface { bound: Some(uuid) },
+                "uuid {uuid:#x} must round-trip its saved halves"
+            );
+        }
+        // Absent halves (a fresh tile, or the binding cleared upstream): unbound.
+        assert_eq!(
+            restored_player_interface(0, 0),
+            PlayerInterface::default(),
+            "a zero pair is upstream's null connectedPlayer"
+        );
+    }
+
+    #[test]
+    fn the_player_interface_reaches_squared_range_in_blocks_not_the_bare_number() {
+        // Exactly at the declared range on an axis: in reach (32 blocks away).
+        assert!(player_in_range(
+            [32.0, 100.0, 0.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        assert!(player_in_range(
+            [0.0, 100.0, -32.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        // One block past it: out of reach, so the tile holds (getPlayer null, :46-56).
+        assert!(!player_in_range(
+            [33.0, 100.0, 0.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        // The defect this pins: upstream's un-squared comparison would hold at 6 blocks
+        // (36 > 32); the declared range is 32 blocks, so 6 and 20 are in reach.
+        assert!(player_in_range(
+            [6.0, 100.0, 0.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        assert!(player_in_range(
+            [20.0, 100.0, 0.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        // Diagonal: 22^2 + 22^2 = 968 <= 32^2, but 23^2 + 23^2 = 1058 > 32^2.
+        assert!(player_in_range(
+            [22.0, 100.0, 22.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        assert!(!player_in_range(
+            [23.0, 100.0, 23.0],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+        // Standing on the block: in reach.
+        assert!(player_in_range(
+            [0.5, 100.0, 0.5],
+            [0, 100, 0],
+            PLAYER_INTERFACE_RANGE
+        ));
+    }
+
+    #[test]
+    fn only_a_single_stack_is_charged_and_player_slots_map_between_numberings() {
+        // The charging tick touches count==1 stacks only (:94).
+        assert!(charge_eligible(1));
+        assert!(!charge_eligible(0), "an empty slot holds nothing to charge");
+        assert!(!charge_eligible(2), "a stack of two is never charged (:94)");
+        assert!(!charge_eligible(64));
+        // ENTITY_ITEMS numbering onto ItemPlace::PlayerSlot numbering.
+        assert_eq!(player_slot_number(0), Some(0));
+        assert_eq!(
+            player_slot_number(9),
+            Some(9),
+            "the hotbar keeps its numbers"
+        );
+        assert_eq!(player_slot_number(35), Some(35));
+        assert_eq!(player_slot_number(36), Some(100), "feet armour");
+        assert_eq!(player_slot_number(39), Some(103), "head armour");
+        assert_eq!(player_slot_number(40), Some(-106), "the off hand");
+        assert_eq!(
+            player_slot_number(41),
+            None,
+            "past the off hand there is no slot"
         );
     }
 

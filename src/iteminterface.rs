@@ -331,7 +331,7 @@ fn tick_ii(
 /// Insert `held` into the pass-through slot, keeping the caller's own stack (components
 /// included) and taking the amount from the hand first so the slot never gains items that
 /// were not paid for (the manual route, as the feeder slice does it).
-fn insert_from_hand(
+pub(crate) fn insert_from_hand(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],

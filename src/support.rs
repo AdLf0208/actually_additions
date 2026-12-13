@@ -2826,6 +2826,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::feeder::FEEDER
         && kind != crate::iteminterface::INTERFACE
         && kind != crate::iteminterface::HOPPING
+        && kind != crate::playerinterface::PLAYER_INTERFACE
     {
         return NO_MACHINE.to_owned();
     }
@@ -3032,6 +3033,20 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             owned.as_ref().map(|(item, count)| (item.as_str(), *count)),
             t,
             kind == crate::iteminterface::HOPPING,
+        );
+    }
+    if kind == crate::playerinterface::PLAYER_INTERFACE {
+        let owned = slot(0);
+        let state = crate::playerinterface::read_pi(&saved);
+        let reach = crate::playerinterface::resolve(host, level, pos, state.bound);
+        return crate::playerinterface::line(
+            pos,
+            &state,
+            &crate::playerinterface::read_pi_name(&saved),
+            crate::playerinterface::read_pi_energy(&saved),
+            owned.as_ref().map(|(item, count)| (item.as_str(), *count)),
+            reach,
+            t,
         );
     }
     if kind == crate::collector::RANGED_COLLECTOR {

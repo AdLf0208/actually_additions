@@ -7483,3 +7483,265 @@ after the shipped Item Interface pair (slice 33 named it exactly there).
   (`blocked(no-laser-relay-network-surface)`), phantom-face linking, and the
   craft if its keys still name unshipped ids.
 
+## Slice 34 (0.2.36, 2026-12-13) — the Player Interface (minimal bound-to-online-player subset)
+
+**Family / gap line** (slice 33's `## Next slice (0.2.36)` above): the **Player
+Interface** (`actuallyadditions:player_interface`, `TileEntityPlayerInterface` +
+`BlockPlayerInterface` at `cd9d9c63`), gating player lookup/inventory reach first
+(`blocked(<symbol>)` per absent part), minimal bound-to-online subset acceptable.
+The jar inventory (one blockstate variant, block/item models,
+`player_interface.png` texture over the already-carried `base_texture`, plain
+self-drop loot table with no functions) and the upstream sources at `cd9d9c63`
+read before any code; gate log
+`evidence/actuallyadditions/repin-11cd443/gate-playerinterface-0.2.36.log`
+(fresh pin greps, re-derived per part).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-playerinterface.md`.
+
+### Gate verdicts (pin 11cd443) — the bound-to-online subset is expressible
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| placed-by binding | `hook:on_block_placed_by` (item scope): `placer: Option<PlayerRef>`, `pos`; `ItemPart::on_block_placed_by` writes the BE compound | rftoolsutility `TankItemPart` precedent (same hook, `entity.data` + `replace_data`) | **open** |
+| finding the bound player | `LevelRef::online_players` (`ServerLevel.players`, the `getPlayerByUUID` same-level list) + `PlayerRef::uuid()` | computercraft/gateways/iceandfire/moredragoneggs/rftoolsutility precedents | **open** |
+| range rule | `EntityRef::position(host)` + pure squared-distance rule (`runtime::player_in_range`) | upstream `getPlayer` (`:46-56`) | **open** |
+| player inventory reach | `player.entity().capability(host, &ENTITY_ITEMS, ())` + `ResourceHandler::insert_any` in a transaction | pin `horizon:entity_items` answers a player with `PlayerInventoryWrapper` (0..36 main, 36..40 armour, 40 off hand); toolbelt/refinedstorage precedents. `ENTITY_AUTOMATION` explicitly does **not** reach a player — upstream reaches it through the block's own handler, mirrored here by the slot | **open** (tick route) |
+| pass-through slot | `Registrar::block_container` (inputs [0], outputs []) | item-interface precedent | **open** |
+| proxy slot presentation / extract back through the block | `Registrar::block_entity_capability` forwarding provider | surface exists; forwarding handler unverified at slice scope (slice 33 verdict) | **blocked(no-player-interface-proxy-provider)** |
+| FE buffer | `Registrar::block_energy` `ModEnergyBuffer` (30000/50/0) | upstream `CustomEnergyStorage(30000, 50, 0)` (`:34`); in-port precedents | **open** |
+| charging leg | `ItemPlace::PlayerSlot { player, slot }` + `ItemPlace::capability(&ITEM_ENERGY)` + `EnergyHandler::insert` in a transaction; counts via the `ENTITY_ITEMS` handler's `amount` | upstream `serverTick` (`:89-106`); no energy item ships in this package, so no in-game charge proof this slice | **open in glue; unit-tested pure rules** (`blocked(no-energy-item-shipped)` in game) |
+| phantom-booster range doubling | — | no Phantom Booster block ships in this port | **blocked(no-phantom-booster)** |
+| GUI | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (from the artefact)
+
+The tile has no inventory of its own. Placement binds the placer by UUID and name,
+only while unbound (`BlockPlayerInterface:48-60`); a dispenser placement (null
+placer) never binds. While the bound player is online in the same level and within
+range, the tile fronts their whole inventory; while unbound, offline or away it
+fronts nothing. The binding is saved to the world but never onto the broken item
+(`SAVE_BLOCK` excluded, `:124-139`). The 30,000/50/0 buffer's tick charges each
+count-1 stack in the bound player's inventory that accepts item energy, spending
+the buffer by exactly what the items received. No redstone read anywhere.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | none of its own (proxy = bound player's inventory) | 1 pass-through slot (`player_container()`: inputs [0], outputs [], every face) |
+| binding | placer UUID+name on placement, only while unbound (`:51-56`) | `on_block_placed_by` writes the uuid's two `Long` halves + name into the BE compound (`player_interface_bound`); a second placement keeps the first player |
+| reach | same-level player within `range` (`:46-56`) | `online_players` uuid match + `player_in_range` every tick and on readout (`unbound`/`offline`/`away`/`bound <name>`) |
+| insert | automation into `PlayerInvWrapper` (`:59-73`) | tick-forward of the whole slot into the bound player's `ENTITY_ITEMS` inventory, one transaction |
+| extract | automation out of `PlayerInvWrapper` | **not ported** — `blocked(no-player-interface-proxy-provider)` |
+| charge leg | count-1 stacks charged from the buffer every tick (`:81-117`) | same loop over the 41 `ENTITY_ITEMS` slots through `ItemPlace::PlayerSlot` + `ITEM_ENERGY`; buffer spent by exactly what items took (pure rules unit-tested; no energy item ships) |
+| buffer | `CustomEnergyStorage(30000, 50, 0)`, every face | `player_battery()` — capacity 30,000, insert 50, extract 0 |
+| redstone | none | no powered read |
+| block props | `defaultPickProps(4.5, 10)` (`BlockPlayerInterface:32`) | furnace-template declaration, hardness 4.5, resistance 10.0, stone sound, requires_tool |
+| own craft | `CWC/ECE/CAC` keying `ender_casing`, `wither_skeleton_skull`, `empowered_diamatine_crystal`, `advanced_coil` | **not carried** — the casing/coil/crystal keys are not shipped (only `basic_coil` is) |
+| break carry | plain self-drop; binding never travels (`SAVE_BLOCK` exclusion) | nothing carried; a re-placed interface binds its new placer |
+
+### Upstream defects fixed
+
+- **The range comparison mixes units.** `TileEntityPlayerInterface.getPlayer`
+  (`:50`, at `cd9d9c63`) compares `distanceToSqr(...) <= this.range` — squared
+  distance against the bare range, so the declared 32-block reach (doubled per
+  Phantom Booster) is really `sqrt(32)` ≈ 5.66 blocks. The sibling
+  `TileEntityPhantomface` compares the same quantities correctly
+  (`distSqr <= range * range`, `TileEntityPhantomface.java:169`), so the two tiles
+  disagree about what `range` means. This port squares both sides
+  (`runtime::player_in_range`, unit-tested at the 32/33-block boundary), so the
+  interface reaches the 32 blocks it declares. Worth an upstream report: yes,
+  the missing square.
+
+### Deviations
+
+- **One pass-through slot, not the player's slots presented.** Items land in the
+  slot first (click or automation) and are forwarded on the next tick while the
+  bound player is live; automation cannot extract back out of the player through
+  the block (`blocked(no-player-interface-proxy-provider)`). Upstream presents
+  the inventory directly, so its insert is immediate and two-way.
+- **The range defect above** (squared comparison).
+- **No Phantom Booster doubling** (`blocked(no-phantom-booster)`): the booster
+  block is unshipped, so the reach stays at the 32 default.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts
+  or reads the status; `/actuallyadditions info` is the readout (which also
+  names the reach state — upstream's HUD shows name+UUID only while bound).
+
+### TDD
+
+- RED: `sdk-test-red-playerinterface.log`, exit 101, **209 passed / 3 failed** —
+  named `todo!()` failures on the placement binding/uuid restore, the squared
+  range, and the charge-eligibility/slot-numbering rules.
+- GREEN: **214 passed, 0 failed** (209 + 3 `runtime::` player rules + 2
+  `src/playerinterface.rs` glue tests), `Compiling actuallyadditions v0.2.36` —
+  `sdk-test-0.2.36.log`. Clippy `-D warnings` exit 0; `cargo fmt --check`
+  exit 0 (fix scoped local after the forwarded check failed exit 1); recipe-keys
+  exit 0 (46 craftable, unchanged — the craft is not carried).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.36.log`, 0.2.36)
+
+```
+  placed player interface: Player Interface at 0,100,-120: inv empty (bound Player69782, energy 0, t=27219)
+  away player interface: Player Interface at 0,100,-120: inv minecraft:coal x4@0 (away, energy 0, t=27655) | player coal x4 (baseline x4) hopper coal x0
+  bound player interface after return: Player Interface at 0,100,-120: inv empty (bound Player69782, energy 0, t=27867) | player coal x8 (baseline x4)
+  unbound player interface: Player Interface at 12,100,-120: inv minecraft:coal x4@0 (unbound, energy 0, t=28297) | player coal x8 (baseline x4)
+```
+
+Exact accounting: the interface is really placed by the player (`ctl place`), so
+the placed-by hook binds them (the line reads `bound <name>`; the harness player
+name is per-run, so the leg asserts the token, not the name). The player then
+teleports 40 blocks away — past the 32 range — and only then is coal x4 put in the
+hopper above: the hopper drains into the slot (x4 parsed, hopper x0) and the slot
+holds it (`away` in the line) with the player's parsed coal unchanged at the x4
+baseline. On return to 2 blocks, the forward lands exactly those four in the
+player's inventory (x4 -> x8 parsed in `ctl inventory` counts, slot empty). The
+setblock rig (no placer) receives its hopper x4 and holds it `unbound` with the
+player's coal unchanged. Counterfactual `SELFTEST=player-interface`:
+`FAIL: SELFTEST player-interface: the bound interface forwarded exactly its held
+coal x4 into the placing player (coal x4 -> x8, slot empty, bound) (the real
+assertion); the flipped assertion 'the slot still holds x4' fails, so the real
+one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-playerinterface-0.2.36.log`). Item-interface/feeder/
+farmer/dropper/vertical-digger/ranged-collector/long-range-breaker/breaker/
+placer/XP/lava/fluid/oil/coffee/ferment legs and the unmodded control green in
+the same default run. No screenshot: the run is `--headless` ctl only, so no
+visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **Feed after teleporting away, never before.** The isolation probe
+   (`tools/probe-playerinterface-0.2.36.sh`) fed the hopper while the player was
+   still beside the rig: two of the four crossed into the player before the
+   teleport landed (hopper read x2, player coal x2 at the first away read). The
+   e2e therefore teleports 40 blocks away first and feeds second, which made the
+   away hold exact on the first full run.
+2. **The harness player name is per-run** (`Player57800`, `Player69782`, …), so
+   the bound assertion matches the `bound ` token, never the name.
+3. **A hopper feeds a mod container from above** through the declared inputs —
+   measured here for the first time in this port (slice 1 recorded the hopper
+   path as unexercised); the transfer also completes while the player stands 40
+   blocks away.
+4. **Forwarded e2e cannot land** (logged): the forwarded probe leg failed with
+   exit 1 — no exported launcher game on the far box (`SOCK` unbound). The legs
+   ran scoped local, as in slices 32–33. The forwarded launcher build likewise
+   failed (exit 127 on the remote path layout; slice 33 logged exit 10
+   ALSA/udev), and the scoped-local build selected
+   `native-11cd443-67ce8b7b8f0a`. Unit/clippy/fmt-check/recipe-keys, package x2
+   + check and fits all ran forwarded and green.
+5. **The stale truncated `repin-11cd443/e2e-launcher.log`** was removed again,
+   as in slices 20–33, and this slice's two legs copied into `repin-11cd443/`
+   under their versioned names.
+
+### Ladder (0.2.36, slot `W34-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+Forwarded first per step (BUILD_LOCAL unset): unit/clippy/fmt-check/
+recipe-keys, package x2 + check, and fits all ran forwarded and green.
+Scoped local exactly where the forwarded step failed or cannot land: fmt-fix
+(the forwarded fmt check failed exit 1 and does not sync sources back), the
+launcher build (forwarded exit 127 path / slice 33's logged exit 10 ALSA/udev),
+and the e2e legs (launcher-exported game; one forwarded probe leg logged exit 1
+with no exported game on the far box).
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **214 passed, 0 failed** — `sdk-test-0.2.36.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.36.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.36.log` |
+| recipe keys | exit 0 (46 craftable) — `check-recipe-keys-0.2.36.log` |
+| package x2 (forwarded) | **490,824 B**, 455 entries, byte-identical — `sdk-build{,-second}-0.2.36.log` |
+| check (forwarded) | `actuallyadditions 0.2.36 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.36.log` |
+| fits (forwarded) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.36.log` |
+| launcher build (scoped local) | `native-11cd443-67ce8b7b8f0a built and selected`, exit 0 — `launcher-build-0.2.36.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.36.log` |
+| counterfactual | `SELFTEST=player-interface` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-playerinterface-0.2.36.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (37 logs) and `actuallyadditions-e2e --strict` exit 0 (55 logs) (this slice's two legs also copied into `repin-11cd443/`) |
+
+Artifact: `actuallyadditions.hmod`, **490,824 B**, sha256
+`896614ba5d57733105ad7c7a4ad7e7c32012d131e716f307383d1501964e7313`, **455
+entries** (0.2.35: 447; +7 content files — blockstate/items/models ×2, texture,
+loot, declaration — +1 source file; pickaxe tag and creative tab extended), no
+`Cargo.lock` packed (R9). Content carry reproducible: assemble + stamp rerun
+byte-identical (429 files hashed both runs).
+
+### Coverage (slice 34)
+
+| Family | State |
+|---|---|
+| player_interface block + item, loot, models/texture, creative tab, pickaxe tag | **tested** — `expect_block` reads the placed block at both rigs; id refused on the unmodded control |
+| placement binds the placer (uuid+name, only while unbound) | **tested** — `bound <name>` read after real `ctl place` placement; setblock rig reads `unbound` |
+| bound insert: hopper-fed coal x4 forwarded into the placing player, slot spent exact | **tested** — parsed player coal x4 -> x8, slot empty, hopper x0 |
+| away hold (bound player past the 32 range) | **tested** — slot holds x4 `(away, …)`, player coal unchanged at baseline over the full hopper drain + hold |
+| unbound hold | **tested** — slot holds x4 `(unbound, …)`, player coal unchanged |
+| offline hold | **unit-tested** (resolve: uuid absent from `online_players` reads `offline` and moves nothing); single-player e2e cannot log the bound player out — the away leg is the same null-handler path upstream takes (`getPlayer` null) |
+| range rule incl. the squared-comparison defect fix | **unit-tested** (`player_in_range` at 32/33 blocks, diagonals, the 6-block un-squared case) |
+| uuid save/restore, bind-only-once, charge eligibility, slot numbering | **unit-tested** (`restored_player_interface`, `player_interface_bound`, `charge_eligible`, `player_slot_number`, glue compound round-trip) |
+| charging count-1 energy items from the buffer | **unit-tested in its pure rules; glue compiled and checked** — no energy item ships, so no in-game charge proof (`blocked(no-energy-item-shipped)`) |
+| extract back through the block | **blocked(no-player-interface-proxy-provider)** |
+| phantom-booster range doubling | **blocked(no-phantom-booster)** |
+| break carry | **not ported** — upstream loot is a plain self-drop and the binding never travels by design; no in-game break leg this slice |
+| own craft | **not carried** — `ender_casing`/`advanced_coil`/`empowered_diamatine_crystal` unshipped |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.35 shipped (item interface, feeder, farmer, dropper, vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.36)
+
+> **0.2.36 — the Player Interface (bound-to-online-player subset).** Placement
+> binds the placer by UUID (only while unbound, as upstream's `setPlacedBy`);
+> while that player is online within the declared 32-block range the interface
+> forwards items fed into its pass-through slot into their inventory, holds them
+> untouched while the player is away, offline or unbound, and charges count-one
+> energy items from its 30,000 FE buffer. Its in-game proof is a hopper-fed coal
+> x4 held untouched at an `away` rig 40 blocks from its bound player (parsed
+> player coal unchanged), then forwarded exactly into that player on their
+> return (x4 -> x8 parsed, slot empty, hopper drained), plus an unbound rig
+> holding its x4. One upstream defect fixed: the range test compared squared
+> distance to the bare range (effective reach ~5.66 blocks where 32 are
+> declared) — this port squares both sides, as the sibling phantom face does.
+> Package: 455 entries, **490,824 B**, sha256 `896614ba…7313`; check, fits and
+> the launcher build exit 0, two builds byte-identical, gate 1/1, e2e
+> `PASS`/`EXIT:0` with `SELFTEST=player-interface` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.37)
+
+**Family:** the **Phantom Face family** (`TileEntityPhantomface` at `cd9d9c63`;
+the Itemface/Liquiface/Redstoneface/Breaker/Placer phantom variants in
+`FINDINGS.md`'s "Automation/transport" list) — the next family after the shipped
+Player Interface (slice 34 named the automation boundary here).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"):
+  *"Phantom Face / Itemface / Liquiface / Redstoneface / Breaker / Placer"*
+  beside the shipped Placer/Breaker/Dropper/Farmer/Feeder/Fluid pair/collectors/
+  diggers/Item Interface/Player Interface. Read at `cd9d9c63` next slice: how a
+  phantom face binds its target position (the interact/binding rules and what
+  clears it), which handler view it fronts (bound block's inventory/fluid/
+  redstone), its range and phantom-booster doubling, and its comparator.
+- **Why it fits `machines`:** block entities in the same inventory-tile shape as
+  slices 33–34, extended by a stored target position — the pin surfaces those
+  slices proved (remote capability reads/writes from a tick, position binding
+  scans, `online_players`-style lookups) are the precedents; the phantom
+  binding's set/clear rules and the target-handler reach are this slice's gate.
+- **Gate first:** read `TileEntityPhantomface` and the phantom variants' tiles
+  and blocks at `cd9d9c63`, plus the jar blockstates/models/loot/crafts;
+  surfaces to confirm at `11cd443`, each `blocked(<symbol>)` if absent: binding
+  the face to a target position (stored pos, the click that sets/clears it),
+  reaching the bound block's handler from the face's tick (block `ITEMS`/`FLUIDS`
+  capability at a non-adjacent position), the range/boosters, automation
+  insert/extract through it, comparator. Absent part -> `blocked(<symbol>)` per
+  part, audit-only complete acceptable; a minimal bound-chest itemface subset
+  is acceptable if the general binding gates closed.
+- **In-game assertion that can fail:** an itemface bound to a chest inserts a
+  fed item into that chest (parsed count rise, one spent at the face) while an
+  unbound face holds its stack; `SELFTEST=phantomface` flips the insert
+  assertion to `EXIT:1`. The 0.2.36 player-interface, 0.2.35 item-interface,
+  0.2.34 feeder, 0.2.33 farmer, 0.2.32 dropper, vertical digger, ranged
+  collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee
+  and ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the laser
+  relay network (`blocked(no-laser-relay-network-surface)`), phantom variants
+  beyond the gated subset, and any craft whose keys still name unshipped ids.
+
+
