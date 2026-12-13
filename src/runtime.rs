@@ -1851,6 +1851,246 @@ pub fn restored_dropper(cycle: i32, pulse: bool) -> Dropper {
     }
 }
 
+/// The Farmer's buffer (`CustomEnergyStorage(100000, 1000, 0)`,
+/// `TileEntityFarmer.java:52` at `cd9d9c63`): 100,000 FE, 1,000 a call in, nothing out.
+pub const FARMER_CAPACITY: i32 = 100_000;
+/// Its per-call insert limit (the same storage's `maxReceive`).
+pub const FARMER_MAX_INSERT: i32 = 1_000;
+/// FE one mature crop harvested costs (`DefaultFarmerBehavior`'s `use = 250`, `:104`).
+pub const FARMER_HARVEST_USE: i32 = 250;
+/// FE one seed planted costs (`use = 350`, `:78`); tilling dirt/grass first costs another 350.
+pub const FARMER_PLANT_USE: i32 = 350;
+/// The widest farming area (`CommonConfig` `farmerArea` default 9, `:53`).
+pub const FARMER_AREA_MAX: i32 = 9;
+/// The wait reload between cell checks (`serverTick` sets `waitTime = 5`, so a cell is
+/// checked every sixth tick while unpowered and charged, `TileEntityFarmer:106-131`).
+pub const FARMER_WAIT_TICKS: u32 = 5;
+
+/// The Farmer's walk state (`TileEntityFarmer`: `waitTime`, `checkX`, `checkY`, `area`).
+/// Upstream keeps `waitTime` sync-only and the cursor in the block save only; this port
+/// saves all of it in the block entity compound (recorded deviation in notes.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Farmer {
+    /// `waitTime`: ticks until the next cell check (5 on reload, firing at 0).
+    pub wait: u32,
+    /// `checkX`: the current cell's x offset from the area centre.
+    pub check_x: i32,
+    /// `checkY`: the current cell's z offset from the area centre.
+    pub check_y: i32,
+    /// `area`: the saved area size (default 9); the tick clamps it to the config maximum
+    /// and bumps an even size up by one (`:105-113`).
+    pub area: i32,
+}
+
+impl Default for Farmer {
+    fn default() -> Self {
+        Self {
+            wait: 0,
+            check_x: 0,
+            check_y: 0,
+            area: FARMER_AREA_MAX,
+        }
+    }
+}
+
+impl Farmer {
+    /// The effective area side: clamped into `1..=FARMER_AREA_MAX`, an even side bumped
+    /// to the next odd one (`localArea % 2 == 0 -> ++`, `:110-112`).
+    #[must_use]
+    pub fn effective_area(&self) -> i32 {
+        let area = self.area.clamp(1, FARMER_AREA_MAX);
+        if area % 2 == 0 { area + 1 } else { area }
+    }
+
+    /// The walk's half-width (`radius = localArea / 2`, `:113`).
+    #[must_use]
+    pub fn radius(&self) -> i32 {
+        self.effective_area() / 2
+    }
+
+    /// One server tick of the wait cycle (`:104-131`): the whole countdown stands still
+    /// while a neighbour signal powers the farmer or its buffer is empty. Returns true
+    /// on the tick a cell check is due (the countdown reaching 0; a fresh wait reloads
+    /// to 5 first, so checks land every sixth tick).
+    pub fn tick_due(&mut self, powered: bool, energy: i32) -> bool {
+        if powered || energy <= 0 {
+            return false;
+        }
+        if self.wait > 0 {
+            self.wait -= 1;
+            return self.wait == 0;
+        }
+        self.wait = FARMER_WAIT_TICKS;
+        false
+    }
+
+    /// Move to the next cell (`:120-127`): x first, wrapping to the next z row, and
+    /// after the last z row back to the first row.
+    pub fn advance(&mut self) {
+        let radius = self.radius();
+        self.check_x += 1;
+        if self.check_x > radius {
+            self.check_x = -radius;
+            self.check_y += 1;
+            if self.check_y > radius {
+                self.check_y = -radius;
+            }
+        }
+    }
+
+    /// `cycleArea` (`:210-220`): at the widest area wrap to 1, else grow by two; the
+    /// cursor resets to the centre. Returns the new area.
+    pub fn cycle_area(&mut self) -> i32 {
+        self.area = if self.area >= FARMER_AREA_MAX {
+            1
+        } else {
+            self.area + 2
+        };
+        self.check_x = 0;
+        self.check_y = 0;
+        self.area
+    }
+}
+
+/// What stands below a cell the farmer would plant into (`DefaultFarmerBehavior.defaultPlant`,
+/// `:47-64`): farmland plants straight away, dirt/grass is tilled first (another 350 FE),
+/// anything else refuses the plant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FarmerBelow {
+    /// A `FarmBlock` already under the cell: plant only.
+    Farmland,
+    /// Dirt or grass block: till to farmland, then plant.
+    Tillable,
+    /// Anything else (stone, water, ...): the seed cannot survive here.
+    Other,
+}
+
+/// The verdict of one planting attempt (`tryPlantSeed` + `defaultPlant`): whether a seed
+/// was planted, the FE charged (till included when it happened), and whether it tilled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarmerPlant {
+    pub planted: bool,
+    pub spent: i32,
+    pub tilled: bool,
+}
+
+/// One planting as a pure rule: the gate is `energy >= 700` (`use * 2`, `:79`) even on
+/// farmland; planting then costs 350, plus another 350 when the ground had to be tilled.
+#[must_use]
+pub fn farmer_plant(energy: i32, below: FarmerBelow, seed_present: bool) -> FarmerPlant {
+    if !seed_present || energy < FARMER_PLANT_USE * 2 {
+        return FarmerPlant::default();
+    }
+    match below {
+        FarmerBelow::Farmland => FarmerPlant {
+            planted: true,
+            spent: FARMER_PLANT_USE,
+            tilled: false,
+        },
+        FarmerBelow::Tillable => FarmerPlant {
+            planted: true,
+            spent: FARMER_PLANT_USE * 2,
+            tilled: true,
+        },
+        FarmerBelow::Other => FarmerPlant::default(),
+    }
+}
+
+/// The verdict of one harvest (`doFarmerStuff`, `:123-159`): whether the crop came up,
+/// the 250 FE it cost, and whether its seed drops went to the seed side (false sends
+/// them to the output side with the rest, when the seed side could not hold them all).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarmerHarvest {
+    pub harvested: bool,
+    pub spent: i32,
+    pub seeds_to_seed_side: bool,
+}
+
+/// One harvest as a pure rule: needs 250 FE stored; the non-seed drops must fit the
+/// output side whole or nothing moves; the seed drops go to the seed side when they all
+/// fit there, otherwise they join the output side (and must fit there too).
+#[must_use]
+pub fn farmer_harvest(
+    energy: i32,
+    seed_slots: &[Option<(&str, u32)>],
+    output_slots: &[Option<(&str, u32)>],
+    seeds: &[(&str, u32)],
+    other: &[(&str, u32)],
+    max_stack: u32,
+) -> FarmerHarvest {
+    if energy < FARMER_HARVEST_USE || max_stack == 0 || (seeds.is_empty() && other.is_empty()) {
+        return FarmerHarvest::default();
+    }
+    if breaker_can_add(seed_slots, seeds, max_stack) {
+        if !breaker_can_add(output_slots, other, max_stack) {
+            return FarmerHarvest::default();
+        }
+        return FarmerHarvest {
+            harvested: true,
+            spent: FARMER_HARVEST_USE,
+            seeds_to_seed_side: true,
+        };
+    }
+    let mut combined: Vec<(&str, u32)> = other.to_vec();
+    combined.extend_from_slice(seeds);
+    if !breaker_can_add(output_slots, &combined, max_stack) {
+        return FarmerHarvest::default();
+    }
+    FarmerHarvest {
+        harvested: true,
+        spent: FARMER_HARVEST_USE,
+        seeds_to_seed_side: false,
+    }
+}
+
+/// Whether a drop counts as a seed for the routing (`isPlantable`/`getSpecialPlantable`
+/// in the minimal wheat subset: wheat seeds only).
+#[must_use]
+pub fn farmer_is_seed(item: &str) -> bool {
+    item == "minecraft:wheat_seeds"
+}
+
+/// The first seed-side slot holding a plantable seed (`checkBehaviors`' seed loop,
+/// `:159-171`): the lowest index in the seed range holding wheat seeds.
+#[must_use]
+pub fn farmer_seed_slot(slots: &[Option<(&str, u32)>]) -> Option<usize> {
+    slots
+        .iter()
+        .position(|slot| slot.is_some_and(|(item, count)| count > 0 && farmer_is_seed(item)))
+}
+
+/// Whether the surveyed cell is a mature wheat crop in the minimal subset
+/// (`CropBlock.isMaxAge`, wheat max age 7).
+#[must_use]
+pub fn farmer_harvestable(block: &str, age: Option<i32>) -> bool {
+    block == "minecraft:wheat" && age == Some(7)
+}
+
+/// Clamp a Farmer restored from its item: the area into `1..=9`, the wait into
+/// `0..=5`, the cursor into the widest walk (`-4..=4`).
+#[must_use]
+pub fn restored_farmer(area: i32, wait: i32, check_x: i32, check_y: i32) -> Farmer {
+    Farmer {
+        wait: (wait.max(0) as u32).min(FARMER_WAIT_TICKS),
+        check_x: check_x.clamp(-FARMER_AREA_MAX / 2, FARMER_AREA_MAX / 2),
+        check_y: check_y.clamp(-FARMER_AREA_MAX / 2, FARMER_AREA_MAX / 2),
+        area: area.clamp(1, FARMER_AREA_MAX),
+    }
+}
+
+/// Placement facing for the farmer's horizontal-only property (`DirectionalBlock`):
+/// opposite the nearest looking direction with the pitch ignored, so a steep look
+/// still yields a horizontal facing.
+#[must_use]
+pub fn farmer_horizontal_facing(yaw: f32) -> Facing {
+    // Pitch 0 can never answer a vertical facing (the y magnitude is 0), so the
+    // six-way rule reduced to the horizontal axes is this one.
+    match facing_for_placement(yaw, 0.0) {
+        Facing::Up | Facing::Down => Facing::South,
+        facing => facing,
+    }
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -5519,6 +5759,218 @@ mod tests {
             }
         );
         assert_eq!(restored_dropper(-1, false), Dropper::default());
+    }
+
+    #[test]
+    fn the_farmer_waits_six_ticks_per_cell_and_freezes_under_signal_or_without_fe() {
+        let mut farmer = Farmer::default();
+        // Reload 5 on the first tick, then count down: due on the sixth tick (:106-131).
+        for tick in 1..=6 {
+            assert_eq!(
+                farmer.tick_due(false, 1000),
+                tick == 6,
+                "cell checks land every sixth tick (tick {tick})"
+            );
+        }
+        // The next check is another six ticks away.
+        for tick in 1..=6 {
+            assert_eq!(farmer.tick_due(false, 1000), tick == 6);
+        }
+        // Powered, the countdown freezes where it stands — no due tick, no drift.
+        let mut powered = Farmer {
+            wait: 3,
+            ..Farmer::default()
+        };
+        for _ in 0..10 {
+            assert!(!powered.tick_due(true, 1000));
+        }
+        assert_eq!(powered.wait, 3);
+        // An empty buffer freezes it the same way (:104).
+        let mut uncharged = Farmer::default();
+        for _ in 0..10 {
+            assert!(!uncharged.tick_due(false, 0));
+        }
+        assert_eq!(uncharged, Farmer::default());
+    }
+
+    #[test]
+    fn the_farmer_walk_starts_at_the_centre_and_runs_in_raster_order() {
+        let mut farmer = Farmer::default();
+        assert_eq!(farmer.effective_area(), 9);
+        assert_eq!(farmer.radius(), 4);
+        assert_eq!(
+            (farmer.check_x, farmer.check_y),
+            (0, 0),
+            "a fresh farmer starts at its centre"
+        );
+        farmer.advance();
+        assert_eq!((farmer.check_x, farmer.check_y), (1, 0));
+        farmer.check_x = 4;
+        farmer.advance();
+        assert_eq!(
+            (farmer.check_x, farmer.check_y),
+            (-4, 1),
+            "x wraps to the next z row"
+        );
+        farmer.check_x = 4;
+        farmer.check_y = 4;
+        farmer.advance();
+        assert_eq!(
+            (farmer.check_x, farmer.check_y),
+            (-4, -4),
+            "after the last row the walk wraps to its first"
+        );
+        // An even saved area bumps to the next odd side (:110-112); a 1x1 area never moves.
+        let even = Farmer {
+            area: 8,
+            ..Farmer::default()
+        };
+        assert_eq!(even.effective_area(), 9);
+        let mut single = Farmer {
+            area: 1,
+            ..Farmer::default()
+        };
+        assert_eq!(single.radius(), 0);
+        single.advance();
+        assert_eq!((single.check_x, single.check_y), (0, 0));
+    }
+
+    #[test]
+    fn the_farmer_area_cycles_nine_to_one_and_resets_the_cursor() {
+        let mut farmer = Farmer {
+            check_x: 3,
+            check_y: -2,
+            ..Farmer::default()
+        };
+        assert_eq!(farmer.cycle_area(), 1, "9 wraps to 1 (:211-212)");
+        assert_eq!(
+            (farmer.check_x, farmer.check_y),
+            (0, 0),
+            "the click resets the walk (:216-217)"
+        );
+        for area in [3, 5, 7, 9] {
+            assert_eq!(farmer.cycle_area(), area);
+        }
+        assert_eq!(
+            restored_farmer(99, 99, 99, -99),
+            Farmer {
+                wait: FARMER_WAIT_TICKS,
+                check_x: 4,
+                check_y: -4,
+                area: FARMER_AREA_MAX,
+            }
+        );
+        assert_eq!(restored_farmer(0, -1, 0, 0).area, 1);
+    }
+
+    #[test]
+    fn the_farmer_harvest_charges_250_and_routes_seeds_with_an_output_fallback() {
+        let empty_seed: [Option<(&str, u32)>; 6] = [None; 6];
+        let empty_out: [Option<(&str, u32)>; 6] = [None; 6];
+        let seeds = [("minecraft:wheat_seeds", 3)];
+        let other = [("minecraft:wheat", 1)];
+        assert_eq!(
+            farmer_harvest(250, &empty_seed, &empty_out, &seeds, &other, 64),
+            FarmerHarvest {
+                harvested: true,
+                spent: FARMER_HARVEST_USE,
+                seeds_to_seed_side: true,
+            }
+        );
+        assert!(!farmer_harvest(249, &empty_seed, &empty_out, &seeds, &other, 64).harvested);
+        // Seed side full of a foreign item: the seeds ride to the output side instead.
+        let full_seed: [Option<(&str, u32)>; 6] = [Some(("minecraft:dirt", 64)); 6];
+        assert_eq!(
+            farmer_harvest(250, &full_seed, &empty_out, &seeds, &other, 64),
+            FarmerHarvest {
+                harvested: true,
+                spent: FARMER_HARVEST_USE,
+                seeds_to_seed_side: false,
+            }
+        );
+        // Output side full: nothing is harvested and nothing is spent (the crop stands).
+        let full_out: [Option<(&str, u32)>; 6] = [Some(("minecraft:stone", 64)); 6];
+        assert_eq!(
+            farmer_harvest(250, &empty_seed, &full_out, &seeds, &other, 64),
+            FarmerHarvest::default()
+        );
+        assert_eq!(
+            farmer_harvest(250, &empty_seed, &empty_out, &[], &[], 64),
+            FarmerHarvest::default(),
+            "an empty loot roll refuses the harvest"
+        );
+    }
+
+    #[test]
+    fn the_farmer_plant_gates_at_700_fe_and_tilling_costs_another_350() {
+        assert_eq!(
+            farmer_plant(700, FarmerBelow::Farmland, true),
+            FarmerPlant {
+                planted: true,
+                spent: FARMER_PLANT_USE,
+                tilled: false,
+            }
+        );
+        assert_eq!(
+            farmer_plant(700, FarmerBelow::Tillable, true),
+            FarmerPlant {
+                planted: true,
+                spent: 2 * FARMER_PLANT_USE,
+                tilled: true,
+            }
+        );
+        assert_eq!(
+            farmer_plant(699, FarmerBelow::Farmland, true),
+            FarmerPlant::default(),
+            "the 700 FE gate holds even on farmland (:79)"
+        );
+        assert_eq!(
+            farmer_plant(10_000, FarmerBelow::Other, true),
+            FarmerPlant::default()
+        );
+        assert_eq!(
+            farmer_plant(10_000, FarmerBelow::Farmland, false),
+            FarmerPlant::default()
+        );
+    }
+
+    #[test]
+    fn the_farmer_plants_from_its_first_wheat_seed_slot_and_only_harvests_mature_wheat() {
+        assert!(farmer_is_seed("minecraft:wheat_seeds"));
+        assert!(!farmer_is_seed("minecraft:wheat"));
+        assert!(!farmer_is_seed("minecraft:dirt"));
+        let slots: [Option<(&str, u32)>; 6] = [
+            Some(("minecraft:dirt", 1)),
+            None,
+            Some(("minecraft:wheat_seeds", 4)),
+            Some(("minecraft:wheat_seeds", 2)),
+            None,
+            None,
+        ];
+        assert_eq!(farmer_seed_slot(&slots), Some(2));
+        assert_eq!(farmer_seed_slot(&[None; 6]), None);
+        assert!(farmer_harvestable("minecraft:wheat", Some(7)));
+        assert!(!farmer_harvestable("minecraft:wheat", Some(6)));
+        assert!(!farmer_harvestable("minecraft:wheat", None));
+        assert!(!farmer_harvestable("minecraft:carrots", Some(7)));
+    }
+
+    #[test]
+    fn the_farmer_placement_facing_is_horizontal_even_on_a_steep_look() {
+        assert_eq!(farmer_horizontal_facing(0.0), Facing::North);
+        assert_eq!(farmer_horizontal_facing(180.0), Facing::South);
+        assert_eq!(farmer_horizontal_facing(90.0), Facing::East);
+        assert_eq!(farmer_horizontal_facing(-90.0), Facing::West);
+        assert_eq!(
+            facing_for_placement(0.0, -89.0),
+            Facing::Down,
+            "the six-way rule answers a vertical facing on the same yaw"
+        );
+        assert_eq!(
+            farmer_horizontal_facing(0.0),
+            Facing::North,
+            "the horizontal rule ignores that pitch entirely"
+        );
     }
 
     #[test]

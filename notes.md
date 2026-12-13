@@ -6667,3 +6667,290 @@ Dropper/Farmer boundary set (slices 28–30 named the Farmer exactly here).
   behaviours (the `IFarmerBehavior` API registrations), break-state carries, the craft if
   its keys still name unshipped ids.
 
+## Slice 31 (0.2.33, 2026-12-13) — the Farmer (minimal wheat subset)
+
+**Family / gap line** (slice 30's `## Next slice (0.2.33)` above): the **Farmer**
+(`actuallyadditions:farmer`, `TileEntityFarmer` at `cd9d9c63`), gating its
+area-walk/behaviour surface first (`blocked(<symbol>)` per absent part), minimal wheat
+subset acceptable. The jar inventory (one blockstate with four horizontal `facing`
+variants, block/item models, `farmer_front_animation` / `farmer_top_animation` textures
+over the already-carried base textures, a self-drop loot table copying the
+`actuallyadditions:energy` component, shaped craft `ISI/SCS/ISI` keying `iron_casing`,
+`enori_crystal_block` and `#c:seeds`) and the upstream sources at `cd9d9c63` read before
+any code (`TileEntityFarmer.java`, `BlockFarmer.java`, `DefaultFarmerBehavior.java`,
+`Cactus/Reed/MelonPumpkin/NetherWartFarmerBehavior.java`, `ContainerFarmer.java`,
+`StackUtil.canAddAll/addAll`, `CommonConfig` farmer defaults); gate log
+`evidence/actuallyadditions/repin-11cd443/gate-farmer-0.2.33.log` (fresh pin greps,
+re-derived per part — the dropper/digger surfaces were not inherited blindly).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-farmer.md`.
+
+### Gate verdicts (pin 11cd443) — the wheat subset is expressible; GUI and foreign behaviours blocked
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| FE buffer | `Registrar::block_energy` (`CustomEnergyStorage(100000, 1000, 0)`) | digger precedent; `TileEntityFarmer:52` | **open** |
+| facing read + placement | `LevelRef::block_property(..,"facing")`; `state_for_placement` + `runtime::farmer_horizontal_facing` | generated host `:1886`; `DirectionalBlock` horizontal only | **open** |
+| area centre + walk | pure rule (`Farmer::advance`, centre `radius+1` along facing) | `TileEntityFarmer:104-132` re-derived | **open** (pure) |
+| crop survey | `LevelRef::block` + `block_property(..,"age")` | wheat `age=7` is max age (26.3 loot, below) | **open** |
+| harvest drops, one roll | `LevelRef::block_drops(pos, None, None)` | generated host `:2480`; pin impl `native_entity_refs.rs:420-439` ("`Block.getDrops` without breaking it"; `None` is an empty hand, `:569`) = upstream's `TOOL=EMPTY` roll | **open** |
+| remove the crop | `LevelRef::remove_block(host,pos,false)` | generated host `:2308`; pin impl `:512-525` (`Level.removeBlock` = upstream's set-air after inserting the drops) | **open** — preview → room-check → remove → insert the previewed stacks: exactly one loot roll, unlike slice 26's destroy+collect |
+| seed placement | `block_state_default(wheat)` + `LevelRef::set_block(..,CLIENTS)` behind a manual farmland check | placer precedent (`breakerplacer:399-414`) | **open** |
+| tilling dirt/grass | `set_block` of the farmland default state below the cell | `defaultPlant:51-55` | **open** (`dirt_path` not tilled — minimal subset) |
+| powered read | `LevelRef::has_neighbor_signal` | generated host `:2012` | **open** |
+| seed/output routing | pure `farmer_harvest` over slot ranges + `add_drops` sub-slices | `StackUtil.canAddAll(0,6)`/`(6,12)` (`:253-270`) | **open** (pure) |
+| compass area cycle | own BE-data write on the click | `cycleArea:210-220`, `BlockFarmer:62-65` | **open** |
+| comparator | `has_analog_output`/`analog_output` + mirror | slice-26 precedent, inventory fill over 12 slots | **open** |
+| break FE carry | `support::on_block_drops` keys `["energy"]` | upstream loot copies only `actuallyadditions:energy` | **open** (energy travels; slots/area/cursor do not) |
+| GUI | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+| foreign behaviours | — | the pin has no registration surface for other mods' `IFarmerBehavior`s | **blocked(no-foreign-farmer-behavior-registration)** |
+| cactus/reed/melon/pumpkin/nether-wart | — | readable upstream, out of the minimal subset (see Deviations) | **not ported** |
+
+### Behaviour (from the artefact)
+
+`TileEntityFarmer` extends the shared inventory tile: twelve slots and a
+`CustomEnergyStorage(100000, 1000, 0)`. `serverTick` (`:104-132`) runs its `waitTime`
+countdown only while `!isRedstonePowered && energy > 0`: a wait of 0 reloads to 5, the
+next five ticks count down and the sixth checks one cell, then the cursor advances
+(`checkX` first, wrapping to the next `checkY` row). The area centre stands
+`radius + 1` cells along the horizontal facing (`radius = effectiveArea/2`, default area
+9 by config, even sizes bumped odd); a fresh farmer's cursor starts at the centre
+`(0,0)`, so the centre cell is always checked first. `checkBehaviors` (`:149-174`) tries
+the harvest behaviours first, then — re-reading the cell state per seed slot — plants the
+first seed-side stack (slots 0..6) that takes in a replaceable cell, in the **same**
+visit. The default behaviour is the wheat subset ported here: harvest (`use = 250`,
+energy ≥ 250) takes a `CropBlock` at max age, rolls its drops with an **empty tool**,
+partitions them into seeds (`isPlantable`/special-plantable) versus other, requires the
+other drops to fit the output side (slots 6..12) whole, sends the seeds to the seed side
+when they all fit there and to the output side otherwise, then removes the crop and
+charges 250; plant (`use = 350`, energy ≥ **700** even on farmland — upstream's gate,
+`:79`) tills dirt/grass below first for another 350 (`defaultPlant`), plants the crop's
+default state and charges 350, shrinking the seed slot by one. Automation inserts only
+into the seed side and takes only from the output side (`getAcceptor`/`getRemover`,
+`:177-184`); a player click or hopper-free manual insert may use any slot. A held compass
+(the config's `farmerConfigurator` default) cycles the area (`cycleArea`: 9 wraps to 1,
+else +2, cursor reset) and is claimed by the click. There is no pulse mode on this tile:
+a neighbour signal freezes the whole countdown. At 26.3 the wheat loot roll (no tool
+condition) drops exactly `minecraft:wheat x1` at age 7 plus `wheat_seeds x(1+binomial)`
+= 1..4 — so the wheat count is exact and the seed count is the roll's, both parsed in
+game below.
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 12; automation in 0..6 (seeds), out 6..12 (harvest) (`:177-184`) | `farmer_container()`: inputs 0..6, outputs 6..12, every face; manual click inserts anywhere |
+| buffer | `CustomEnergyStorage(100000, 1000, 0)` (`:52`) | `farmer_battery()`: 100,000 FE, 1,000 a call in, 0 out |
+| walk cadence | reload 5, one cell every sixth tick while unpowered and charged | `runtime::Farmer::tick_due`; frozen under signal or at 0 FE |
+| area | config default 9x9, saved `area`, centre `radius+1` ahead, raster walk from (0,0) | `runtime::Farmer` (effective area clamped 1..9, even bumped odd); compass click cycles |
+| harvest | 250 FE, empty-tool drops, seed/output routing above | `farmer_harvest` + one-roll `block_drops(None)` → `remove_block` → insert |
+| plant | 350 FE behind a 700 FE gate; till first on dirt/grass for +350 | `farmer_plant`; wheat default state via `set_block`, farmland check manual |
+| powered | freezes the countdown (no pulse mode on this tile) | `has_neighbor_signal` gate in the tick |
+| comparator | inventory fill (shared base) | `inventory_fill_signal` over 12 slots; info line + analog mirror |
+| saved state | `WaitTime` sync-only, `CheckX/Y` block-save only, `Area`/`Energy` saved (`:67-92`) | `wait`/`checkx`/`checky`/`area`/`energy` ints in the BE compound (deviation below) |
+| block props | `defaultPickProps()` + metal sound (`BlockFarmer:38`) | end_rod declaration, hardness 1.5, resistance 10.0, iron_block (metal) sounds; pickaxe tag member |
+| own craft | `ISI/SCS/ISI` keys `iron_casing`, `enori_crystal_block`, `#c:seeds` | **not carried** — `enori_crystal_block` is not shipped |
+| break carry | loot copies `actuallyadditions:energy` only | `on_block_drops` keys `["energy"]`; restored clamp unit-tested |
+
+### Upstream defects fixed
+
+- **Kept, not fixed:** the 700 FE planting gate applies even on farmland where no tilling
+  spend follows (`DefaultFarmerBehavior:79` requires `use * 2` unconditionally). The port
+  keeps the gate (unit-tested at 699/700 on both grounds) because it is the artefact's
+  observable charge rule; the powered rig below proves the consequence in game (a 350 FE
+  remainder harvests but cannot replant).
+- **No defect in the walk/harvest itself was found.** The one surprise was the brief's
+  "exact FE" shorthand against the wheat roll: the wheat item is exactly x1, but the seed
+  roll is 1..4, so the seed-side count is asserted as parsed accounting
+  (fed + rolled − planted), not as a constant — the artefact wins.
+
+### Deviations
+
+- **Minimal wheat subset.** Only the default behaviour on wheat is ported: harvestable =
+  `minecraft:wheat` at age 7, seed = `minecraft:wheat_seeds`, ground = farmland (or
+  dirt/grass to till). Cactus (harvests the blocks above the base), sugar cane (same
+  shape), melon/pumpkin (checkerboard planting parity, 500 FE harvest) and nether wart
+  (soul-sand sustenance, 500 FE) behaviours are **not ported**, and foreign
+  `IFarmerBehavior` registrations are `blocked(no-foreign-farmer-behavior-registration)`.
+  Generic crops match upstream's `AGE_7` fallback in Java; here another crop simply
+  stands (and is never planted over, cells being non-replaceable) — recorded, not silent.
+- **Wait and cursor saved.** Upstream's `WaitTime` is sync-only and `CheckX/Y` save only
+  in the block save, so a reloaded farmer restarts its countdown (and, in a fresh chunk
+  save, its cursor) upstream; this port saves all of it, so a reloaded farmer resumes —
+  the digger/dropper deviation, kept consistent.
+- **Tilling** accepts dirt and grass block only (upstream's hoe route also takes
+  `dirt_path` via the dirt tag); sounds and the break-particle event (`levelEvent 2001`)
+  are not played (no pin surface used by the earlier machines either).
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts, a held
+  compass cycles the area, an empty hand reads the status, and `/actuallyadditions take`
+  is the harness slot route.
+- **Break carry is energy only** (upstream's component): slots, area and cursor are lost
+  when a farmer breaks, exactly upstream; the restored clamp (`restored_farmer`, energy
+  clamped to capacity) is unit-tested.
+- **Its own craft is not carried** (`enori_crystal_block` unshipped), as slices 23–30; the
+  reset recipe (`reset/farmer.json`) is likewise not carried, as for the breaker.
+
+### TDD
+
+- RED: `sdk-test-red-farmer.log`, exit 101, **187 passed / 7 failed** — named `todo!()`
+  failures on the wait cycle, the walk advance/area cycle, the harvest routing, the plant
+  cost, the seed classification/slot, the harvestable check and the restored clamp.
+- GREEN: **196 passed, 0 failed** (187 + 7 `runtime::` farmer rules + 2 `src/farmer.rs`
+  glue tests), `Compiling actuallyadditions v0.2.33` — `sdk-test-0.2.33.log`. Clippy
+  `-D warnings` exit 0; `cargo fmt --check` exit 0 (fix scoped local); recipe-keys exit 0
+  (`10 recipe(s), 44 craftable, 0 blocked, 0 failure(s)`).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.33.log`, 0.2.33)
+
+```
+  uncharged farmer: Farmer at 0,100,-80: inv minecraft:wheat_seeds x8@0 (comparator 1, area 9x9, check 0,0, powered off, energy 0/100000 FE, t=25594) | centre=minecraft:wheat[age=7]
+  charged farmer: Farmer at 0,100,-80: inv minecraft:wheat_seeds x10@0, minecraft:wheat x1@6 (comparator 1, area 9x9, check 2,0, powered off, energy 350/100000 FE, t=25622) | centre=minecraft:wheat[age=0] immature=minecraft:wheat[age=3] outside=minecraft:wheat[age=7]
+  till farmer: Farmer at 20,100,-80: inv minecraft:wheat_seeds x3@0 (comparator 1, area 9x9, check 1,0, powered off, energy 0/100000 FE, t=25724) | cell=minecraft:wheat[age=0] below=minecraft:farmland[moisture=0]
+  powered farmer: Farmer at 36,100,-80: inv minecraft:wheat_seeds x4@0 (comparator 1, area 9x9, check 0,0, powered on, energy 600/100000 FE, t=25884) | centre=minecraft:wheat[age=7]
+  after unpowering: Farmer at 36,100,-80: inv minecraft:wheat_seeds x8@0, minecraft:wheat x1@6 (comparator 1, area 9x9, check 4,0, powered off, energy 350/100000 FE, t=25922) | centre=minecraft:air
+  after the compass click: Farmer at 52,100,-80: inv empty (comparator 0, area 1x1, check 0,0, powered off, energy 0/100000 FE, t=26004)
+  area farmer: Farmer at 52,100,-80: inv minecraft:wheat_seeds x9@0, minecraft:wheat x1@6 (comparator 1, area 1x1, check 0,0, powered off, energy 350/100000 FE, t=26094) | centre1=minecraft:wheat[age=0] oldcentre=minecraft:wheat[age=7]
+```
+
+Exact accounting: charged to 950 FE with eight seeds fed, the main farmer's first cell
+check (its centre, x=5) harvests the mature wheat — parsed `wheat x1@6`, energy
+950 -> 700 after the 250 FE charge — routes the rolled seeds (x3 this run) to slot 0
+(8 + 3 = 11) and replants one seed from slot 0 in the same visit for 350 FE
+(slot 0 x10, buffer 350, centre `wheat[age=0]`); the immature wheat at x=6 and the
+out-of-area mature wheat at x=10 stand untouched. The till rig, charged to exactly the
+700 FE gate over dirt, tills (farmland below, read back) and plants for 700 FE total
+(seeds x4 -> x3, buffer 0). The powered rig holds 600 FE under signal (centre wheat
+standing, seeds untouched), then harvests once unpowered for 250 FE (600 -> 350,
+`wheat x1@6`, seeds x4 -> x8 with the x4 roll) and cannot replant below the 700 FE gate,
+leaving the cell air. The compass click cycles 9x9 -> 1x1 with the cursor reset (check
+0,0, compass claimed, not fed), and the 1x1 walk harvests and replants only its single
+centre cell (x=53, 950 -> 350 FE, seeds 8 + 2 rolled − 1 planted = x9) while the old 9x9
+centre at x=57 stands. Counterfactual `SELFTEST=farmer`: `FAIL: SELFTEST farmer: the
+charged farmer harvested its mature wheat to wheat x1@6, replants one seed in the same
+visit and spends exactly 600 FE (950 -> 350) (the real assertion); the flipped assertion
+'the inventory holds only the fed seeds' fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-farmer-0.2.33.log`). Crop growth was frozen for the phase
+(`random_tick_speed 0`, the snake_case rule id) so ages are deterministic.
+Dropper/vertical-digger/ranged-collector/long-range-breaker/breaker/placer/XP/lava/
+fluid/oil/coffee/ferment legs and the unmodded control green in the same default run.
+No screenshot: the run is `--headless` ctl only, so no visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **The 1x1 centre is one cell ahead, not two.** `radius + 1` with radius 0 puts the
+   single-cell area's centre at facing×1 (x=53 for a farmer at x=52); the first compass
+   leg farmed x=54 and harvested nothing (950 FE untouched, centre standing) — the
+   harness geometry was corrected to the artefact's rule, and that cell now stands as
+   the old-9x9-centre control at x=57 instead.
+2. **`fm_info` takes (x, z), not (x, y, z).** The first farmer leg died on
+   `$3: unbound variable` under `set -u` because the helper was copied in the digger's
+   three-argument shape while its call sites passed two; the definition now builds the
+   info call at y=100 itself.
+3. **Seed counts are a roll, accounted not constant.** Main rig x10 = 8 fed + 3 rolled
+   − 1 planted; powered rig x8 = 4 fed + 4 rolled (no plant below the gate); area rig
+   x9 = 8 + 2 − 1. The wheat item is x1 exactly in every leg (26.3 age-7 pool 1).
+4. **The stale truncated `repin-11cd443/e2e-launcher.log`** (sha256 `918ff03e…`, a Dec 9
+   copy) was removed again, as in slices 20–30, and this slice's two legs copied into
+   `repin-11cd443/` under their versioned names.
+
+### Ladder (0.2.33, slot `W31-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **196 passed, 0 failed** — `sdk-test-0.2.33.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.33.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.33.log` |
+| recipe keys | exit 0, `10 recipe(s), 44 craftable, 0 blocked` — `check-recipe-keys-0.2.33.log` |
+| package ×2 (scoped local) | **445,321 B**, 416 entries, byte-identical — `sdk-build{,-second}-0.2.33.log` |
+| check (scoped local) | `actuallyadditions 0.2.33 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.33.log` |
+| fits (scoped local) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.33.log` |
+| launcher build (scoped local) | `native-11cd443-bd8aa26ca935 built and selected`, exit 0 — `launcher-build-0.2.33.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.33.log` |
+| counterfactual | `SELFTEST=farmer` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-farmer-0.2.33.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`; the stale truncated `repin-11cd443/e2e-launcher.log` duplicate, sha256 `918ff03e…`, removed again as in slices 20–30) |
+
+Artifact: `actuallyadditions.hmod`, **445,321 B**, sha256
+`d8cfae9ceb28032bdaa6c1b9061add0d4e809f3482ac3b038bba9b46998e7370`, **416 entries**
+(0.2.32: 404; +11 content files — blockstate/items/models/textures/loot/declaration —
++1 source file), no `Cargo.lock` packed (R9). Content carry reproducible: assemble +
+stamp rerun byte-identical.
+
+### Coverage (slice 31)
+
+| Family | State |
+|---|---|
+| farmer block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at all four rigs; id refused on the unmodded control |
+| harvest exactly the mature wheat at exact FE, replant same visit | **tested** — parsed `wheat x1@6`, 950 -> 350 FE, centre `wheat[age=0]`, seed accounting 8+S−1 |
+| uncharged rig holds | **tested** — 0 FE, fed seeds intact x8@0, centre wheat[age=7] standing after 40 ticks |
+| till + plant gate (700 FE) | **tested** — dirt → farmland read back, seeds x4 -> x3, 700 -> 0 FE; 699 FE gate unit-tested |
+| powered freeze + harvest-only resume | **tested** — held at 600 FE under signal; unpowered harvests once (600 -> 350), cell left air below the plant gate |
+| compass area cycle 9 -> 1, walk follows | **tested** — area 1x1 read in the info line, single centre cell (x=53) harvested/replanted, old centre (x=57) standing, compass claimed not fed |
+| seed-side vs output-side routing, automation split | **tested** in game for the fit case (seeds to slot 0, wheat to slot 6); overflow-to-output fallback **unit-tested** (`farmer_harvest`); container split unit-tested |
+| walk cadence (6 ticks/cell), raster order, freeze rules | **unit-tested** (`Farmer::tick_due`/`advance`); in-game centre-first harvest lands on the first check |
+| placement facing (horizontal) | **unit-tested** (`farmer_horizontal_facing` vs the six-way rule on a steep look); e2e rigs are setblock-placed |
+| comparator (inventory fill over 12) | **tested** — 1 holding (info line); analog hook + mirror declared |
+| break FE carry | **unit-tested** (restored clamp; keys `["energy"]` only); no in-game break leg this slice |
+| cactus / sugar-cane / melon-pumpkin / nether-wart behaviours | **not ported** — minimal wheat subset (see Deviations) |
+| foreign `IFarmerBehavior` registrations | **blocked(no-foreign-farmer-behavior-registration)** |
+| own craft (`iron_casing` + `enori_crystal_block` + `#c:seeds`) | **not carried** — `enori_crystal_block` is not shipped |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.32 shipped (dropper, vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.33)
+
+> **0.2.33 — the Farmer (wheat subset).** Twelve slots (seeds in automation, harvest out)
+> and a 100,000 FE buffer: every sixth tick while unpowered and charged it checks one
+> cell of its hinge area — a 9x9 default (compass-cycled 9 -> 1 -> +2.., cursor reset) —
+> harvesting mature wheat into its output side for 250 FE (the empty-tool loot roll,
+> wheat exactly x1, seeds routed to the seed side when they fit) and replanting one seed
+> from that side in the same visit for 350 FE behind a 700 FE gate, tilling dirt or grass
+> first for another 350. Its in-game proof is a 950 FE charge landing exactly wheat x1@6
+> and a replanted age-0 centre at 350 FE with the seed accounting parsed (8 fed + rolled
+> − 1 planted), an uncharged rig holding, a dirt rig tilling and planting for exactly
+> 700 FE, a powered rig frozen at 600 FE then harvesting once without replanting below
+> the plant gate, and a compass click shrinking the walk to its single centre cell.
+> Package: 416 entries, **445,321 B**, sha256 `d8cfae9c…370`; check, fits and the
+> launcher build exit 0, two builds byte-identical, gate 1/1, e2e `PASS`/`EXIT:0` with
+> `SELFTEST=farmer` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.34)
+
+**Family:** the **Feeder** (`actuallyadditions:feeder`, `TileEntityFeeder` at `cd9d9c63`) —
+the next machine in `FINDINGS.md`'s "Automation/transport" list after the shipped
+Placer/Breaker/Fluid pair/collectors/diggers/Dropper/Farmer boundary set (slices 26–31
+named the next automation machine exactly here).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"): *"Feeder"*
+  beside the shipped Placer/Breaker/Dropper/Farmer/Fluid pair/collectors/diggers. Read at
+  `cd9d9c63`: one slot, no FE storage of its own, an `AABB(pos).inflate(range)` animal
+  scan (`currentAnimalAmount`, threshold 30 animals: feeds a feedable animal only while
+  at least two but fewer than thirty are in range, `TileEntityFeeder:90-95,114-134`) —
+  feeding/healing animals with the held food, shrinking the stack per feed.
+- **Why it fits `machines`:** a block entity sharing the inventory-tile shape, extended by
+  an entity-in-box survey plus a per-animal feed/heal — the pin surfaces slices 25–31
+  proved (entity reads in `level_tick_post`/BE tick, slot routing, FE-free tiles) are the
+  precedents; the animal scan and feed rules are this slice's own gate.
+- **Gate first:** read `TileEntityFeeder` and its blockstat/consumption helpers at
+  `cd9d9c63` plus the jar's blockstate/models/loot/craft; surfaces to confirm at
+  `11cd443`, each `blocked(<symbol>)` if absent: enumerating animals in an inflated box
+  around the feeder, testing whether an animal accepts a held food item (the
+  `canBeFed` rule beyond a hardcoded wheat/cow subset), applying heal/feed effects to a
+  chosen animal and spending one food item, the ≥2-animal and <30-animal gates, and the
+  powered state read if this tile has one. Absent part -> `blocked(<symbol>)` per part,
+  audit-only complete acceptable; a minimal wheat-fed-cow subset is acceptable if the
+  general feedable test gates closed.
+- **In-game assertion that can fail:** a feeder holding wheat feeds exactly one cow in
+  its box (parsed health/food-level rise and one wheat spent, a second animal outside
+  the box untouched), holds its stack with a single animal or thirty-plus animals in
+  range, and leaves a non-feedable mob alone; `SELFTEST=feeder` flips the fed assertion
+  to `EXIT:1`. The 0.2.33 farmer, 0.2.32 dropper, vertical digger, ranged collector,
+  long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee and ferment legs stay
+  green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), breeding/love-mode
+  semantics beyond what the gate proves cheap, other-mod animal types (the minimal
+  subset names its own), the craft if its keys still name unshipped ids.
+

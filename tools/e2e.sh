@@ -170,6 +170,14 @@
 #    exactly one item — a dirt x3 stack steps x3 -> x2 -> x1 across two edges with
 #    the held signal inert, then the dirt ahead of a cobblestone behind it, then
 #    the cobblestone; SELFTEST=dropper inverts the level-drop assertion to `EXIT:1`;
+#  - (0.2.33) the Farmer (minimal wheat subset): twelve slots, a 100,000 FE buffer, a
+#    six-tick-per-cell area walk ahead of its facing. Charged to 950 FE it harvests
+#    exactly its mature wheat (wheat x1@6, 250 FE) and replants one seed from its seed
+#    side (350 FE) in the same cell visit (950 -> 350 FE); immature and out-of-area wheat
+#    stands; an uncharged rig holds; on dirt it tills first (700 FE gate and spend); a
+#    powered rig freezes and, unpowered at 600 FE, harvests without replanting (600 ->
+#    350 FE); a compass click cycles the area 9 -> 1 and the walk follows it;
+#    SELFTEST=farmer inverts the harvest assertion to `EXIT:1`;
 #  - (0.2.29) the Long-Range Breaker: a 10,000 FE buffer, an eight-cell walk at 5 FE a
 #    block behind a 40 FE firing gate. Charged to 100 FE it breaks five stones past a
 #    bedrock and an air gap (100 -> 75 FE, x5@0); at 39 FE nothing fires, and at exactly
@@ -219,13 +227,15 @@
 # empty"), which the five collected cobblestone make false; SELFTEST=ranged-collector
 # flips the whitelisted-drop assertion ("the inventory stays empty"), which the collected
 # cobblestone makes false; SELFTEST=dropper flips the dropper level-drop assertion ("the stack stays"), which the faced-cell drop makes false, so it must fail; SELFTEST=vertical-digger flips the charged-shaft assertion
-# ("the inventory stays empty"), which the mined layer makes false.
+# ("the inventory stays empty"), which the mined layer makes false; SELFTEST=farmer flips
+# the harvest assertion ("the inventory holds only the fed seeds"), which the collected
+# wheat makes false.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -326,12 +336,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -574,6 +584,21 @@ dr_line_of() { # dr_line_of X Z INPUT: the newest info line for the dropper at X
     printf '%s' "$line"
 }
 dr_info() { dr_line_of "$1" "$3" "$(info "$1" "$2" "$3")"; }
+# The Farmer's parsed fields: the breaker's inv/comparator/powered spellings, plus its area
+# ("area NxN"), walk cursor ("check X,Z") and buffer ("energy E/100000 FE"); fm_seed_of is
+# the seed-side count at slot 0 (or empty when no wheat seeds stand there).
+fm_energy_of() { sed -nE 's/.*energy ([0-9]+)\/100000 FE.*/\1/p' <<<"$1"; }
+fm_area_of() { sed -nE 's/.*area ([0-9]+)x[0-9]+,.*/\1/p' <<<"$1"; }
+fm_seed_of() { sed -nE 's/.*minecraft:wheat_seeds x([0-9]+)@0.*/\1/p' <<<"$1"; }
+fm_line_of() { # fm_line_of X Z INPUT: the newest info line for the farmer at X,100,Z
+    local line input=${3#NO-INFO }
+    line=$(jq -r '.chat[]?' <<<"$input" 2>/dev/null | grep -E "^Farmer at $1,100,$2:" | head -1 || true)
+    if [ -z "$line" ]; then
+        line=$(printf '%s\n' "$input" | grep -oE "Farmer at $1,100,$2: [^\"]*" | head -1 || true)
+    fi
+    printf '%s' "$line"
+}
+fm_info() { fm_line_of "$1" "$2" "$(info "$1" 100 "$2")"; }
 # dp_at ITEM FX FZ: total count of ITEM item entities inside the faced cell FX,FZ, summed
 # over every entity there (dropped singles may merge into one stack).
 dp_at() { ctl entities 40 item | jq --arg i "$1" --argjson fx "$2" --argjson fz "$3" '[.entities[] | select(.item.item == $i) | select(.pos[0] >= $fx and .pos[0] < ($fx + 1) and .pos[2] >= $fz and .pos[2] < ($fz + 1)) | (.item.count // 1)] | add // 0'; }
@@ -4335,9 +4360,151 @@ echo "  after the fourth rising edge: $DRPULSELINE | faced cobble=$(dp_at minecr
 ctl command "setblock $DRP_PULSE 101 $DRZ minecraft:air" >/dev/null
 echo "  the level rig dropped its count-1 cobblestone whole and emptied (comparator 0); the powered rig held its stack under signal and dropped it once unpowered; the pulse rig dropped exactly one dirt per rising edge (x3 -> x2 -> x1, held-high inert), then the dirt ahead of the cobblestone behind it, then the cobblestone"
 
+
+echo "== the Farmer: a charged rig harvests exactly its mature wheat at 250 FE and replants from its seed side at 350 FE in the same visit, an uncharged and a powered rig hold, dirt is tilled for 700 FE, and a compass click shrinks the walk to 1x1 (0.2.33, minimal wheat subset) =="
+# TileEntityFarmer (cd9d9c63): CustomEnergyStorage(100000,1000,0), twelve slots (seeds
+# 0..6 automation-in, output 6..12 automation-out), waitTime reload 5 checked every
+# sixth tick while unpowered and charged, centre radius+1 along the horizontal facing
+# walked in raster order from (0,0). DefaultFarmerBehavior: harvest mature crop at 250
+# FE (drops via the empty-tool loot roll; wheat exactly x1, seeds x1..4 to the seed side
+# when they fit), then plant the first seed-side wheat seeds into the now-replaceable
+# cell at 350 FE behind a 700 FE gate (+350 to till dirt/grass). Four rigs facing east
+# on the fresh row z=-80: the main rig at x=0 (mature wheat at its centre x=5, immature
+# at x=6, out-of-area mature at x=10), a till rig at x=20 (dirt under its centre x=25),
+# a powered rig at x=36 (redstone block placed first), and an area rig at x=52 whose
+# compass click shrinks the walk before any charge. Crop growth is frozen for the phase
+# (random_tick_speed 0) so ages are exact.
+FM=0; FM_TILL=20; FM_PWR=36; FM_AREA=52; FMZ=-80
+ctl command "gamerule random_tick_speed 0" >/dev/null
+ctl command "fill -4 99 $((FMZ - 4)) 62 99 $((FMZ + 4)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((FMZ - 4)) 62 102 $((FMZ + 4)) minecraft:air" >/dev/null
+ctl command "setblock 5 99 $FMZ minecraft:farmland" >/dev/null
+ctl command "setblock 5 100 $FMZ minecraft:wheat[age=7]" >/dev/null
+ctl command "setblock 6 99 $FMZ minecraft:farmland" >/dev/null
+ctl command "setblock 6 100 $FMZ minecraft:wheat[age=3]" >/dev/null
+ctl command "setblock 10 99 $FMZ minecraft:farmland" >/dev/null
+ctl command "setblock 10 100 $FMZ minecraft:wheat[age=7]" >/dev/null
+ctl command "setblock 25 99 $FMZ minecraft:dirt" >/dev/null
+ctl command "setblock 41 99 $FMZ minecraft:farmland" >/dev/null
+ctl command "setblock 41 100 $FMZ minecraft:wheat[age=7]" >/dev/null
+ctl command "setblock 53 99 $FMZ minecraft:farmland" >/dev/null
+ctl command "setblock 53 100 $FMZ minecraft:wheat[age=7]" >/dev/null
+ctl command "setblock 57 99 $FMZ minecraft:farmland" >/dev/null
+ctl command "setblock 57 100 $FMZ minecraft:wheat[age=7]" >/dev/null
+ctl command "setblock $((FM_PWR - 1)) 100 $FMZ minecraft:redstone_block" >/dev/null
+ctl command "setblock $FM 100 $FMZ actuallyadditions:farmer[facing=east]" >/dev/null
+ctl command "setblock $FM_TILL 100 $FMZ actuallyadditions:farmer[facing=east]" >/dev/null
+ctl command "setblock $FM_PWR 100 $FMZ actuallyadditions:farmer[facing=east]" >/dev/null
+ctl command "setblock $FM_AREA 100 $FMZ actuallyadditions:farmer[facing=east]" >/dev/null
+ctl wait 12
+expect_block "$FM" 100 "$FMZ" actuallyadditions:farmer
+expect_block "$FM_TILL" 100 "$FMZ" actuallyadditions:farmer
+expect_block "$FM_PWR" 100 "$FMZ" actuallyadditions:farmer
+expect_block "$FM_AREA" 100 "$FMZ" actuallyadditions:farmer
+# Uncharged: the walk never starts (energy 0 freezes the countdown) — the fed seeds stay
+# in slot 0 and the mature wheat at the centre stands.
+feed "$FM" 100 "$FMZ" minecraft:wheat_seeds 8
+ctl wait 40 >/dev/null
+FMLINE=$(fm_info "$FM" "$FMZ")
+echo "  uncharged farmer: $FMLINE | centre=$(block_state_of 5 100 "$FMZ")"
+[ "$(fm_energy_of "$FMLINE")" = 0 ] || fail "the uncharged farmer holds FE: $FMLINE"
+[ "$(bp_inv_of "$FMLINE")" = "minecraft:wheat_seeds x8@0" ] || fail "the uncharged farmer spent or moved its fed seeds: $FMLINE"
+[ "$(fm_area_of "$FMLINE")" = 9 ] || fail "a fresh farmer's area is not 9x9: $FMLINE"
+case "$(block_state_of 5 100 "$FMZ")" in "minecraft:wheat[age=7]"*) ;; *) fail "the uncharged farmer touched its centre wheat: $(block_state_of 5 100 "$FMZ")" ;; esac
+# Charged to exactly harvest + replant (250 + 350): the first cell check (the centre)
+# harvests the mature wheat (wheat x1 to slot 6, the 1..4 rolled seeds to slot 0) and
+# replants one seed from slot 0 in the same visit, leaving 350 FE. The seed count is
+# therefore 8 fed + S harvested - 1 planted, with S in 1..4 (the 26.3 wheat roll).
+charge "$FM" 100 "$FMZ" 950 >/dev/null
+FMOK=""
+for _ in $(seq 1 60); do
+    FMLINE=$(fm_info "$FM" "$FMZ")
+    if [ "$(fm_energy_of "$FMLINE")" = 350 ] && [ -n "$(fm_seed_of "$FMLINE")" ]; then FMOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  charged farmer: $FMLINE | centre=$(block_state_of 5 100 "$FMZ") immature=$(block_state_of 6 100 "$FMZ") outside=$(block_state_of 10 100 "$FMZ")"
+[ -n "$FMOK" ] || fail "the charged farmer did not settle at exactly 350 FE with wheat harvested and a seed side to account: $FMLINE centre=$(block_state_of 5 100 "$FMZ")"
+case "$(block_state_of 5 100 "$FMZ")" in "minecraft:wheat[age=0]"*) ;; *) fail "the centre cell was not replanted at age 0: $(block_state_of 5 100 "$FMZ")" ;; esac
+case "$(block_state_of 6 100 "$FMZ")" in "minecraft:wheat[age=3]"*) ;; *) fail "the immature wheat beside the centre changed: $(block_state_of 6 100 "$FMZ")" ;; esac
+case "$(block_state_of 10 100 "$FMZ")" in "minecraft:wheat[age=7]"*) ;; *) fail "the out-of-area wheat changed: $(block_state_of 10 100 "$FMZ")" ;; esac
+FMSEEDS=$(fm_seed_of "$FMLINE")
+[ "$FMSEEDS" -ge 8 ] && [ "$FMSEEDS" -le 11 ] || fail "seed accounting is not 8 fed + 1..4 harvested - 1 planted (8..11): slot 0 reads $FMSEEDS in $FMLINE"
+case "$(bp_inv_of "$FMLINE")" in *"minecraft:wheat x1@6"*) ;; *) fail "the harvest did not land exactly wheat x1 in the output side (slot 6): $FMLINE" ;; esac
+[ "$(bp_comparator_of "$FMLINE")" = 1 ] || fail "a farmer holding seeds and one wheat should read comparator 1: $FMLINE"
+if [ "$SELFTEST" = farmer ]; then
+    [ "$(bp_inv_of "$FMLINE")" = "minecraft:wheat_seeds x8@0" ] || fail "SELFTEST farmer: the charged farmer harvested its mature wheat to wheat x1@6, replants one seed in the same visit and spends exactly 600 FE (950 -> 350) (the real assertion); the flipped assertion 'the inventory holds only the fed seeds' fails, so the real one can fail"
+    fail "SELFTEST farmer: the flipped assertion passed (nothing harvested), so the counterfactual proves nothing"
+fi
+# Till: an empty cell over dirt, charged to exactly the 700 FE gate — till (350) plus
+# plant (350) leaves 0 FE, farmland below, wheat age 0 in the cell, seeds x4 -> x3.
+feed "$FM_TILL" 100 "$FMZ" minecraft:wheat_seeds 4
+charge "$FM_TILL" 100 "$FMZ" 700 >/dev/null
+FMOK=""
+for _ in $(seq 1 40); do
+    FMTILLINE=$(fm_info "$FM_TILL" "$FMZ")
+    if [ "$(fm_energy_of "$FMTILLINE")" = 0 ] && [ "$(bp_inv_of "$FMTILLINE")" = "minecraft:wheat_seeds x3@0" ]; then FMOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  till farmer: $FMTILLINE | cell=$(block_state_of 25 100 "$FMZ") below=$(block_state_of 25 99 "$FMZ")"
+[ -n "$FMOK" ] || fail "the till rig did not till and plant for exactly 700 FE (seeds x4 -> x3, 0 FE left): $FMTILLINE cell=$(block_state_of 25 100 "$FMZ") below=$(block_state_of 25 99 "$FMZ")"
+case "$(block_state_of 25 100 "$FMZ")" in "minecraft:wheat[age=0]"*) ;; *) fail "the till rig's cell is not a fresh wheat: $(block_state_of 25 100 "$FMZ")" ;; esac
+case "$(block_state_of 25 99 "$FMZ")" in "minecraft:farmland"*) ;; *) fail "the till rig did not turn its dirt to farmland: $(block_state_of 25 99 "$FMZ")" ;; esac
+# Powered: a neighbour signal freezes the whole walk at 600 FE (nothing harvested, the
+# centre wheat stands, the fed seeds untouched); unpowering resumes it — harvest for
+# 250 leaves 350 FE, below the 700 FE plant gate, so the cell is left air, unreplanted.
+feed "$FM_PWR" 100 "$FMZ" minecraft:wheat_seeds 4
+charge "$FM_PWR" 100 "$FMZ" 600 >/dev/null
+ctl wait 60 >/dev/null
+FMPOWLINE=$(fm_info "$FM_PWR" "$FMZ")
+echo "  powered farmer: $FMPOWLINE | centre=$(block_state_of 41 100 "$FMZ")"
+[ "$(bp_powered_of "$FMPOWLINE")" = on ] || fail "the powered farmer does not read powered: $FMPOWLINE"
+[ "$(fm_energy_of "$FMPOWLINE")" = 600 ] || fail "a powered farmer spent FE: $FMPOWLINE"
+[ "$(bp_inv_of "$FMPOWLINE")" = "minecraft:wheat_seeds x4@0" ] || fail "a powered farmer harvested or planted: $FMPOWLINE"
+case "$(block_state_of 41 100 "$FMZ")" in "minecraft:wheat[age=7]"*) ;; *) fail "the powered farmer touched its centre wheat: $(block_state_of 41 100 "$FMZ")" ;; esac
+ctl command "setblock $((FM_PWR - 1)) 100 $FMZ minecraft:air" >/dev/null
+FMOK=""
+for _ in $(seq 1 40); do
+    FMPOWLINE=$(fm_info "$FM_PWR" "$FMZ")
+    if [ "$(fm_energy_of "$FMPOWLINE")" = 350 ]; then FMOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  after unpowering: $FMPOWLINE | centre=$(block_state_of 41 100 "$FMZ")"
+[ -n "$FMOK" ] || fail "the unpowered farmer did not harvest exactly once for 250 FE (600 -> 350): $FMPOWLINE"
+case "$(block_state_of 41 100 "$FMZ")" in *air*) ;; *) fail "the centre cell should stand unreplanted below the plant gate: $(block_state_of 41 100 "$FMZ")" ;; esac
+case "$(bp_inv_of "$FMPOWLINE")" in *"minecraft:wheat x1@6"*) ;; *) fail "the resumed harvest did not land wheat x1@6: $FMPOWLINE" ;; esac
+FMPSEEDS=$(fm_seed_of "$FMPOWLINE")
+[ "$FMPSEEDS" -ge 5 ] && [ "$FMPSEEDS" -le 8 ] || fail "powered-rig seed accounting is not 4 fed + 1..4 harvested (5..8): slot 0 reads $FMPSEEDS in $FMPOWLINE"
+# Compass area: one click cycles 9 -> 1 (cursor reset), and the walk follows — the cell
+# one ahead (the 1x1 centre, radius+1 = 1) harvests and replants for 600 FE like the main rig, while
+# the cell five ahead (the old 9x9 centre) stands untouched. The compass is claimed.
+click_with minecraft:compass "$FM_AREA" 100 "$FMZ"
+FMOK=""
+for _ in $(seq 1 25); do
+    FMAREALINE=$(fm_info "$FM_AREA" "$FMZ")
+    if [ "$(fm_area_of "$FMAREALINE")" = 1 ]; then FMOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  after the compass click: $FMAREALINE"
+[ -n "$FMOK" ] || fail "the compass click did not cycle the area to 1x1: $FMAREALINE"
+case "$(bp_inv_of "$FMAREALINE")" in *compass*) fail "the compass click fed the compass instead of claiming it: $FMAREALINE" ;; esac
+feed "$FM_AREA" 100 "$FMZ" minecraft:wheat_seeds 8
+charge "$FM_AREA" 100 "$FMZ" 950 >/dev/null
+FMOK=""
+for _ in $(seq 1 40); do
+    FMAREALINE=$(fm_info "$FM_AREA" "$FMZ")
+    if [ "$(fm_energy_of "$FMAREALINE")" = 350 ] && [ -n "$(fm_seed_of "$FMAREALINE")" ]; then FMOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  area farmer: $FMAREALINE | centre1=$(block_state_of 53 100 "$FMZ") oldcentre=$(block_state_of 57 100 "$FMZ")"
+[ -n "$FMOK" ] || fail "the 1x1 farmer did not harvest and replant its single cell for exactly 600 FE (950 -> 350): $FMAREALINE centre=$(block_state_of 53 100 "$FMZ")"
+case "$(block_state_of 53 100 "$FMZ")" in "minecraft:wheat[age=0]"*) ;; *) fail "the 1x1 centre was not replanted: $(block_state_of 53 100 "$FMZ")" ;; esac
+case "$(block_state_of 57 100 "$FMZ")" in "minecraft:wheat[age=7]"*) ;; *) fail "the old 9x9 centre (outside the 1x1 area) changed: $(block_state_of 57 100 "$FMZ")" ;; esac
+case "$(bp_inv_of "$FMAREALINE")" in *"minecraft:wheat x1@6"*) ;; *) fail "the 1x1 harvest did not land wheat x1@6: $FMAREALINE" ;; esac
+echo "  the uncharged farmer held its fed seeds and centre wheat; charged to 950 FE it harvested exactly wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350, immature and out-of-area wheat standing); on dirt it tilled and planted for exactly 700 FE (seeds x4 -> x3); powered at 600 FE it froze and, unpowered, harvested once without replanting below the plant gate (600 -> 350, cell left air); a compass click cycled the area to 1x1 and the walk harvested only its single centre cell"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone)"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell"

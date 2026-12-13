@@ -40,6 +40,7 @@ pub mod collector;
 pub mod digger;
 pub mod dropper;
 pub mod empowerer;
+pub mod farmer;
 pub mod fluid;
 pub mod lavafactory;
 pub mod longbreaker;
@@ -106,6 +107,11 @@ impl Hooks for Mod {
         // faced cell every sixth tick unpowered, or once per redstone rising edge in
         // pulse mode after the torch toggle.
         dropper::declare(registrar);
+        // Slice 31 (0.2.33): the Farmer — twelve slots (seeds 0..6 in, output 6..12 out) and
+        // a 100,000 FE buffer (1,000 in / nothing out), walking its hinge area every sixth
+        // tick: mature wheat harvested at 250 FE into the output side (seeds routed to the
+        // seed side), replants from that side at 350 FE (700 FE stored, +350 to till).
+        farmer::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

@@ -2440,6 +2440,7 @@ const CRUSHER_TYPE_ID: &str = "actuallyadditions:crusher_block_entity";
 const DOUBLE_CRUSHER_TYPE_ID: &str = "actuallyadditions:double_crusher_block_entity";
 const RECONSTRUCTOR_TYPE_ID: &str = "actuallyadditions:atomic_reconstructor_block_entity";
 const POWERED_FURNACE_TYPE_ID: &str = "actuallyadditions:furnace_block_entity";
+const FARMER_TYPE_ID: &str = "actuallyadditions:farmer_block_entity";
 
 /// A compound's key for `name`. [`Compound`]'s key type is not exported, so the key is taken
 /// from a string tag's own payload: the same conversion a mod's NBT string uses.
@@ -2475,6 +2476,9 @@ const POWERED_FURNACE_STATE_KEYS: [&str; 4] = ["energy", "progress", "progress2"
 /// The saved values a reconstructor's item carries: its buffer (upstream's loot copies the
 /// `actuallyadditions:energy` component and not the cycle, which is sync-only there).
 const RECONSTRUCTOR_STATE_KEYS: [&str; 2] = ["energy", "pulse"];
+/// The farmer's item carries only its buffer: upstream's loot copies its
+/// `actuallyadditions:energy` component and nothing else (no area, cursor or slots).
+const FARMER_STATE_KEYS: [&str; 1] = ["energy"];
 
 /// The machines' own items, resolved once at registration. `block_drops` runs with a read-only
 /// [`LevelHost`], which cannot name an item, so the drop is matched against the key registration
@@ -2484,6 +2488,13 @@ static CRUSHER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static DOUBLE_CRUSHER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static RECONSTRUCTOR_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static POWERED_FURNACE_ITEM: OnceLock<ItemKey> = OnceLock::new();
+static FARMER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+
+/// Record the farmer item's key for `block_drops` (its `declare` resolves it, as the
+/// digger's pickaxe key is resolved in its own module).
+pub(crate) fn note_farmer_item(item: ItemKey) {
+    let _ = FARMER_ITEM.set(item);
+}
 
 /// The item key of the machine `block` names, once registration has resolved it.
 fn machine_item(block: &str) -> Option<ItemKey> {
@@ -2493,6 +2504,7 @@ fn machine_item(block: &str) -> Option<ItemKey> {
         DOUBLE_CRUSHER => DOUBLE_CRUSHER_ITEM.get().copied(),
         RECONSTRUCTOR => RECONSTRUCTOR_ITEM.get().copied(),
         POWERED_FURNACE => POWERED_FURNACE_ITEM.get().copied(),
+        crate::farmer::FARMER => FARMER_ITEM.get().copied(),
         _ => None,
     }
 }
@@ -2534,6 +2546,7 @@ pub(crate) fn on_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<
             POWERED_FURNACE_TYPE_ID,
             POWERED_FURNACE_STATE_KEYS.as_slice(),
         )),
+        crate::farmer::FARMER => Some((FARMER_TYPE_ID, FARMER_STATE_KEYS.as_slice())),
         _ => None,
     }) else {
         return Flow::Continue;
@@ -2809,6 +2822,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::collector::RANGED_COLLECTOR
         && kind != crate::digger::VERTICAL_DIGGER
         && kind != crate::dropper::DROPPER
+        && kind != crate::farmer::FARMER
     {
         return NO_MACHINE.to_owned();
     }
@@ -2977,6 +2991,22 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         return crate::dropper::line(
             pos,
             &crate::dropper::read_rd(&saved),
+            &texts,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
+    if kind == crate::farmer::FARMER {
+        let owned: Vec<Option<(String, u32)>> = (0..12).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        let (state, energy) = crate::farmer::read_fm(&saved);
+        return crate::farmer::line(
+            pos,
+            &state,
+            energy,
             &texts,
             level.has_neighbor_signal(&*host, pos),
             t,
@@ -3161,6 +3191,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::lavafactory::CONTROLLER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::digger::VERTICAL_DIGGER
+        && kind != crate::farmer::FARMER
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
     }

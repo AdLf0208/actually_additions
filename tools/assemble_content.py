@@ -161,6 +161,12 @@ VERTICAL_DIGGER = "vertical_digger"
 # and `palis_crystal` are Empowerer-chain ids this package does not ship — so that craft is
 # deliberately NOT carried, as for the earlier machines' unshipped keys.
 DROPPER = "dropper"
+# Slice 31 (0.2.33): the Farmer (`BlockFarmer`, horizontal facing only, twelve slots, a
+# 100,000 FE buffer, a 9x9-default area walk). Its own craft keys `iron_casing` (shipped),
+# `enori_crystal_block` (not shipped) and the `#c:seeds` tag, so it is deliberately NOT
+# carried, as for the earlier machines' unshipped keys; the reset shapeless is likewise
+# not carried, as for the breaker.
+FARMER = "farmer"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -1126,6 +1132,73 @@ def main() -> None:
         + "\n",
     )
 
+    # The Farmer (slice 31, 0.2.33): the jar's blockstate (four horizontal facings),
+    # models, its front/top animation textures, its self-drop loot table with the
+    # copy_components modifier (naming the unregistered `actuallyadditions:energy`
+    # component) stripped as for the dropper, and an end_rod declaration like the
+    # dropper's — `defaultPickProps()` is stone copy 1.5/10 and `BlockFarmer` overrides
+    # the sound to METAL, carried here as the iron_block sound type. Its own craft is
+    # not carried (see the constant above).
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{FARMER}.json",
+            assets / f"{source}/{FARMER}.json",
+        )
+    for texture in (
+        "farmer_front_animation.png",
+        "farmer_front_animation.png.mcmeta",
+        "farmer_front.png",
+        "farmer_top_animation.png",
+        "farmer_top_animation.png.mcmeta",
+    ):
+        copy(
+            CARRY / f"assets/actuallyadditions/textures/block/{texture}",
+            assets / f"textures/block/{texture}",
+        )
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{FARMER}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        for entry in pool.get("entries", []):
+            functions = [
+                fn
+                for fn in entry.get("functions", [])
+                if fn.get("function") != "minecraft:copy_components"
+            ]
+            if functions:
+                entry["functions"] = functions
+            else:
+                entry.pop("functions", None)
+    write(
+        data / f"loot_table/blocks/{FARMER}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{FARMER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:end_rod",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:iron_block",
+                },
+                "shapes": {
+                    "property": "facing",
+                    "values": {
+                        facing: [[0, 0, 0, 1, 1, 1]]
+                        for facing in ("down", "up", "north", "south", "west", "east")
+                    },
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # The fluid pair's own crafts (slice 23's remainder, closed by this slice): `BFB` /
     # `BPB` with a bucket each side and the breaker/placer in the middle.
     for fluid_recipe in (FLUID_COLLECTOR, FLUID_PLACER):
@@ -1258,6 +1331,7 @@ def main() -> None:
                         RANGED_COLLECTOR,
                         VERTICAL_DIGGER,
                         DROPPER,
+                        FARMER,
                     )
                 ]
             },

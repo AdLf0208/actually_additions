@@ -1,11 +1,11 @@
-# Package receipt — actuallyadditions 0.2.32
+# Package receipt — actuallyadditions 0.2.33
 
 | field | value |
 |---|---|
-| version | `0.2.32` |
+| version | `0.2.33` |
 | file | `actuallyadditions.hmod` |
-| bytes | 425,910 |
-| sha256 | `e3a6865e5d5cf6ea407107998982c51d53cd68fcb3a0b46942ab2de1552c37d3` |
+| bytes | 445,321 |
+| sha256 | `d8cfae9ceb28032bdaa6c1b9061add0d4e809f3482ac3b038bba9b46998e7370` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |
