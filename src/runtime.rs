@@ -2091,6 +2091,133 @@ pub fn farmer_horizontal_facing(yaw: f32) -> Facing {
     }
 }
 
+/// The Feeder's survey box half-width (`TileEntityFeeder.serverTick` hardcodes
+/// `range = 5` and inflates `AABB(pos)` by it, `:87-90` at `cd9d9c63`).
+pub const FEEDER_RANGE: i32 = 5;
+/// The crowded-pen shutoff (`THRESHOLD = 30`, `:42`): at thirty animals in range the
+/// feeder feeds nothing.
+pub const FEEDER_THRESHOLD: i32 = 30;
+/// The tick period between feeding chances (`TIME = 100`; the timer reloads to 0 only
+/// on a feed, `:43,89-99`).
+pub const FEEDER_TIME: i32 = 100;
+/// What `Animal.setInLove` sets the love timer to (vanilla's 600 ticks; the pin's
+/// feeding route sets `in_love = 600` the same way).
+pub const FEEDER_LOVE_TICKS: i32 = 600;
+
+/// The Feeder's saved state (`TileEntityFeeder`: `currentTimer`, `currentAnimalAmount`).
+/// Upstream saves the timer in the block save and the animal count only in the sync
+/// payload; this port saves both in the block entity compound (recorded deviation).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Feeder {
+    /// `currentTimer`: clamped at `FEEDER_TIME`, reset to 0 by a feed.
+    pub timer: i32,
+    /// `currentAnimalAmount`: the count from the last scan (stale between scans,
+    /// exactly as upstream's field is).
+    pub animals: i32,
+}
+
+impl Feeder {
+    /// One server tick of the timer (`:85`): increment, then clamp into `0..=100`.
+    pub fn tick_timer(&mut self) {
+        self.timer = (self.timer + 1).clamp(0, FEEDER_TIME);
+    }
+
+    /// Whether a scan is due this tick (`currentTimer >= TIME`, `:89`).
+    #[must_use]
+    pub fn scan_due(&self) -> bool {
+        self.timer >= FEEDER_TIME
+    }
+
+    /// The timer reset a feed earns (`currentTimer = 0`, `:97`).
+    pub fn reset_after_feed(&mut self) {
+        self.timer = 0;
+    }
+}
+
+/// Whether `animals` passes the count gate (`>= 2 && < THRESHOLD`, `:92`): a lone
+/// animal is never fed (it would only approach), and thirty or more shut the feeder off.
+#[must_use]
+pub fn feeder_count_gate(animals: i32) -> bool {
+    (2..FEEDER_THRESHOLD).contains(&animals)
+}
+
+/// Whether `kind` is one of the vanilla `Animal` classes at this pin (the pin's own
+/// saved-`InLove` list, `entity_nbt::is_animal`): the survey counts these kinds and no
+/// others. Modded animals have no pin enumeration surface (recorded gap).
+#[must_use]
+pub fn feeder_animal_kind(kind: &str) -> bool {
+    // The pin's own Animal list (`entity_nbt::is_animal` at 11cd443: the classes that
+    // extend vanilla's `Animal` and so save `InLove`).
+    matches!(
+        kind.strip_prefix("minecraft:").unwrap_or(kind),
+        "pig"
+            | "cow"
+            | "mooshroom"
+            | "sheep"
+            | "chicken"
+            | "rabbit"
+            | "horse"
+            | "donkey"
+            | "mule"
+            | "zombie_horse"
+            | "skeleton_horse"
+            | "llama"
+            | "trader_llama"
+            | "goat"
+            | "panda"
+            | "polar_bear"
+            | "fox"
+            | "wolf"
+            | "cat"
+            | "ocelot"
+            | "parrot"
+            | "bee"
+            | "turtle"
+            | "armadillo"
+            | "frog"
+            | "axolotl"
+            | "hoglin"
+            | "strider"
+            | "camel"
+            | "camel_husk"
+            | "sniffer"
+            | "happy_ghast"
+            | "nautilus"
+            | "zombie_nautilus"
+    )
+}
+
+/// The minimal-subset feedable test (`canBeFed`, `:124-130` narrowed to cow+wheat):
+/// an adult (`getAge() == 0`) cow not already in love (`!isInLove()`), with wheat in
+/// the slot (`Animal.isFood`). The general `isFood` test and the tamed-horse branch
+/// have no pin surface and are not ported (recorded gaps).
+#[must_use]
+pub fn feeder_feedable(kind: &str, item: &str, age: Option<i32>, in_love: Option<i32>) -> bool {
+    kind == "minecraft:cow"
+        && item == "minecraft:wheat"
+        && age == Some(0)
+        && in_love.is_some_and(|love| love <= 0)
+}
+
+/// The comparator strength (`getComparatorStrength`, `:133-136`): the animal count
+/// lerped over the threshold into `0..=15`.
+#[must_use]
+pub fn feeder_comparator(animals: i32) -> i32 {
+    // `Mth.lerpDiscrete(animals / 30f, 0, 15)` truncated, saturated into 0..=15.
+    let amount = animals.max(0) as f32 / FEEDER_THRESHOLD as f32;
+    ((amount * 15.0) as i32).clamp(0, 15)
+}
+
+/// Clamp a Feeder restored from saved data: the timer into `0..=100`, the count at
+/// zero or above (a stale or edited compound must not start past the period).
+#[must_use]
+pub fn restored_feeder(timer: i32, animals: i32) -> Feeder {
+    Feeder {
+        timer: timer.clamp(0, FEEDER_TIME),
+        animals: animals.max(0),
+    }
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -5861,6 +5988,130 @@ mod tests {
             }
         );
         assert_eq!(restored_farmer(0, -1, 0, 0).area, 1);
+    }
+
+    #[test]
+    fn the_feeder_timer_counts_to_its_scan_period_and_clamps() {
+        let mut feeder = Feeder::default();
+        for _ in 0..99 {
+            feeder.tick_timer();
+        }
+        assert_eq!(feeder.timer, 99);
+        assert!(!feeder.scan_due(), "no scan before the period (:89)");
+        feeder.tick_timer();
+        assert_eq!(feeder.timer, FEEDER_TIME);
+        assert!(feeder.scan_due());
+        feeder.tick_timer();
+        assert_eq!(feeder.timer, FEEDER_TIME, "the timer clamps at TIME (:85)");
+        feeder.reset_after_feed();
+        assert_eq!(feeder.timer, 0, "a feed resets the timer (:97)");
+        assert!(!feeder.scan_due());
+    }
+
+    #[test]
+    fn the_feeder_count_gate_holds_below_two_and_at_thirty() {
+        assert!(!feeder_count_gate(0));
+        assert!(!feeder_count_gate(1), "a lone animal is never fed (:92)");
+        assert!(feeder_count_gate(2));
+        assert!(feeder_count_gate(29));
+        assert!(
+            !feeder_count_gate(FEEDER_THRESHOLD),
+            "thirty animals shut the feeder off (:92)"
+        );
+        assert!(!feeder_count_gate(45));
+    }
+
+    #[test]
+    fn only_an_adult_not_in_love_cow_with_wheat_can_be_fed() {
+        assert!(feeder_feedable(
+            "minecraft:cow",
+            "minecraft:wheat",
+            Some(0),
+            Some(0)
+        ));
+        assert!(
+            !feeder_feedable("minecraft:cow", "minecraft:wheat", Some(-5), Some(0)),
+            "a baby (negative age) is not feedable (:129)"
+        );
+        assert!(
+            !feeder_feedable("minecraft:cow", "minecraft:wheat", Some(6000), Some(0)),
+            "a breeding cooldown age is not age zero"
+        );
+        assert!(
+            !feeder_feedable("minecraft:cow", "minecraft:wheat", Some(0), Some(300)),
+            "an animal already in love is left alone (:129)"
+        );
+        assert!(
+            !feeder_feedable("minecraft:sheep", "minecraft:wheat", Some(0), Some(0)),
+            "the minimal subset names the cow only"
+        );
+        assert!(
+            !feeder_feedable("minecraft:cow", "minecraft:wheat_seeds", Some(0), Some(0)),
+            "seed is not cow food in this subset (isFood, :129)"
+        );
+        assert!(!feeder_feedable(
+            "minecraft:cow",
+            "minecraft:wheat",
+            None,
+            Some(0)
+        ));
+        assert!(!feeder_feedable(
+            "minecraft:cow",
+            "minecraft:wheat",
+            Some(0),
+            None
+        ));
+    }
+
+    #[test]
+    fn the_feeder_survey_counts_the_pins_vanilla_animal_kinds() {
+        for kind in [
+            "minecraft:cow",
+            "minecraft:mooshroom",
+            "minecraft:sheep",
+            "minecraft:pig",
+            "minecraft:chicken",
+            "minecraft:horse",
+            "minecraft:rabbit",
+            "minecraft:goat",
+            "minecraft:bee",
+            "minecraft:sniffer",
+        ] {
+            assert!(feeder_animal_kind(kind), "{kind} is an Animal at this pin");
+        }
+        for kind in [
+            "minecraft:zombie",
+            "minecraft:player",
+            "minecraft:item",
+            "minecraft:villager",
+            "minecraft:iron_golem",
+            "minecraft:allay",
+            "minecraft:cod",
+        ] {
+            assert!(!feeder_animal_kind(kind), "{kind} is not an Animal");
+        }
+    }
+
+    #[test]
+    fn the_feeder_comparator_lerps_the_count_over_the_threshold() {
+        assert_eq!(feeder_comparator(0), 0);
+        assert_eq!(feeder_comparator(2), 1, "2/30 lerped to 0..15 (:134)");
+        assert_eq!(feeder_comparator(29), 14);
+        assert_eq!(feeder_comparator(30), 15);
+        assert_eq!(feeder_comparator(999), 15, "the output saturates at 15");
+    }
+
+    #[test]
+    fn a_restored_feeder_is_clamped_into_its_period() {
+        assert_eq!(
+            restored_feeder(150, -3),
+            Feeder {
+                timer: FEEDER_TIME,
+                animals: 0
+            }
+        );
+        assert_eq!(restored_feeder(-1, 7).timer, 0);
+        assert_eq!(restored_feeder(42, 7).animals, 7);
     }
 
     #[test]

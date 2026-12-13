@@ -6954,3 +6954,270 @@ named the next automation machine exactly here).
   semantics beyond what the gate proves cheap, other-mod animal types (the minimal
   subset names its own), the craft if its keys still name unshipped ids.
 
+## Slice 32 (0.2.34, 2026-12-13) — the Feeder (minimal wheat-fed-cow subset)
+
+**Family / gap line** (slice 31's `## Next slice (0.2.34)` above): the **Feeder**
+(`actuallyadditions:feeder`, `TileEntityFeeder` at `cd9d9c63`), gating its
+entity-survey/feedable/count surface first (`blocked(<symbol>)` per absent part),
+minimal wheat-fed-cow subset acceptable. The jar inventory (one blockstate with a
+single "" variant, block/item models, the `feeder_top` texture and the four
+`animal_feeder_side_*` textures over the already-carried `base_texture`, a plain
+self-drop loot table with no functions, shaped craft `PGP/BCB/PGP` keying
+`basic_coil`, `wood_casing`, `minecraft:golden_carrot` and `#minecraft:planks`)
+and the upstream sources at `cd9d9c63` read before any code
+(`TileEntityFeeder.java`, `BlockFeeder.java`, `ContainerFeeder.java`, `GuiFeeder`,
+`CommonConfig`); gate log
+`evidence/actuallyadditions/repin-11cd443/gate-feeder-0.2.34.log` (fresh pin greps,
+re-derived per part).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. Report:
+`var/migration/slice-actuallyadditions-feeder.md`.
+
+### Gate verdicts (pin 11cd443) — the wheat-fed-cow subset is expressible
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| one slot container | `Registrar::block_container` (acceptor ACCEPT_TRUE; remover `!automation`, `:110-112`) | press precedent (inputs [0], outputs []) | **open** |
+| FE cost | — | the tile declares no `CustomEnergyStorage` and its tick spends no FE (`TileEntityFeeder:49-107`) | **none upstream** — no buffer declared |
+| redstone gate | — | `serverTick` never reads `isRedstonePowered` (`:82-107`) | **none upstream** — no powered read |
+| survey box | `LevelRef::entities_in(min,max)` over `AABB(pos).inflate(5)` | generated host; xp.rs precedent | **open** |
+| animal class for the count | hardcoded pin vanilla list (`entity_nbt::is_animal` at the pin: 34 kinds saving `InLove`) | no pin class query on `entities_in` | **open for the pin list**; modded animals `blocked(no-animal-class-enumeration)` |
+| age / in-love reads | entity saved NBT `Age` / `InLove` via `EntityRef::nbt` | xp.rs orb precedent; pin love-mode tests read `InLove` the same way | **open** |
+| general feedable test | — | no `Animal.isFood` surface in the SDK | **blocked(no-animal-is-food-surface)** — subset names cow+wheat |
+| apply the feed | `EntityRef::merge_nbt {InLove: 600}` + `broadcast_event(18)` | no typed setter in the SDK (`blocked(no-set-in-love-surface)` as a typed call); pin `entity_merge_nbt` reloads the mob `/data merge entity`-style, and 600 + event 18 is exactly `setInLove`'s saved effect | **open** via NBT |
+| spend one food | slot shrink in the BE tick | farmer plant precedent | **open** |
+| count gates + timer | pure rules (`feeder_count_gate`, `Feeder::tick_timer`) | `:87-99` re-derived | **open** (pure) |
+| comparator | `has_analog_output`/`analog_output` + mirror (`animals/30` lerp, `:133-136`) | farmer precedent | **open** |
+| GUI | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+| tamed-horse branch | — | readable upstream (`:125-128`), outside the minimal subset | **not ported** |
+| own craft | keys `basic_coil` (shipped), `wood_casing` (not shipped), `golden_carrot`, planks | gate log | **not carried** (dead key) |
+
+### Artefact correction to the brief's shorthand
+
+The dispatch asked for a "parsed health rise" on feeding. The artefact does not
+heal: `feedAnimal` (`TileEntityFeeder:114-122`) is `setInLove(null)` plus seven
+heart particles, and the booklet says only "automatically feed the animals". The
+exact parsed rise proved in game is therefore **InLove 0 -> 600** (read back as
+600 minus the ticks elapsed since the feed, since the countdown runs every tick)
+on exactly one cow, with every parsed health unchanged. No FE is spent either
+(there is no buffer), and no redstone state gates the tick.
+
+### Behaviour (from the artefact)
+
+`TileEntityFeeder` extends the shared inventory tile with one slot and no energy
+storage. `serverTick` (`:82-107`) increments `currentTimer` (clamped to 100) every
+tick, client and server alike; only at 100 with a non-empty slot does it survey
+`level.getEntitiesOfClass(Animal.class, AABB(pos).inflate(5))` (range hardcoded
+5), set `currentAnimalAmount` to the list size, and — while `2 <= amount < 30` —
+feed the first `canBeFed` animal: an adult (`getAge() == 0`), not-in-love animal
+whose food the held stack is (`isFood`), or a tamed horse with a golden
+apple/carrot. A feed sets love, shrinks the stack by one and resets the timer to
+0; a scan that feeds nothing leaves the timer at 100, so it re-scans next tick.
+`getComparatorStrength` lerps the last scan's count over 30 into 0..15. Automation
+inserts into the slot but never extracts (`getRemover` returns `!automation`).
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 1 (`:50`); acceptor ACCEPT_TRUE, remover `!automation` | `feeder_container()`: inputs [0], outputs [], every face |
+| buffer / redstone | none, none | no energy declaration; no powered read |
+| timer | `TIME=100`, clamp, reset on feed | `runtime::Feeder::tick_timer`/`reset_after_feed` |
+| survey box | `AABB(pos).inflate(5)`, `Animal` class | `entities_in` over the same box, pin animal-kind list |
+| count gate | `>= 2 && < 30` (`THRESHOLD`, `:42,92`) | `feeder_count_gate` (pure) |
+| feedable | age 0, not in love, `isFood` (+ tamed-horse branch) | cow + wheat + `Age==0` + `InLove<=0` (subset) |
+| feed effect | `setInLove(null)` (600) + hearts | `merge_nbt {InLove: 600}` + `broadcast_event(18)` |
+| spend | `stack.shrink(1)`, timer 0 | slot shrink, `reset_after_feed` |
+| comparator | `lerpDiscrete(amount/30, 0, 15)` | `feeder_comparator` + analog mirror |
+| saved state | `Timer` in the block save, `Animals` sync-only (`:57-73`) | `timer`/`animals` ints in the BE compound (deviation below) |
+| block props | `defaultPickProps(0.5, 6)` stone copy (`BlockFeeder:30`) | furnace-template declaration, hardness 0.5, resistance 6.0, stone sound, requires_tool |
+| own craft | `PGP/BCB/PGP` keys above | **not carried** — `wood_casing` is not shipped |
+| break carry | plain self-drop loot (no functions) | nothing carried; the slot spills as usual |
+
+### Deviations
+
+- **Minimal wheat-fed-cow subset.** Only a cow fed wheat is ported: the survey
+  counts the pin's 34 vanilla Animal kinds for the gates, but sheep/pig/chicken/
+  rabbit/horse foods, the tamed-horse golden branch and modded animals are not
+  fed (`blocked(no-animal-is-food-surface)`, `blocked(no-animal-class-enumeration)`
+  for the count). Upstream's `findAny` becomes the first feedable cow in
+  `entities_in` order.
+- **The count is saved.** Upstream saves `Animals` only in the sync payload, so a
+  reloaded feeder restarts its count (and comparator) at 0 until the next scan;
+  this port saves it in the block entity compound, so it resumes — the
+  farmer/dropper deviation, kept consistent. The timer saves upstream too.
+- **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts any
+  stack (the upstream slot acceptor is ACCEPT_TRUE) and an empty hand reads the
+  status; `/actuallyadditions take` is the harness slot route.
+- **Its own craft is not carried** (`wood_casing` unshipped), as slices 23–31.
+
+### TDD
+
+- RED: `sdk-test-red-feeder.log`, exit 101, **196 passed / 6 failed** — named
+  `todo!()` failures on the timer clamp, the count gate, the feedable test, the
+  animal-kind list, the comparator lerp and the restored clamp.
+- GREEN: **204 passed, 0 failed** (196 + 6 `runtime::` feeder rules + 2
+  `src/feeder.rs` glue tests), `Compiling actuallyadditions v0.2.34` —
+  `sdk-test-0.2.34.log`. Clippy `-D warnings` exit 0; `cargo fmt --check` exit 0
+  (fix scoped local after the forwarded check failed); recipe-keys exit 0.
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.34.log`, 0.2.34)
+
+```
+  before the feed: FeedA InLove='0' hp=4, FeedB InLove='0' hp=4, FeedC(outside) InLove='0' hp=4
+  main feeder: Feeder at 0,100,-100: inv minecraft:wheat x3@0 (comparator 1, animals 2, timer 31, t=25838) | FeedA InLove=551 hp=4, FeedB InLove=0 hp=4, FeedC(outside) InLove=0 hp=4
+  single-animal feeder: Feeder at 20,100,-100: inv minecraft:wheat x4@0 (comparator 0, animals 1, timer 100, t=26080) | SoloA InLove=0
+  crowded feeder: Feeder at 40,100,-100: inv minecraft:wheat x4@0 (comparator 15, animals 30, timer 100, t=26306) | Crowd0 InLove=0 Crowd29 InLove=0
+```
+
+Exact accounting: the cows are summoned hurt at 4 HP (parsed from `ctl entities`
+before and after — unchanged, because feeding sets love and does not heal). The
+main feeder, fed wheat x4 with FeedA and FeedB inside its ±5 box and FeedC
+outside at x=8, spends exactly one wheat (x4 -> x3, parsed in the info line) and
+sets exactly one in-box cow in love: FeedA reads InLove 551 (600 minus the ticks
+to the readback) while FeedB and the out-of-box FeedC read exactly 0. The single
+rig holds its x4 through a full scan period at animals 1 (comparator 0, the lone
+cow at InLove 0); the crowded rig holds its x4 at animals 30 (comparator 15,
+sampled cows at InLove 0). Counterfactual `SELFTEST=feeder`: `FAIL: SELFTEST
+feeder: exactly one cow was fed into love for exactly one wheat (x4 -> x3,
+animals 2) while the second in-box cow and the out-of-box cow stayed at InLove 0
+(the real assertion); the flipped assertion 'the wheat is untouched' fails, so
+the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-feeder-0.2.34.log`). Farmer/dropper/vertical-digger/
+ranged-collector/long-range-breaker/breaker/placer/XP/lava/fluid/oil/coffee/
+ferment legs and the unmodded control green in the same default run. No
+screenshot: the run is `--headless` ctl only, so no visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **The name and position selectors match nothing at this pin.** `name=FeedA`
+   and `x/y/z/distance=` entity selectors both answer "No entity was found" for a
+   summoned named cow, while `sort=nearest` works. The oracle therefore teleports
+   onto the cow's cell and reads the nearest cow's whole-entity data
+   (`InLove: N` in the SNBT), proven in the feeder probes before the leg.
+2. **Health parses as `4.0`, not `4`.** `ctl entities` prints the float; the
+   helper normalizes it before comparing.
+3. **A cow between player and feeder intercepts the click.** The first crowded
+   rig fed a cow instead of inserting (slot stayed empty, animals read 0); the
+   thirty now stand in the box's west half and the rig is fed from the clear east
+   lane.
+4. **The guard idle bound tripped under full-box load.** Two default attempts
+   were killed at the coffee-ingredient phase with no output for 900 s; a probe
+   replaying that exact sequence in isolation completed every call (the phase is
+   silent for 700 waits while the box tick rate collapses under five other
+   games). The green legs ran with `E2E_IDLE_TIMEOUT=2400` and
+   `E2E_LEG_TIMEOUT=10800` exported to the slot wrapper — a harness bound, no
+   product change.
+5. **The stale truncated `repin-11cd443/e2e-launcher.log`** (sha256 `918ff03e…`,
+   the Dec 9 copy) was removed again, as in slices 20–31, and this slice's two
+   legs copied into `repin-11cd443/` under their versioned names.
+
+### Ladder (0.2.34, slot `W32-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+Forwarded first per step (BUILD_LOCAL unset): unit/clippy/fmt-check/recipe-keys,
+package x2 + check, and fits all ran forwarded and green. Scoped local exactly
+where the forwarded step failed or cannot land: fmt-fix (the forwarded fmt check
+failed exit 1 and does not sync sources back), the launcher build (forwarded
+logged exit 10 — ALSA/udev development files missing on the far box), and the e2e
+legs (the launcher-exported game; the runner also keeps the leg local for its
+absolute paths, and one port-relative invocation exited 127 before the
+root-relative re-issue, as the farmer slice measured).
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **204 passed, 0 failed** — `sdk-test-0.2.34.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.34.log` |
+| format (forwarded check; fix scoped local) | exit 0 — `sdk-fmt-0.2.34.log` |
+| recipe keys | exit 0 — `check-recipe-keys-0.2.34.log` |
+| package x2 (forwarded) | **460,673 B**, 428 entries, byte-identical — `sdk-build{,-second}-0.2.34.log` |
+| check (forwarded) | `actuallyadditions 0.2.34 (native-mod, format native-1/11cd443…/e59da90…, for 26.3)`, exit 0 — `sdk-check-0.2.34.log` |
+| fits (forwarded) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.34.log` |
+| launcher build (scoped local) | `native-11cd443-a9ed650f2f82 built and selected`, exit 0 — `launcher-build-0.2.34.log` |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.34.log` |
+| counterfactual | `SELFTEST=feeder` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-feeder-0.2.34.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`) |
+
+Artifact: `actuallyadditions.hmod`, **460,673 B**, sha256
+`90b6c7f21a8b007d4b2e4b40ee54ece161948761579bc2223d17dde517c62886`, **428 entries**
+(0.2.33: 416; +11 content files — blockstate/items/models/textures/loot/
+declaration — +1 source file), no `Cargo.lock` packed (R9). Content carry
+reproducible: assemble + stamp rerun byte-identical.
+
+### Coverage (slice 32)
+
+| Family | State |
+|---|---|
+| feeder block + item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at all three rigs; id refused on the unmodded control |
+| exactly one cow fed into love for exactly one wheat, second in-box and out-of-box cows untouched | **tested** — parsed wheat x4 -> x3, animals 2, comparator 1; fed cow InLove 0 -> 551 (600 less elapsed ticks), both others exactly 0 |
+| health unchanged by feeding (artefact sets love, does not heal) | **tested** — parsed 4 HP before and after on all three cows |
+| single-animal gate (>= 2) | **tested** — wheat x4 held at animals 1 over a full scan period, lone cow InLove 0 |
+| crowded gate (< 30) | **tested** — wheat x4 held at animals 30, comparator 15, sampled cows InLove 0 |
+| 100-tick timer, reset on feed, re-scan while unfed | **unit-tested** (`Feeder::tick_timer`/`scan_due`); in-game timer reads 31 after the feed and 100 holding |
+| count gates at 1/2/29/30, comparator lerp | **unit-tested** (`feeder_count_gate`, `feeder_comparator`) |
+| adult/not-in-love feedable test (age, love, kind, item) | **unit-tested** (`feeder_feedable`); in-game adult cows only |
+| automation split (in [0], out none) | **unit-tested** (container declaration) |
+| restored clamp | **unit-tested** (`restored_feeder`, glue read/write) |
+| break carry | **not ported** — upstream loot is a plain self-drop (no component to copy); no in-game break leg this slice |
+| sheep/pig/chicken/rabbit/horse foods, tamed-horse golden branch, modded animals | **blocked(no-animal-is-food-surface)** / **blocked(no-animal-class-enumeration)** — minimal cow+wheat subset |
+| own craft (`basic_coil` + `wood_casing` + golden carrot + planks) | **not carried** — `wood_casing` is not shipped |
+| GUI | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.33 shipped (farmer, dropper, vertical digger, ranged collector, long-range breaker, breaker/placer, XP, lava, fluid, oil, coffee, ferment, …) | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.34)
+
+> **0.2.34 — the Feeder (wheat-fed-cow subset).** One slot, no FE buffer and no
+> redstone gate upstream: every hundredth tick while fed it surveys the animals
+> in its +-5 box and, while at least two but fewer than thirty stand in range,
+> feeds one adult cow wheat into love (the artefact's feedAnimal sets love with
+> hearts — it does not heal), spending exactly one wheat and resetting the
+> timer. Its in-game proof is exactly one of two in-box hurt cows rising from
+> InLove 0 to 551 (600 less the elapsed ticks) for one wheat (x4 -> x3, animals
+> 2, comparator 1) with every parsed health unchanged at 4 HP and the out-of-box
+> cow at InLove 0, a single-animal rig holding its stack at animals 1, and a
+> thirty-animal rig holding its stack at animals 30 (comparator 15).
+> Package: 428 entries, **460,673 B**, sha256 `90b6c7f2…2886`; check, fits and
+> the launcher build exit 0, two builds byte-identical, gate 1/1, e2e
+> `PASS`/`EXIT:0` with `SELFTEST=feeder` `FAIL`/`EXIT:1`.
+
+## Next slice (0.2.35)
+
+**Family:** the **Item Interface** (`actuallyadditions:item_interface` family,
+`TileEntityItemInterface` at `cd9d9c63`) — the next machine in `FINDINGS.md`'s
+"Automation/transport" list after the shipped
+Placer/Breaker/Fluid pair/collectors/diggers/Dropper/Farmer/Feeder boundary set
+(slices 26–32 named the next automation machine exactly here).
+
+- **Gap line** (jar automation list, `FINDINGS.md` "Automation/transport"):
+  *"Item Interface (+ Hopping)"* beside the shipped Placer/Breaker/Dropper/
+  Farmer/Feeder/Fluid pair/collectors/diggers. Read at `cd9d9c63` next slice:
+  the interface tile, its phantom-face binding (which inventory it fronts, how
+  the binding is set/cleared), its slot/acceptor behaviour and the hopping
+  variant's difference.
+- **Why it fits `machines`:** a block entity sharing the inventory-tile shape,
+  extended by a remote-inventory binding — the pin surfaces slices 25–32 proved
+  (slot routing in a tick, cross-block inventory capability reads/writes, FE-free
+  tiles) are the precedents; the binding and remote access are this slice's gate.
+- **Gate first:** read `TileEntityItemInterface` (+ hopping tile) and the jar's
+  blockstate/models/loot/craft at `cd9d9c63`; surfaces to confirm at `11cd443`,
+  each `blocked(<symbol>)` if absent: binding the interface to a target inventory
+  (stored face/position or UUID), reaching the bound inventory's slots from the
+  interface's tick/click (the pin's item capability on a non-adjacent block
+  entity), automation insert/extract through the interface, the comparator
+  source, and the hopping tick. Absent part -> `blocked(<symbol>)` per part,
+  audit-only complete acceptable; a minimal bound-chest subset is acceptable if
+  the general binding gates closed.
+- **In-game assertion that can fail:** an interface bound to a filled chest (or
+  machine container) inserts a fed item into the bound inventory (parsed count
+  rise in the target, one spent at the interface) and extracts one back, while an
+  unbound interface holds its stack; `SELFTEST=item-interface` flips the insert
+  assertion to `EXIT:1`. The 0.2.34 feeder, 0.2.33 farmer, 0.2.32 dropper,
+  vertical digger, ranged collector, long-range breaker, breaker/placer, XP,
+  lava, fluid, oil, coffee and ferment legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), player
+  inventory binding (Player Interface is its own family), phantom-face linking
+  beyond what the interface's own binding needs, the craft if its keys still
+  name unshipped ids.
+

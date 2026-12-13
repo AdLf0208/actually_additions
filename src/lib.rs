@@ -41,6 +41,7 @@ pub mod digger;
 pub mod dropper;
 pub mod empowerer;
 pub mod farmer;
+pub mod feeder;
 pub mod fluid;
 pub mod lavafactory;
 pub mod longbreaker;
@@ -112,6 +113,10 @@ impl Hooks for Mod {
         // tick: mature wheat harvested at 250 FE into the output side (seeds routed to the
         // seed side), replants from that side at 350 FE (700 FE stored, +350 to till).
         farmer::declare(registrar);
+        // Slice 32 (0.2.34): the Feeder — one slot, no FE buffer and no redstone gate
+        // upstream, surveying the animals in its ±5 box every hundredth tick and
+        // feeding one adult cow wheat (into love) while 2..30 animals stand in range.
+        feeder::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

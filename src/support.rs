@@ -2823,6 +2823,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::digger::VERTICAL_DIGGER
         && kind != crate::dropper::DROPPER
         && kind != crate::farmer::FARMER
+        && kind != crate::feeder::FEEDER
     {
         return NO_MACHINE.to_owned();
     }
@@ -3009,6 +3010,15 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             energy,
             &texts,
             level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
+    if kind == crate::feeder::FEEDER {
+        let owned = slot(0);
+        return crate::feeder::line(
+            pos,
+            &crate::feeder::read_fd(&saved),
+            owned.as_ref().map(|(item, count)| (item.as_str(), *count)),
             t,
         );
     }
