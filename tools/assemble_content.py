@@ -192,6 +192,11 @@ PLAYER_INTERFACE = "player_interface"
 PHANTOM_ITEMFACE = "phantom_itemface"
 PHANTOM_BOOSTER = "phantom_booster"
 PHANTOM_CONNECTOR = "phantom_connector"
+# Slice 36 (0.2.38): the Phantom Liquiface — the same `BlockPhantom` shape as the
+# itemface (furnace template for its block entity, `defaultPickProps(4.5, 10)`, the
+# liquid texture). Its craft (bucket / phantom_itemface / bucket) resolves now that
+# slice 35 ships the itemface, so it is carried with the block.
+PHANTOM_LIQUIFACE = "phantom_liquiface"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -1428,6 +1433,43 @@ def main() -> None:
     copy(
         CARRY / f"data/actuallyadditions/recipe/{PHANTOM_CONNECTOR}.json",
         data / f"recipe/{PHANTOM_CONNECTOR}.json",
+    )
+    # The Phantom Liquiface (slice 36): same carried shapes as the itemface plus its
+    # liquid texture, the furnace-template declaration and its resolving craft.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{PHANTOM_LIQUIFACE}.json",
+            assets / f"{source}/{PHANTOM_LIQUIFACE}.json",
+        )
+    copy(
+        CARRY / f"data/actuallyadditions/loot_table/blocks/{PHANTOM_LIQUIFACE}.json",
+        data / f"loot_table/blocks/{PHANTOM_LIQUIFACE}.json",
+    )
+    copy(
+        CARRY
+        / "assets/actuallyadditions/textures/block/phantomface_liquid.png",
+        assets / "textures/block/phantomface_liquid.png",
+    )
+    write(
+        data / f"horizon/block/{PHANTOM_LIQUIFACE}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 4.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    copy(
+        CARRY / f"data/actuallyadditions/recipe/{PHANTOM_LIQUIFACE}.json",
+        data / f"recipe/{PHANTOM_LIQUIFACE}.json",
     )
     write(
         OUT / "data/c/tags/item/ender_pearls.json",

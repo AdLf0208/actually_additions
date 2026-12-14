@@ -7978,4 +7978,252 @@ it exactly there).
   (`blocked(no-bound-block-signal-read)`), the phantom placer/breaker tiles, and
   any craft whose keys still name unshipped ids.
 
+## Slice 36 (0.2.38, 2026-12-14) — the Phantom Liquiface (minimal bound-tank fill-share subset)
+
+**Family / gap line** (slice 35's `## Next slice (0.2.38)` above): the **Phantom
+Liquiface** (`TileEntityPhantomLiquiface` at `cd9d9c63`), gating the
+`ISharingFluidHandler` split-share rules and the pin's `FLUIDS` bound reach first
+(`blocked(<symbol>)` per absent part), minimal bound-tank fill share acceptable.
+Gate log: `evidence/actuallyadditions/repin-11cd443/gate-liquiface-0.2.38.log`
+(fresh derivations, file+line, before any code).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`.
+
+### Gate verdicts — derivation (upstream `cd9d9c63`)
+
+`TileEntityPhantomLiquiface` (:23) extends `TileEntityPhantomface` (25-28: zero
+slots, `TileEntityPhantomface:39`) and implements `ISharingFluidHandler`
+(`ISharingFluidHandler.java:15-23`). Reach (:43-55): the base rule
+(`TileEntityPhantomface:168-170`, squared both sides) plus a bound tile answering
+`Capabilities.FluidHandler.BLOCK` on some facing, never a laser relay. Handler
+(:58-66): forwards the bound pos capability per asked facing; null out of range.
+Sharing (:69-81): `getMaxFluidAmountToSplitShare = Integer.MAX_VALUE`,
+`doesShareFluid = true`, sides = all six directions.
+
+The share itself lives in `TileEntityBase.serverTick` (:175-195): per tick,
+`amount = total / sides.length` (:182), a non-positive quotient moving the whole
+total (:183-185); per side, `WorldUtil.doFluidInteraction` (:134-146) simulates the
+drain, fills the neighbour with the drained fluid, then drains exactly what filled
+(:139-142) — conservation per tick. Two directions follow:
+
+- **(R1) Liquiface as source:** its total is `MAX_VALUE`, so `MAX/6` a side a tick —
+  effectively unbounded. `handlerFrom` is the liquiface proxy = the bound tank, so
+  the bound tank drains into adjacent neighbours.
+- **(R2) Neighbour source into the liquiface:** the source's own total drives it
+  (shipped example Fluid Collector, `TileEntityFluidCollector:230-242`: total = its
+  tank amount, sides = all six), so the bound tank fills by `tank/6` a tick through
+  the proxy.
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| binding store/pass | slice 35's `right_click_block` store + face click / `ItemPart::use_on` pass (`custom_data` ax/ay/az/adim) | measured slice 35; liquiface joins the store exclusion (`phantomface.rs`, `support.rs`) | **open** |
+| bound fluid reach | `LevelRef::capability(&FLUIDS, bound, side)` (sdk `fluid_capability.rs:236`, name `horizon:fluids`) + read `size`/`resource`/`amount`/`capacity`, write via `move_resources` in a transaction (vocab `resource.rs:489-618`) | the `ITEMS` bound call slice 35 proved, over fluids; in-port `FLUIDS` tanks (press/barrel/oil/collector/placer) | **open** |
+| booster range | block-id reads above + `phantom_range` | slice 35 copy | **open** |
+| comparator | `has_analog_output`/`analog_output` + tick mirror (`publish_analog_value`) | slice 14/35 route; bound tank signal from its handler pairs | **open** (mirror) |
+| presenting the bound handler as the face's own (automation in/out, R1 drain-from-bound) | forwarding provider | none verified at this pin (`Registrar::block_fluids` declares own tanks only); same-pin re-measure found no change | **blocked(no-phantom-proxy-provider)** — tick-driven R2 fill instead |
+| redstoneface bound signal | — | no per-facing bound-signal read (unchanged since slice 35) | **blocked(no-bound-block-signal-read)** (stands, not retried) |
+| energyface / phantom placer / breaker | `ENERGY` / dropper precedents | separate variants | **not ported** — deferred |
+| GUI/HUD/particles | — | no single-player mod screen | **blocked(no-single-player-mod-screen)** |
+
+### Behaviour (this port)
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots/tank | none (proxy = bound handler) | none declared; the tick drives R2 (`src/liquiface.rs`) |
+| binding | connector pass, same dimension, storage cleared; sync-only save | slice 35's route and saved flag (origin binds; relaunch keeps it) |
+| reach | 16 doubled per booster above (cap 3), squared | `phantom_range`/`phantom_in_range` (shared with slice 35) |
+| fill share | source total/6 a tick per side into the proxy | adjacent tanks only: `liquiface_share_amount(total)` = total/6, whole remainder under 6, moved source->bound in one transaction per adjacent source (`move_resources`) |
+| drain from bound (R1) | `MAX/6` a side into neighbours | **not ported** — `blocked(no-phantom-proxy-provider)` |
+| comparator | bound analog while in range | tick mirror of the bound tank's fullest-tank fill (`comparator_strength(amount, capacity)`) |
+| craft | bucket / itemface / bucket | **carried** — resolves now slice 35 ships the itemface (48 craftable) |
+| break carry | plain self-drop | nothing carried |
+
+### TDD
+
+- RED: `sdk-test-red-liquiface.log`, exit 101 — `liquiface_share_amount` not found
+  (7 errors), the share test written first.
+- GREEN: **221 passed, 0 failed** (219 + the pure share rule incl. run-to-completion
+  conservation + the liquiface line test) — `sdk-test-0.2.38.log`. Clippy
+  `-D warnings` exit 0; fmt: forwarded `--check` failed exit 1, its exact hunks
+  applied locally, forwarded recheck exit 0 (the slice-35 shape); recipe-keys
+  exit 0 (48 craftable, +1 liquiface).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.38.log`, 0.2.38)
+
+```
+  unbound phantom liquiface: Phantom Liquiface at 0,101,-138: (unbound, range 16, t=29250) | source Fluid Collector at 0,100,-138: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 8/15, mode Deactivation, t=29262) | bound-side tank Fluid Placer at 4,100,-138: tank empty/8000mB (comparator 0, cycle 4/15, mode Deactivation, t=29274)
+  bound phantom liquiface: Phantom Liquiface at 0,101,-138: (bound 4,100,-138, range 16, t=29408)
+  bound phantom liquiface after the share: Phantom Liquiface at 0,101,-138: (bound 4,100,-138, range 16, t=29444) | source Fluid Collector at 0,100,-138: tank empty/8000mB (comparator 0, cycle 10/15, mode Deactivation, t=29420) | bound tank Fluid Placer at 4,100,-138: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 6/15, mode Deactivation, t=29432)
+  bound phantom liquiface comparator: wire power 1 (bound tank minecraft:water x1000)
+  far phantom liquiface before the booster: Phantom Liquiface at 24,101,-138: (bound 44,100,-138 out-of-range, range 16, t=29704) | source Fluid Collector at 24,100,-138: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 2/15, mode Deactivation, t=29716) | bound tank Fluid Placer at 44,100,-138: tank empty/8000mB (comparator 0, cycle 14/15, mode Deactivation, t=29728)
+  far phantom liquiface after the booster: Phantom Liquiface at 24,101,-138: (bound 44,100,-138, range 32, t=29820) | source Fluid Collector at 24,100,-138: tank empty/8000mB (comparator 0, cycle 2/15, mode Deactivation, t=29796) | bound tank Fluid Placer at 44,100,-138: tank minecraft:water x1000mB/8000mB (comparator 1, cycle 14/15, mode Deactivation, t=29808)
+```
+
+Exact accounting: the face placed unbound above its seeded collector holds the
+source at exactly `minecraft:water x1000` with the future bound tank `empty` (the
+unbound-hold assertion); the connector pass then binds it (`bound 4,100,-138`
+read in the line), and the tick's shares move the whole bucket: source `x1000`
+becomes `empty` while the bound placer tank becomes `minecraft:water x1000`
+(parsed at both ends, 1000 mB lost = 1000 mB gained, the run-to-completion of the
+total/6 rule). The comparator beside the live face reads wire power 1 (1000 of
+8000 mB). The far rig seeded the same way holds `x1000` source / `empty` bound
+`out-of-range` at range 16 (20 blocks out); one Phantom Booster above the far
+face reads `range 32` and the same 1000 mB crosses whole (source empty, bound
+x1000). Counterfactual `SELFTEST=liquiface`: `FAIL: SELFTEST liquiface: the bound
+liquiface shared the source's 1000 mB into the bound tank whole (source empty,
+bound x1000, bound 4,100,-138) (the real assertion); the flipped assertion 'the
+source still holds x1000' fails, so the real one can fail` + `EXIT:1`
+(`e2e-launcher-selftest-liquiface-0.2.38.log`). Phantom-itemface/
+player-interface/item-interface/feeder/farmer/dropper/digger/collector/
+breaker-placer/XP/lava/fluid/oil/coffee/ferment legs and the unmodded control
+green in the same default run. No screenshot: the run is `--headless`-style ctl
+only (`--offscreen` launch, no screenshot taken), so no visual check is claimed.
+
+### Harness facts measured while getting there
+
+1. **Slice 35's south pass stance cannot see a face that sits on a machine.**
+   `pf_pass_connector` stands the player at z-2 and calls `ctl look-at-block
+   ... up` unguarded; for the liquiface at y=101 directly above its collector,
+   every face is occluded by the collector from that stance: `ctl
+   look-at-block` answers `{"error":"no face of block ... is visible from
+   here"}` rc=1 (probe-liquiface-0.2.38.log), and under `set -e` the leg died
+   silently right after the unbound-hold line in the first 0.2.38 run (EXIT:1,
+   no FAIL line). The probe measured the fixes: `ctl interact <coords>
+   --sneak` still binds from coordinates, and standing east of the face makes
+   `look-at-block ... east` rc=0. The leg now passes from the east stance.
+2. **A comparator (and its wire) at y=101 needs solid cells below both.** The
+   first full run's comparator read wire power `''` (the wire popped unsupported:
+   the cell below it was the collected water cell, air); with only the wire
+   supported it read power=0 (the comparator itself unsupported). With stone
+   under both, the probe and the leg read power=1. The bound placer faces a
+   stone wall for the same reason in reverse: `place_outcome` is inert against
+   a non-replaceable faced cell, so its tank only changes through the liquiface.
+3. **Guard timeouts on the build-slot invocation** (slice 35's fact, reused):
+   `E2E_IDLE_TIMEOUT=2400 E2E_LEG_TIMEOUT=10800` exported on the `build-slot.sh
+   run --step e2e` command, `BUILD_LOCAL=1` scoped local (the launcher game and
+   the run-leg absolute paths cannot land on the far box; the forwarded
+   launcher build's exit 10 ALSA/udev is logged in
+   `launcher-build-forwarded-0.2.38.log`).
+4. The two failed first attempts' logs were overwritten by the re-runs under
+   the same versioned names (the launcher leg always truncates its log); the
+   probe log (`probe-liquiface-0.2.38.log`) keeps the measured stance/support
+   facts.
+
+### Ladder (0.2.38, slot `S36-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+Forwarded first per step (BUILD_LOCAL unset): unit (red exit 101, green 221),
+clippy, fmt-check (recheck after applying its hunks), recipe-keys, package x2 +
+check + fits all ran forwarded and green. Scoped local exactly where the forwarded
+step failed or cannot land: the launcher build (forwarded exit 10 ALSA/udev on the
+far box, the slices 33-35 precedent; scoped-local `native-11cd443-0ed4d8f638fc`),
+and the e2e legs (launcher-exported game, absolute paths).
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **221 passed, 0 failed** — `sdk-test-0.2.38.log` |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.38.log` |
+| format (forwarded check; hunks applied, recheck forwarded) | exit 0 — `sdk-fmt-0.2.38.log` |
+| recipe keys | exit 0 (48 craftable, +1 liquiface) — `check-recipe-keys-0.2.38.log` |
+| package x2 (forwarded) | **522,524 B**, 485 entries, byte-identical — `sdk-build{,-second}-0.2.38.log`; delivered `actuallyadditions.hmod` sha256 `90a3354e157ae8ad405e79df1986853b79b721328fabb3f4e3826e48bdc18062` |
+| check (forwarded) | `actuallyadditions 0.2.38 (native-mod, format native-1/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be/e59da9094f0c2fdda6c627fe9eff22dec6a906f0, for 26.3)`, exit 0 — `sdk-check-0.2.38.log` |
+| fits (forwarded) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.38.log` |
+| launcher build (scoped local, after forwarded exit 10) | `native-11cd443-0ed4d8f638fc built and selected`, exit 0 — `launcher-build-0.2.38.log` (forwarded attempt `launcher-build-forwarded-0.2.38.log`, exit 10 ALSA/udev) |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.38.log` |
+| counterfactual | `SELFTEST=liquiface` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-liquiface-0.2.38.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`) |
+
+Artifact: `actuallyadditions.hmod`, **522,524 B**, sha256
+`90a3354e157ae8ad405e79df1986853b79b721328fabb3f4e3826e48bdc18062`, **485 entries**
+(0.2.37: 476; +9 — liquiface blockstate/`items/`/block+item models, liquid texture,
+horizon declaration, loot, craft, + `src/liquiface.rs`), no `Cargo.lock` packed
+(R9). Content carry reproducible: assemble + stamp rerun byte-identical (457 files
+hashed both runs — `content-hashes-0.2.38.txt`).
+
+### Coverage (slice 36)
+
+| Family | State |
+|---|---|
+| phantom_liquiface block + item, loot, models/texture, creative tab, pickaxe tag | **tested** — `expect_block` reads the face at both rigs |
+| liquiface craft (bucket / itemface / bucket) | **carried, keys resolve** (48 craftable), not crafted in game this slice |
+| connector store/pass binds the liquiface | **tested** — `bound 4,100,-138` read after the pass |
+| bound fill share: adjacent collector's 1000 mB into the bound placer tank, both ends parsed | **tested** — source empty, bound `minecraft:water x1000` parsed |
+| unbound hold (face placed, never passed) | **tested** — source holds x1000, target tank empty, line reads `unbound` |
+| out-of-range hold (bound tank 20 blocks past the 16 reach) | **tested** — source holds x1000, bound tank empty, line reads `out-of-range` |
+| booster doubling (16 -> 32) | **tested** — the held 1000 mB crosses whole, line reads `range 32` |
+| share rule incl. total/6, remainder-whole, run-to-completion conservation | **unit-tested** (`liquiface_share_amount`) |
+| comparator mirrors the bound tank's signal | **tested** — wire power 1 beside the live bound face (tank x1000/8000) |
+| drain from bound tank through the face (R1) | **blocked(no-phantom-proxy-provider)** |
+| automation insert/drain through the face | **blocked(no-phantom-proxy-provider)** |
+| redstoneface variant | **blocked(no-bound-block-signal-read)** (stands) |
+| energyface / phantom placer / breaker variants | **not ported** — deferred |
+| break carry | **not ported** — upstream loot is a plain self-drop; binding never travels |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.37 shipped | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.38)
+
+> **0.2.38 — the Phantom Liquiface (bound-tank fill-share subset).** Bound with the
+> Phantom Connector to a tank block, the face shares each adjacent tank's fluid
+> into that bound tank — the source tank's contents split six ways a tick (the
+> remainder whole under 6 mB, upstream's `ISharingFluidHandler` rule) — while the
+> target is within its 16-block reach, doubled per Phantom Booster above, and
+> mirrors the bound tank's comparator signal; unbound, out of range or facing a
+> block with no fluid handler it holds. Its craft (a bucket, a Phantom Itemface, a
+> bucket) crafts. In-game proof: an adjacent Fluid Collector's exactly 1000 mB
+> shared whole into the connector-bound Fluid Placer tank (source empty, bound
+> x1000 parsed at both ends, comparator 1) while an unbound face held its source
+> at x1000 with the bound tank empty and a far face held out-of-range at 20
+> blocks until a Phantom Booster doubled the reach to 32 and the same 1000 mB
+> crossed. Package: 485 entries,
+> **522,524 B**, sha256 `90a3354e…8062`; check, fits and the launcher build exit 0,
+> two builds byte-identical, gate 1/1.
+
+## Next slice (0.2.39)
+
+**Family:** the **Phantom Energyface** (`TileEntityPhantomEnergyface` at `cd9d9c63`) —
+the next phantom variant after the shipped Itemface (slice 35) and Liquiface
+(slice 36).
+
+- **Gap line** (slice 36 coverage table): *"energyface / phantom placer / breaker
+  variants — not ported — deferred"*. Read at `cd9d9c63` next slice:
+  `TileEntityPhantomEnergyface` (the `ENERGY` any-facing reach, `:43-55`; the
+  laser-relay exclusion; `getEnergyToSplitShare = Integer.MAX_VALUE`, `:69-71`;
+  all six share sides, `:79-81`; `canShareTo` always true, `:84-86`), the
+  `ISharingEnergyProvider` energy-share branch in `TileEntityBase.serverTick`
+  (:153-172: `total/sides`, remainder rule, `canShareTo` gate) and
+  `WorldUtil.doEnergyInteraction`, plus the jar's blockstate/model/texture/loot/craft
+  (`phantom_energyface` keys the itemface and an empowered crystal stack — resolvable
+  only if the crystal key resolves in the carried set).
+- **Why it fits `machines`:** the same phantom tile shape slices 35-36 shipped —
+  connector binding, booster range and comparator mirror carry over; only the
+  forwarded handler changes to `ENERGY`, and this port already proves energy buffers
+  and `move_energy` between blocks (generator/crusher/reconstructor).
+- **Gate first:** surfaces to confirm at `11cd443`, each `blocked(<symbol>)` if
+  absent: reading a bound block's energy buffer from the face's tick (the `ENERGY`
+  capability at a non-adjacent position — the slice-36 reach shape over energy),
+  moving energy out of the bound buffer into an adjacent sink in the derived
+  per-tick share (the energyface's own R1-shaped share: its total is
+  `MAX_VALUE`, so `MAX/6` a side — effectively the bound buffer's whole insert-
+  limited amount), and which shipped pair can serve as bound source and adjacent
+  sink in game (a charged Coal Generator bound, an adjacent Crusher filling,
+  amounts read through their info lines). Whether the R1 drain-from-bound
+  direction gates open for energy (where `move_energy` is a pin primitive) while
+  it stayed `blocked(no-phantom-proxy-provider)` for fluids is the gate's central
+  question — answer it from the surface, do not assume symmetry.
+- **In-game assertion that can fail:** an energyface bound to a charged generator
+  moves a parsed FE amount into an adjacent crusher/battery (FE rise/fall exact at
+  both ends through the info lines, per the derived share rule) while an unbound
+  energyface holds and the sink stays exact; `SELFTEST=energyface` flips the
+  transfer assertion to `EXIT:1`. The 0.2.38 liquiface, 0.2.37 phantom-itemface and
+  earlier legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the laser
+  relay network (`blocked(no-laser-relay-network-surface)`), the redstoneface
+  (`blocked(no-bound-block-signal-read)`), the phantom placer/breaker tiles, and
+  any craft whose keys still name unshipped ids.
+
 

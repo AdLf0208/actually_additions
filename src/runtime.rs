@@ -2434,6 +2434,23 @@ pub fn phantom_container_signal(slots: &[(u32, u32)]) -> i32 {
     ((fill / slots.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
 }
 
+/// The sides a sharing fluid handler splits over (`TileEntityPhantomLiquiface
+/// .getFluidShareSides`, `:79-81`: every direction; the Fluid Collector source does the
+/// same, `TileEntityFluidCollector:240-242`).
+pub const LIQUIFACE_SHARE_SIDES: u32 = 6;
+
+/// One tick's fill share into a bound tank (`TileEntityBase.serverTick`'s fluid branch,
+/// `:182-185`): the source neighbour's sharing total — its tank amount
+/// (`TileEntityFluidCollector.getMaxFluidAmountToSplitShare`, `:230-232`) — split over
+/// its six share sides. A quotient of zero (a remainder under six) moves the whole
+/// remainder, so a source drained share by share empties exactly and every mB it loses
+/// arrives at the bound tank (`WorldUtil.doFluidInteraction`, `:139-142`).
+#[must_use]
+pub fn liquiface_share_amount(source_total_mb: u32) -> u32 {
+    let share = source_total_mb / LIQUIFACE_SHARE_SIDES;
+    if share == 0 { source_total_mb } else { share }
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -6569,6 +6586,41 @@ mod tests {
             "the per-slot limit is the item's own max stack"
         );
         assert_eq!(phantom_container_signal(&[]), 0, "no slots, no signal");
+    }
+
+    #[test]
+    fn a_liquiface_share_is_the_sources_total_split_six_ways() {
+        // TileEntityBase.serverTick (:182-185): amount = total / sides.length, and a
+        // non-positive quotient falls back to the whole total. The liquiface's source
+        // neighbour shares on all six sides (TileEntityFluidCollector:230-242: total is
+        // its tank amount), so one adjacent liquiface receives total/6 a tick.
+        assert_eq!(liquiface_share_amount(0), 0);
+        assert_eq!(liquiface_share_amount(1000), 166);
+        assert_eq!(liquiface_share_amount(600), 100);
+        assert_eq!(liquiface_share_amount(6), 1);
+        assert_eq!(
+            liquiface_share_amount(5),
+            5,
+            "5/6 is 0, so the whole remainder moves in one tick"
+        );
+        assert_eq!(liquiface_share_amount(1), 1);
+        // Run to completion: repeated shares drain the source whole, and what moved
+        // sums to exactly the starting amount (WorldUtil:141-142 conservation).
+        let mut source: u32 = 1000;
+        let mut moved: u32 = 0;
+        for _ in 0..200 {
+            let share = liquiface_share_amount(source).min(source);
+            if share == 0 {
+                break;
+            }
+            source -= share;
+            moved += share;
+        }
+        assert_eq!(source, 0, "the share rule empties the source");
+        assert_eq!(
+            moved, 1000,
+            "every mB the source lost arrived at the bound tank"
+        );
     }
 
     #[test]

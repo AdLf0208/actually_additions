@@ -262,7 +262,7 @@ pub(crate) enum PhantomReach {
 }
 
 /// The boosters in the three cells directly above `pos` (`upgradeRange`'s walk).
-fn boosters_above(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> [bool; 3] {
+pub(crate) fn boosters_above(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> [bool; 3] {
     std::array::from_fn(|i| {
         let above = [pos[0], pos[1] + 1 + i as i32, pos[2]];
         level
@@ -451,7 +451,7 @@ fn tick_pf(
 /// `:65-77`): a stored position in this level binds the face and clears the storage;
 /// nothing stored (or another dimension) fails the click. Shared by the face's own
 /// click and the connector item's `use_on` so either route binds exactly once.
-fn pass_to_face(
+pub(crate) fn pass_to_face(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
@@ -541,7 +541,7 @@ pub(crate) fn on_right_click_block(
         .block(&*host, click.pos)
         .map(|key| key.id(&*host))
         .unwrap_or_default();
-    if kind == PHANTOM_ITEMFACE {
+    if kind == PHANTOM_ITEMFACE || kind == crate::liquiface::PHANTOM_LIQUIFACE {
         return Flow::Continue;
     }
     let Some(dim) = level.dimension().id(&*host) else {
@@ -563,7 +563,7 @@ fn connector_use_on(
     let player = host.player(event.player)?;
     let level = player.level(&*host)?;
     let kind = level.block(&*host, event.pos).map(|key| key.id(&*host))?;
-    if kind == PHANTOM_ITEMFACE {
+    if kind == PHANTOM_ITEMFACE || kind == crate::liquiface::PHANTOM_LIQUIFACE {
         return pass_to_face(
             host,
             level,

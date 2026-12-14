@@ -45,6 +45,7 @@ pub mod feeder;
 pub mod fluid;
 pub mod iteminterface;
 pub mod lavafactory;
+pub mod liquiface;
 pub mod longbreaker;
 pub mod oil;
 pub mod phantomface;
@@ -136,6 +137,12 @@ impl Hooks for Mod {
         // unbound, out-of-range or handler-less. The Phantom Booster beside it is the
         // carried content block the range count reads.
         phantomface::declare(registrar);
+        // Slice 36 (0.2.38): the Phantom Liquiface — zero slots and no tank of its
+        // own; the Phantom Connector binds it to a tank block and the tick shares
+        // each adjacent tank into that bound tank (the source's total split six
+        // ways a tick) while in boosted range, holding while unbound,
+        // out-of-range or handler-less.
+        liquiface::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).
