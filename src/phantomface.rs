@@ -541,7 +541,10 @@ pub(crate) fn on_right_click_block(
         .block(&*host, click.pos)
         .map(|key| key.id(&*host))
         .unwrap_or_default();
-    if kind == PHANTOM_ITEMFACE || kind == crate::liquiface::PHANTOM_LIQUIFACE {
+    if kind == PHANTOM_ITEMFACE
+        || kind == crate::liquiface::PHANTOM_LIQUIFACE
+        || kind == crate::energyface::PHANTOM_ENERGYFACE
+    {
         return Flow::Continue;
     }
     let Some(dim) = level.dimension().id(&*host) else {
@@ -563,7 +566,10 @@ fn connector_use_on(
     let player = host.player(event.player)?;
     let level = player.level(&*host)?;
     let kind = level.block(&*host, event.pos).map(|key| key.id(&*host))?;
-    if kind == PHANTOM_ITEMFACE || kind == crate::liquiface::PHANTOM_LIQUIFACE {
+    if kind == PHANTOM_ITEMFACE
+        || kind == crate::liquiface::PHANTOM_LIQUIFACE
+        || kind == crate::energyface::PHANTOM_ENERGYFACE
+    {
         return pass_to_face(
             host,
             level,

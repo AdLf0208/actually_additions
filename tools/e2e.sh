@@ -209,6 +209,15 @@
 #    20 blocks away past the 16 reach until a Phantom Booster doubles it to 32; its
 #    comparator mirrors the bound tank's signal; SELFTEST=liquiface inverts the
 #    transfer assertion to `EXIT:1`;
+#  - (0.2.39) the Phantom Energyface: bound to a charged Coal Generator, it drains
+#    the generator into the crusher beside the face at the gated 80 FE/tick (its
+#    MAX/6 share capped by the generator's 80/call extract — sink gain and source
+#    loss both parsed exact against their own windows, generation accounted by
+#    burn ticks), fills a bound crusher from an adjacent generator at the same
+#    gated share, and mirrors the bound buffer's comparator signal, holding the
+#    source exact with the sink at 0 while unbound and while its bound generator
+#    stands 20 blocks away past the 16 reach until a Phantom Booster doubles it
+#    to 32; SELFTEST=energyface inverts the transfer assertion to `EXIT:1`;
 #  - with CONTROL_GAME set, an unmodded game on the same scratch home knows neither id
 #    (`setblock` answers `Unknown block type`), so the ids are the package's.
 #
@@ -251,13 +260,15 @@
 # ("the inventory stays empty"), which the mined layer makes false; SELFTEST=farmer flips
 # the harvest assertion ("the inventory holds only the fed seeds"), which the collected
 # wheat makes false; SELFTEST=liquiface flips the bound-tank transfer assertion
-# ("the source still holds its 1000 mB"), which the completed share makes false.
+# ("the source still holds its 1000 mB"), which the completed share makes false;
+# SELFTEST=energyface flips the bound-generator transfer assertion ("nothing
+# moved"), which the gated 80 FE/tick drain makes false.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface|liquiface] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface|liquiface|energyface] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -358,12 +369,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -5126,9 +5137,236 @@ echo "  far phantom liquiface after the booster: $LQFLINE | source $LQFSRC | bou
 [ -n "$LQOK" ] || fail "the boosted liquiface did not share its source's 1000 mB into the far tank whole once a Phantom Booster above it doubled the reach to 32: source $LQFSRC | bound $LQFTGT"
 echo "  the bound phantom liquiface shared its adjacent collector's 1000 mB into its bound placer tank whole (source empty, bound x1000 parsed, bound named, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty, and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed"
 
+# The Phantom Energyface (0.2.39, TileEntityPhantomEnergyface + ISharingEnergyProvider
+# at cd9d9c63): zero slots/buffer of its own; bound to a charged Coal Generator, its
+# tick drains the bound buffer into the neighbours beside the face at its unbounded
+# MAX/6 share, capped by each buffer's per-call limits in `move_energy` (the
+# generator's 80 FE/call extract dominates, so 80 FE/tick while charged), and fills
+# the bound buffer from adjacent sources at their stored/6 share (likewise capped
+# at 80 here). Rig on the fresh row z=-146: generator at x=8, face at x=0, empty
+# crusher sink at x=1 beside the face. FE accounting is t-aligned: every info line
+# carries t=, the sink gains exactly 80 FE/tick and the generator's loss over its
+# own window is exactly that gain plus its 20 FE/tick generation (burn ticks
+# elapsed) — both ends asserted parsed against their own windows. The generator
+# is isolated (no crusher beside it), so its own adjacency push never fires; the
+# sink crusher is empty, so it spends nothing.
+EF=0; EF_GEN=8; EF_FAR=24; EF_FARGEN=44; EF_SRC=16; EF_TGT=20; EFZ=-146
+ef_t_of() { sed -nE 's/.*t=([0-9]+).*/\1/p' <<<"$1"; }
+# ef_rates LABEL GENAT GENLINE1 GENLINE2 SINKLINE1 SINKLINE2: both ends exact at the
+# gated 80 FE/tick over their own parsed t= windows (generation accounted).
+ef_rates() {
+    local label=$1 g1=$3 g2=$4 s1=$5 s2=$6 tg1 tg2 ts1 ts2 gain loss
+    tg1=$(ef_t_of "$g1"); tg2=$(ef_t_of "$g2"); ts1=$(ef_t_of "$s1"); ts2=$(ef_t_of "$s2")
+    gain=$(( $(energy_of "$s2") - $(energy_of "$s1") ))
+    loss=$(( $(energy_of "$g1") + 20 * ($(burning_of "$g1") - $(burning_of "$g2")) - $(energy_of "$g2") ))
+    echo "  $label rates: gen [$g1] -> [$g2] (loss+gen $loss FE over $((tg2 - tg1)) ticks) | sink [$s1] -> [$s2] (gain $gain FE over $((ts2 - ts1)) ticks)"
+    [ "$(burning_of "$g2")" -gt 0 ] || fail "$label: the generator stopped burning inside the measured window (its generation accounting would change): $g2"
+    [ "$loss" = $((80 * (tg2 - tg1))) ] || fail "$label: the source loss ($loss FE over $((tg2 - tg1)) ticks, generation accounted) is not the gated 80 FE/tick: $g1 -> $g2"
+    [ "$gain" = $((80 * (ts2 - ts1))) ] || fail "$label: the sink gain ($gain FE over $((ts2 - ts1)) ticks) is not the gated 80 FE/tick: $s1 -> $s2"
+    EFMOVED=$gain
+}
+# ef_charge X: coal-click the generator at X,100,$EFZ and poll its info line to >=20000 FE
+# (probe-energyface-0.2.39.log: at 6000 FE the generator starves mid-window and the
+# transfer falls to the generation-limited 20 FE/tick; 20000 keeps the gated 80/tick
+# saturated through the bind, hold and measurement reads, with burn to spare).
+ef_charge() {
+    local line=""
+    # Stance $2: south (default) or east — the R2 generator has the face on top of
+    # it, which occludes its top face from the south (the slice-36 occlusion).
+    if [ "${2:-south}" = east ]; then
+        ctl command "execute in minecraft:overworld run tp @s $(centre "$(( $1 + 2))") 100 $(centre "$EFZ")" >/dev/null
+        ctl wait 6 >/dev/null
+        ctl give minecraft:coal 5 >/dev/null
+        ctl wait 3 >/dev/null
+        ctl select minecraft:coal >/dev/null
+        ctl wait 3 >/dev/null
+        ctl look-at-block "$1" 100 "$EFZ" east >/dev/null
+    else
+        ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(centre "$((EFZ - 2))")" >/dev/null
+        ctl wait 6 >/dev/null
+        ctl give minecraft:coal 5 >/dev/null
+        ctl wait 3 >/dev/null
+        ctl select minecraft:coal >/dev/null
+        ctl wait 3 >/dev/null
+        ctl look-at-block "$1" 100 "$EFZ" up >/dev/null
+    fi
+    ctl wait 2 >/dev/null
+    ctl interact "$1" 100 "$EFZ" >/dev/null 2>&1 || true
+    ctl wait 6 >/dev/null
+    for _ in $(seq 1 250); do
+        line=$(info "$1" 100 "$EFZ")
+        if [ "$(energy_of "$line")" -ge 20000 ] 2>/dev/null; then break; fi
+        ctl wait 10 >/dev/null
+    done
+    echo "  charged generator at $1: $line"
+    [ "$(energy_of "$line")" -ge 20000 ] || fail "the energyface rig's generator at $1 did not charge to 20000 FE: $line"
+}
+ctl command "fill -4 99 $((EFZ - 4)) 48 99 $((EFZ + 4)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((EFZ - 4)) 48 102 $((EFZ + 4)) minecraft:air" >/dev/null
+ctl command "setblock $EF_GEN 100 $EFZ actuallyadditions:coal_generator" >/dev/null
+ctl command "setblock $EF 100 $EFZ actuallyadditions:phantom_energyface" >/dev/null
+ctl command "setblock $((EF + 1)) 100 $EFZ actuallyadditions:crusher" >/dev/null
+ctl wait 12 >/dev/null
+expect_block "$EF_GEN" 100 "$EFZ" actuallyadditions:coal_generator
+expect_block "$EF" 100 "$EFZ" actuallyadditions:phantom_energyface
+expect_block $((EF + 1)) 100 "$EFZ" actuallyadditions:crusher
+ef_charge "$EF_GEN"
+# Unbound hold: the face was never passed a target, so the sink stays at exactly 0
+# and the generator's FE moves only by its own generation (20 FE per burn tick).
+EF_G1=$(info "$EF_GEN" 100 "$EFZ")
+EF_S1=$(info $((EF + 1)) 100 "$EFZ")
+ctl wait 40 >/dev/null
+EF_G2=$(info "$EF_GEN" 100 "$EFZ")
+EF_S2=$(info $((EF + 1)) 100 "$EFZ")
+EF_FLINE=$(info "$EF" 100 "$EFZ")
+echo "  unbound phantom energyface: $EF_FLINE | gen $EF_G1 -> $EF_G2 | sink $EF_S1 -> $EF_S2"
+[ "$(energy_of "$EF_S1")" = 0 ] && [ "$(energy_of "$EF_S2")" = 0 ] || fail "the unbound energyface's sink should stay at exactly 0 FE: $EF_S1 -> $EF_S2"
+[ "$(energy_of "$EF_G2")" = $(( $(energy_of "$EF_G1") + 20 * ($(burning_of "$EF_G1") - $(burning_of "$EF_G2")) )) ] || fail "the unbound energyface's generator should move only by its generation: $EF_G1 -> $EF_G2"
+case "$EF_FLINE" in *"(unbound,"*) ;; *) fail "the energyface should read unbound before the pass: $EF_FLINE" ;; esac
+# Bind the face to the generator and let its drain share run: the sink beside the
+# face gains the gated 80 FE/tick, the bound generator loses exactly that (its
+# generation accounted), both ends parsed against their own t= windows.
+pf_store_connector "$EF_GEN" 100 "$EFZ"
+pf_pass_connector "$EF" 100 "$EFZ"
+EFOK=""
+for _ in $(seq 1 30); do
+    EF_FLINE=$(info "$EF" 100 "$EFZ")
+    if [ "$(pf_bound_of "$EF_FLINE")" = "$EF_GEN,100,$EFZ" ]; then EFOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  bound phantom energyface: $EF_FLINE"
+[ -n "$EFOK" ] || fail "the connector pass did not bind the energyface to the generator at $EF_GEN,100,$EFZ: $EF_FLINE"
+EFOK=""
+for _ in $(seq 1 60); do
+    EF_SLINE=$(info $((EF + 1)) 100 "$EFZ")
+    if [ "$(energy_of "$EF_SLINE")" -gt 0 ] 2>/dev/null; then EFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  bound phantom energyface sink filling: $EF_SLINE"
+[ -n "$EFOK" ] || fail "the bound energyface did not drain its generator into the adjacent crusher: $EF_SLINE"
+# The face's comparator mirrors the bound generator (read now, while it is still
+# charged past 4000/60000 FE; after the measurement window the drain empties it
+# and the mirror correctly reads back down — first 0.2.39 run, EXIT:1 there).
+# This engine's comparator reads the block in its `facing` direction (the
+# slice-14 rig's measured convention), so it stands north of the face facing
+# south at it, with the wire one cell further north reading its output.
+ctl command "setblock $EF 100 $((EFZ - 1)) minecraft:comparator[facing=south]" >/dev/null
+ctl command "setblock $EF 100 $((EFZ - 2)) minecraft:redstone_wire" >/dev/null
+EFSIG=""
+for _ in $(seq 1 20); do
+    EFSIG=$(comparator_power $EF 100 $((EFZ - 2)))
+    case "$EFSIG" in 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15) break ;; esac
+    ctl wait 10 >/dev/null
+done
+echo "  bound phantom energyface comparator: wire power $EFSIG (bound generator $(info "$EF_GEN" 100 "$EFZ"))"
+case "$EFSIG" in 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15) ;; *) fail "the bound energyface comparator should mirror its generator signal >= 1, got '$EFSIG'" ;; esac
+EF_G1=$(info "$EF_GEN" 100 "$EFZ")
+EF_S1=$(info $((EF + 1)) 100 "$EFZ")
+ctl wait 40 >/dev/null
+EF_G2=$(info "$EF_GEN" 100 "$EFZ")
+EF_S2=$(info $((EF + 1)) 100 "$EFZ")
+ef_rates "bound phantom energyface (R1 drain-from-bound)" "$EF_GEN" "$EF_G1" "$EF_G2" "$EF_S1" "$EF_S2"
+if [ "$SELFTEST" = energyface ]; then
+    [ "$EFMOVED" = 0 ] || fail "SELFTEST energyface: the bound energyface drained its generator into the adjacent crusher at the gated 80 FE/tick (moved $EFMOVED FE in the measured window, bound $EF_GEN,100,$EFZ) (the real assertion); the flipped assertion 'nothing moved' fails, so the real one can fail"
+    fail "SELFTEST energyface: the flipped assertion passed (nothing moved), so the counterfactual proves nothing"
+fi
+# R2 rig: the face sits on its source generator (y=101, the liquiface stance),
+# bound to an empty crusher 4 blocks east; the generator's stored/6 share (capped
+# at its 80/call extract) fills the bound crusher at the same gated 80 FE/tick.
+# The face's own R1 share is inert here: its only answering neighbour is the
+# generator, whose insert limit is 0.
+ctl command "setblock $EF_SRC 100 $EFZ actuallyadditions:coal_generator" >/dev/null
+ctl command "setblock $EF_TGT 100 $EFZ actuallyadditions:crusher" >/dev/null
+ctl command "setblock $EF_SRC 101 $EFZ actuallyadditions:phantom_energyface" >/dev/null
+ctl wait 12 >/dev/null
+expect_block "$EF_SRC" 100 "$EFZ" actuallyadditions:coal_generator
+expect_block "$EF_SRC" 101 "$EFZ" actuallyadditions:phantom_energyface
+expect_block "$EF_TGT" 100 "$EFZ" actuallyadditions:crusher
+ef_charge "$EF_SRC" east
+pf_store_connector "$EF_TGT" 100 "$EFZ"
+ctl command "execute in minecraft:overworld run tp @s $((EF_SRC + 2)).5 100 $(centre "$EFZ")" >/dev/null
+ctl wait 6 >/dev/null
+ctl look-at-block "$EF_SRC" 101 "$EFZ" east >/dev/null
+ctl wait 2 >/dev/null
+ctl interact "$EF_SRC" 101 "$EFZ" --sneak >/dev/null 2>&1 || true
+ctl wait 6 >/dev/null
+EFOK=""
+for _ in $(seq 1 30); do
+    EF_FLINE=$(info "$EF_SRC" 101 "$EFZ")
+    if [ "$(pf_bound_of "$EF_FLINE")" = "$EF_TGT,100,$EFZ" ]; then EFOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  bound phantom energyface (R2 rig): $EF_FLINE"
+[ -n "$EFOK" ] || fail "the connector pass did not bind the R2 energyface to the crusher at $EF_TGT,100,$EFZ: $EF_FLINE"
+EFOK=""
+for _ in $(seq 1 60); do
+    EF_SLINE=$(info "$EF_TGT" 100 "$EFZ")
+    if [ "$(energy_of "$EF_SLINE")" -gt 0 ] 2>/dev/null; then EFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  R2 bound crusher filling: $EF_SLINE"
+[ -n "$EFOK" ] || fail "the R2 energyface did not fill its bound crusher from the adjacent generator: $EF_SLINE"
+EF_G1=$(info "$EF_SRC" 100 "$EFZ")
+EF_S1=$(info "$EF_TGT" 100 "$EFZ")
+ctl wait 40 >/dev/null
+EF_G2=$(info "$EF_SRC" 100 "$EFZ")
+EF_S2=$(info "$EF_TGT" 100 "$EFZ")
+ef_rates "bound phantom energyface (R2 fill-bound)" "$EF_SRC" "$EF_G1" "$EF_G2" "$EF_S1" "$EF_S2"
+# Far rig: bound 20 blocks away (past the 16 reach) nothing moves — sink exact 0,
+# generator moving only by its generation — until a Phantom Booster above the far
+# face doubles the reach to 32 and the same gated transfer runs.
+ctl command "setblock $EF_FARGEN 100 $EFZ actuallyadditions:coal_generator" >/dev/null
+ctl command "setblock $EF_FAR 100 $EFZ actuallyadditions:phantom_energyface" >/dev/null
+ctl command "setblock $((EF_FAR + 1)) 100 $EFZ actuallyadditions:crusher" >/dev/null
+ctl wait 12 >/dev/null
+expect_block "$EF_FARGEN" 100 "$EFZ" actuallyadditions:coal_generator
+expect_block "$EF_FAR" 100 "$EFZ" actuallyadditions:phantom_energyface
+expect_block $((EF_FAR + 1)) 100 "$EFZ" actuallyadditions:crusher
+ef_charge "$EF_FARGEN"
+pf_store_connector "$EF_FARGEN" 100 "$EFZ"
+pf_pass_connector "$EF_FAR" 100 "$EFZ"
+EFOK=""
+for _ in $(seq 1 30); do
+    EF_FLINE=$(info "$EF_FAR" 100 "$EFZ")
+    if [ "$(pf_bound_of "$EF_FLINE")" = "$EF_FARGEN,100,$EFZ" ]; then EFOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+[ -n "$EFOK" ] || fail "the far connector pass did not bind the energyface to the generator at $EF_FARGEN,100,$EFZ: $EF_FLINE"
+EF_G1=$(info "$EF_FARGEN" 100 "$EFZ")
+EF_S1=$(info $((EF_FAR + 1)) 100 "$EFZ")
+ctl wait 40 >/dev/null
+EF_G2=$(info "$EF_FARGEN" 100 "$EFZ")
+EF_S2=$(info $((EF_FAR + 1)) 100 "$EFZ")
+EF_FLINE=$(info "$EF_FAR" 100 "$EFZ")
+echo "  far phantom energyface before the booster: $EF_FLINE | gen $EF_G1 -> $EF_G2 | sink $EF_S1 -> $EF_S2"
+[ "$(energy_of "$EF_S1")" = 0 ] && [ "$(energy_of "$EF_S2")" = 0 ] || fail "the out-of-range energyface's sink should stay at exactly 0 FE: $EF_S1 -> $EF_S2"
+[ "$(energy_of "$EF_G2")" = $(( $(energy_of "$EF_G1") + 20 * ($(burning_of "$EF_G1") - $(burning_of "$EF_G2")) )) ] || fail "the out-of-range energyface's generator should move only by its generation: $EF_G1 -> $EF_G2"
+[ "$(pf_out_of_range "$EF_FLINE")" = yes ] || fail "the far energyface should read out-of-range (20 blocks past the 16 reach): $EF_FLINE"
+ctl command "setblock $EF_FAR 101 $EFZ actuallyadditions:phantom_booster" >/dev/null
+ctl wait 12 >/dev/null
+expect_block "$EF_FAR" 101 "$EFZ" actuallyadditions:phantom_booster
+EFOK=""
+for _ in $(seq 1 60); do
+    EF_SLINE=$(info $((EF_FAR + 1)) 100 "$EFZ")
+    if [ "$(energy_of "$EF_SLINE")" -gt 0 ] 2>/dev/null; then EFOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  far phantom energyface sink filling after the booster: $EF_SLINE"
+[ -n "$EFOK" ] || fail "the boosted energyface did not drain its far generator into the adjacent crusher once a Phantom Booster above it doubled the reach to 32: $EF_SLINE"
+EF_G1=$(info "$EF_FARGEN" 100 "$EFZ")
+EF_S1=$(info $((EF_FAR + 1)) 100 "$EFZ")
+ctl wait 40 >/dev/null
+EF_G2=$(info "$EF_FARGEN" 100 "$EFZ")
+EF_S2=$(info $((EF_FAR + 1)) 100 "$EFZ")
+EF_FLINE=$(info "$EF_FAR" 100 "$EFZ")
+echo "  far phantom energyface after the booster: $EF_FLINE"
+ef_rates "boosted far phantom energyface (R1)" "$EF_FARGEN" "$EF_G1" "$EF_G2" "$EF_S1" "$EF_S2"
+case "$EF_FLINE" in *"range 32,"*) ;; *) fail "the boosted far energyface should read range 32: $EF_FLINE" ;; esac
+echo "  the bound phantom energyface drained its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filled a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran"
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed, and the Phantom Liquiface sharing its adjacent collector's 1000 mB into its connector-bound placer tank whole (source empty, bound x1000 parsed at both ends, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed"
+echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed, and the Phantom Liquiface sharing its adjacent collector's 1000 mB into its connector-bound placer tank whole (source empty, bound x1000 parsed at both ends, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed, and the Phantom Energyface draining its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filling a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran"

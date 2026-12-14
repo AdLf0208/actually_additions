@@ -197,6 +197,12 @@ PHANTOM_CONNECTOR = "phantom_connector"
 # liquid texture). Its craft (bucket / phantom_itemface / bucket) resolves now that
 # slice 35 ships the itemface, so it is carried with the block.
 PHANTOM_LIQUIFACE = "phantom_liquiface"
+# Slice 37 (0.2.39): the Phantom Energyface — the same `BlockPhantom` shape as
+# the itemface (furnace template for its block entity, `defaultPickProps(4.5,
+# 10)`, the energy texture). Its craft (an empowered Restonia crystal cross
+# around the itemface) resolves now that both key items ship, so it is carried
+# with the block.
+PHANTOM_ENERGYFACE = "phantom_energyface"
 LIQUID_FUEL_RECIPES = (
     "canola_oil",
     "crystallized_canola_oil",
@@ -1470,6 +1476,43 @@ def main() -> None:
     copy(
         CARRY / f"data/actuallyadditions/recipe/{PHANTOM_LIQUIFACE}.json",
         data / f"recipe/{PHANTOM_LIQUIFACE}.json",
+    )
+    # The Phantom Energyface (slice 37): same carried shapes as the itemface plus
+    # its energy texture, the furnace-template declaration and its resolving craft.
+    for source in ("blockstates", "items", "models/block", "models/item"):
+        copy(
+            CARRY / f"assets/actuallyadditions/{source}/{PHANTOM_ENERGYFACE}.json",
+            assets / f"{source}/{PHANTOM_ENERGYFACE}.json",
+        )
+    copy(
+        CARRY / f"data/actuallyadditions/loot_table/blocks/{PHANTOM_ENERGYFACE}.json",
+        data / f"loot_table/blocks/{PHANTOM_ENERGYFACE}.json",
+    )
+    copy(
+        CARRY
+        / "assets/actuallyadditions/textures/block/phantomface_energy.png",
+        assets / "textures/block/phantomface_energy.png",
+    )
+    write(
+        data / f"horizon/block/{PHANTOM_ENERGYFACE}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 4.5,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:stone",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    copy(
+        CARRY / f"data/actuallyadditions/recipe/{PHANTOM_ENERGYFACE}.json",
+        data / f"recipe/{PHANTOM_ENERGYFACE}.json",
     )
     write(
         OUT / "data/c/tags/item/ender_pearls.json",

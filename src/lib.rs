@@ -40,6 +40,7 @@ pub mod collector;
 pub mod digger;
 pub mod dropper;
 pub mod empowerer;
+pub mod energyface;
 pub mod farmer;
 pub mod feeder;
 pub mod fluid;
@@ -143,6 +144,13 @@ impl Hooks for Mod {
         // ways a tick) while in boosted range, holding while unbound,
         // out-of-range or handler-less.
         liquiface::declare(registrar);
+        // Slice 37 (0.2.39): the Phantom Energyface — zero slots and no buffer
+        // of its own; the Phantom Connector binds it to a charged block and
+        // the tick runs both initiated shares (bound buffer into adjacent
+        // sinks at its unbounded MAX/6 share, adjacent sources into the bound
+        // buffer at their stored/6 share) while in boosted range, holding
+        // while unbound, out-of-range or handler-less.
+        energyface::declare(registrar);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).

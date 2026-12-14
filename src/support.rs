@@ -2829,6 +2829,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::playerinterface::PLAYER_INTERFACE
         && kind != crate::phantomface::PHANTOM_ITEMFACE
         && kind != crate::liquiface::PHANTOM_LIQUIFACE
+        && kind != crate::energyface::PHANTOM_ENERGYFACE
     {
         return NO_MACHINE.to_owned();
     }
@@ -3067,6 +3068,11 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         let state = crate::phantomface::read_pf(&saved);
         let (state, reach) = crate::liquiface::resolve(host, level, pos, state);
         return crate::liquiface::line(pos, &state, reach, t);
+    }
+    if kind == crate::energyface::PHANTOM_ENERGYFACE {
+        let state = crate::phantomface::read_pf(&saved);
+        let (state, reach) = crate::energyface::resolve(host, level, pos, state);
+        return crate::energyface::line(pos, &state, reach, t);
     }
     if kind == crate::collector::RANGED_COLLECTOR {
         let owned: Vec<Option<(String, u32)>> = (0..6).map(&slot).collect();

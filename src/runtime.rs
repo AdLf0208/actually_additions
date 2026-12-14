@@ -2451,6 +2451,37 @@ pub fn liquiface_share_amount(source_total_mb: u32) -> u32 {
     if share == 0 { source_total_mb } else { share }
 }
 
+/// The sides a sharing energy handler splits over (`TileEntityPhantomEnergyface
+/// .getEnergyShareSides`, `:79-81`: every direction; the Coal Generator source does
+/// the same).
+pub const ENERGYFACE_SHARE_SIDES: u32 = 6;
+
+/// One tick's energy share (`TileEntityBase.serverTick`'s energy branch, `:160-163`):
+/// the sharing source's total — its stored FE (`TileEntityCoalGenerator
+/// .getEnergyToSplitShare`, `:153-155`) for a neighbour source, `Integer.MAX_VALUE`
+/// for the energyface itself (`TileEntityPhantomEnergyface:69-71`) — split over its
+/// six share sides. A quotient of zero (a remainder under six) moves the whole
+/// remainder, so a source drained share by share empties exactly and every FE it
+/// loses arrives at the other buffer (`WorldUtil.doEnergyInteraction`, `:127-130`).
+#[must_use]
+pub fn energyface_share_amount(source_total_fe: u32) -> u32 {
+    let share = source_total_fe / ENERGYFACE_SHARE_SIDES;
+    if share == 0 { source_total_fe } else { share }
+}
+
+/// The energyface's own sharing total (`TileEntityPhantomEnergyface
+/// .getEnergyToSplitShare`, `:69-71`: `Integer.MAX_VALUE`).
+pub const ENERGYFACE_DRAIN_TOTAL_FE: u32 = u32::MAX;
+
+/// One tick's drain share out of the bound buffer through a live energyface: its
+/// unbounded total split six ways (`TileEntityBase:160-163` over
+/// `TileEntityPhantomEnergyface:69-71`). The buffers' per-call insert/extract
+/// answers cap the transfer `move_energy` actually makes.
+#[must_use]
+pub fn energyface_drain_share() -> u32 {
+    energyface_share_amount(ENERGYFACE_DRAIN_TOTAL_FE)
+}
+
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
 /// (item, count) pairs): same-item stacks merge up to `max_stack`, then empty slots take
 /// whole stacks. A drop that fits nowhere refuses the whole break.
@@ -6620,6 +6651,49 @@ mod tests {
         assert_eq!(
             moved, 1000,
             "every mB the source lost arrived at the bound tank"
+        );
+    }
+
+    #[test]
+    fn an_energyface_share_is_the_sources_total_split_six_ways() {
+        // TileEntityBase.serverTick's energy branch (:160-163): amount = total /
+        // sides.length, and a non-positive quotient falls back to the whole total.
+        // A neighbour source shares on all six sides with its stored FE as the total
+        // (TileEntityCoalGenerator:153-155), so the bound buffer receives stored/6 a
+        // tick; the energyface's own total is Integer.MAX_VALUE
+        // (TileEntityPhantomEnergyface:69-71), so its per-side share is MAX/6.
+        assert_eq!(energyface_share_amount(0), 0);
+        assert_eq!(energyface_share_amount(600), 100);
+        assert_eq!(energyface_share_amount(1000), 166);
+        assert_eq!(energyface_share_amount(6), 1);
+        assert_eq!(
+            energyface_share_amount(5),
+            5,
+            "5/6 is 0, so the whole remainder moves in one tick"
+        );
+        assert_eq!(energyface_share_amount(1), 1);
+        assert_eq!(
+            energyface_drain_share(),
+            u32::MAX / 6,
+            "the energyface's own share is Integer.MAX_VALUE split six ways"
+        );
+        // Run to completion: repeated shares drain the source whole, and what moved
+        // sums to exactly the starting amount (WorldUtil.doEnergyInteraction:127-130
+        // conservation: source decrease == destination increase == filled).
+        let mut source: u32 = 6000;
+        let mut moved: u32 = 0;
+        for _ in 0..500 {
+            let share = energyface_share_amount(source).min(source);
+            if share == 0 {
+                break;
+            }
+            source -= share;
+            moved += share;
+        }
+        assert_eq!(source, 0, "the share rule empties the source");
+        assert_eq!(
+            moved, 6000,
+            "every FE the source lost arrived at the bound buffer"
         );
     }
 

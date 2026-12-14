@@ -8226,4 +8226,295 @@ the next phantom variant after the shipped Itemface (slice 35) and Liquiface
   (`blocked(no-bound-block-signal-read)`), the phantom placer/breaker tiles, and
   any craft whose keys still name unshipped ids.
 
+## Slice 37 (0.2.39, 2026-12-14) — the Phantom Energyface (bound-buffer transfer, both directions)
+
+**Family / gap line** (slice 36's `## Next slice (0.2.39)` above): the **Phantom
+Energyface** (`TileEntityPhantomEnergyface` at `cd9d9c63`), gating the
+`ISharingEnergyProvider` split-share rules and the pin's `ENERGY` bound reach
+first, per direction (`blocked(<symbol>)` per absent part), minimal bound
+transfer acceptable. Gate log:
+`evidence/actuallyadditions/repin-11cd443/gate-energyface-0.2.39.log`
+(fresh derivations, file+line, before any code; slot status first — 5/5
+running other ports, no orphan actuallyadditions lease to adopt).
+
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0` (in-flight slice at the retired pin,
+finished as briefed after the campaign moved to `7ec3f5b`).
+
+### Gate verdicts — derivation (upstream `cd9d9c63`)
+
+`TileEntityPhantomEnergyface` (:23) extends `TileEntityPhantomface` (zero
+slots, `TileEntityPhantomface:39`) and implements `ISharingEnergyProvider`
+(`ISharingEnergyProvider.java:16-25`). Reach (:43-55): the base rule
+(`TileEntityPhantomface:168-170`, squared both sides) plus a bound tile
+answering `Capabilities.EnergyStorage.BLOCK` on some facing, never a laser
+relay. Handler (:58-66): forwards the bound pos capability per asked facing;
+null out of range. Sharing (:69-86): `getEnergyToSplitShare =
+Integer.MAX_VALUE`, `doesShareEnergy = true`, sides = all six directions,
+`canShareTo` always true.
+
+The share itself lives in `TileEntityBase.serverTick` (:153-172): per tick,
+`amount = total / sides.length` (:160), a non-positive quotient moving the
+whole total (:161-163); per side, `WorldUtil.doEnergyInteraction` (:117-132)
+simulates the extract, receives into the neighbour, then extracts exactly
+what was received (:127-130) — conservation per tick. Two directions:
+
+- **(R1) Energyface as source:** its total is `MAX_VALUE`, so `MAX/6` a side a
+  tick — effectively unbounded, capped by the bound buffer's per-call extract
+  limit (Coal Generator 80/call) and each neighbour's insert limit/space.
+  `handlerFrom` is the face proxy = the bound buffer, so the bound buffer
+  drains into adjacent neighbours through the face.
+- **(R2) Neighbour source into the energyface:** the source's own total drives
+  it (shipped example Coal Generator, `TileEntityCoalGenerator:153-155`:
+  total = stored FE), so the bound buffer fills by `stored/6` a tick through
+  the proxy, capped by both buffers' per-call limits.
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick | `BlockEntityPart::block_entity_tick` | in-port machines at this pin | **open** |
+| binding store/pass | slice 35's `right_click_block` store + face click / `ItemPart::use_on` pass (`custom_data` ax/ay/az/adim) | measured slice 35; energyface joins both exclusions (`phantomface.rs`, `support.rs`) | **open** |
+| bound energy reach + exact transfer, both directions | `LevelRef::capability(&ENERGY, bound, side)` (sdk `energy_capability.rs:27`, `horizon:energy`) answering the game's `GameEnergy` for declared buffers; `move_energy` (`energy_capability.rs:72-95`) over arbitrary handles in one transaction, capped by the buffers' per-call extract/insert answers | the `ITEMS`/`FLUIDS` bound calls slices 35-36 proved, over `ENERGY`; in-port generator push (`support.rs:2135-2144`) is the same primitive | **open** tick-driven, **R1 and R2 separately** (gate log) |
+| booster range | block-id reads above + `phantom_range` | slice 35 copy | **open** |
+| comparator | `has_analog_output`/`analog_output` + tick mirror (`publish_analog_value`) | slice 14/35/36 route; bound signal from its `(amount, capacity)` pair | **open** (mirror) |
+| presenting the bound handler as the face's own (cables/other mods through the face pos) | forwarding provider | none verified at this pin (`Registrar::block_energy` declares own buffers only); same-pin re-measure found no change | **blocked(no-phantom-proxy-provider)** — tick-initiated R1/R2 instead |
+| redstoneface bound signal | — | no per-facing bound-signal read (unchanged since slice 35; same pin) | **blocked(no-bound-block-signal-read)** (stands, not retried) |
+| phantom placer / breaker | dropper/breakerplacer precedents | separate range-3 tiles | **not ported** — deferred |
+| GUI/HUD/particles | — | no single-player mod screen (slice 2 measurement) | **blocked(no-single-player-mod-screen)** |
+
+Charged source/sink measured in-port: the Coal Generator (60,000 buffer,
+extract 80/call) as bound source and the empty Crusher (insert 100/call,
+spends nothing idle) as sink; the Battery Box ships no block here, and the
+FluxNetworks sibling (`Registrar::block_energy`, read-only precedent) is not
+needed — both ends are this package's own shipped blocks.
+
+### Behaviour (this port)
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots/buffer | none (proxy = bound handler) | none declared; the tick drives R1+R2 (`src/energyface.rs`) |
+| binding | connector pass, same dimension, storage cleared; sync-only save | slice 35's route and saved flag (origin binds; relaunch keeps it) |
+| reach | 16 doubled per booster above (cap 3), squared | `phantom_range`/`phantom_in_range` (shared with slices 35-36) |
+| drain share (R1) | `MAX/6` a side into neighbours | adjacent sinks only: `energyface_drain_share()` = `MAX/6`, landed at the buffers' per-call caps through `move_energy` (80 FE/tick generator->crusher) |
+| fill share (R2) | source `stored/6` a tick into the bound buffer | adjacent sources only: `energyface_share_amount(source amount)` = total/6, whole remainder under 6, moved source->bound in one transaction per adjacent source (`move_energy`) |
+| comparator | bound analog while in range | tick mirror of the bound buffer's fill (`comparator_strength(amount, capacity)`) |
+| craft | empowered Restonia crystal cross around the itemface | **carried** — both keys ship (49 craftable) |
+| break carry | plain self-drop | nothing carried |
+
+### TDD
+
+- RED: `sdk-test-red-energyface.log`, exit 101 — `energyface_share_amount` /
+  `energyface_drain_share` not found (8 errors), the share tests written first.
+- GREEN: **223 passed, 0 failed** (221 + the pure energy share rule incl.
+  run-to-completion conservation + the `MAX/6` drain share + the energyface
+  line test) — `sdk-test-0.2.39.log`. Clippy `-D warnings` exit 0; fmt:
+  forwarded `--check` failed exit 1, its exact hunks applied locally,
+  forwarded recheck exit 0 (the slice-35/36 shape); recipe-keys exit 0
+  (49 craftable, +1 energyface).
+
+### In-game transcript (`evidence/actuallyadditions-e2e/e2e-launcher-0.2.39.log`, 0.2.39)
+
+```
+  unbound phantom energyface: Phantom Energyface at 0,100,-146: (unbound, range 16, t=30879) | gen Coal Generator at 8,100,-146: 20600/60000 FE (comparator 5, burning 570/1600 ticks, fuel minecraft:coal x4, t=30789) -> Coal Generator at 8,100,-146: 21920/60000 FE (comparator 5, burning 504/1600 ticks, fuel minecraft:coal x4, t=30855) | sink Crusher at 1,100,-146: 0/60000 FE … t=30801) -> Crusher … 0/60000 FE … t=30867)
+  bound phantom energyface: Phantom Energyface at 0,100,-146: (bound 8,100,-146, range 16, t=31007)
+  bound phantom energyface sink filling: Crusher at 1,100,-146: 3680/60000 FE (comparator 0, progress 0/100, input empty, out0 empty, out1 empty, crushing into nothing, bonus none, t=31019)
+  bound phantom energyface comparator: wire power 5 (bound generator Coal Generator at 8,100,-146: 19600/60000 FE (comparator 4, burning 308/1600 ticks, fuel minecraft:coal x4, t=31051))
+  bound phantom energyface (R1 drain-from-bound) rates: gen […18880/60000 FE … burning 296/1600 ticks … t=31063] -> […14920/60000 FE … burning 230/1600 ticks … t=31129] (loss+gen 5280 FE over 66 ticks) | sink […8160/60000 FE … t=31075] -> […13440/60000 FE … t=31141] (gain 5280 FE over 66 ticks)
+  bound phantom energyface (R2 rig): Phantom Energyface at 16,101,-146: (bound 20,100,-146, range 16, t=32355)
+  bound phantom energyface (R2 fill-bound) rates: gen […18760/60000 FE … burning 430/1600 ticks … t=32379] -> […14800/60000 FE … burning 364/1600 ticks … t=32445] (loss+gen 5280 FE over 66 ticks) | sink [Crusher at 20,100,-146: 5600/60000 FE … t=32391] -> […10880/60000 FE … t=32457] (gain 5280 FE over 66 ticks)
+  far phantom energyface before the booster: Phantom Energyface at 24,100,-146: (bound 44,100,-146 out-of-range, range 16, t=33773) | gen …23160/60000 FE … -> …24480/60000 FE … | sink Crusher at 25,100,-146: 0/60000 FE … -> … 0/60000 FE …
+  far phantom energyface after the booster: Phantom Energyface at 24,100,-146: (bound 44,100,-146, range 32, t=33905)
+  boosted far phantom energyface (R1) rates: gen […23240/60000 FE … t=33815] -> […19280/60000 FE … t=33881] (loss+gen 5280 FE over 66 ticks) | sink […3520/60000 FE … t=33827] -> […8800/60000 FE … t=33893] (gain 5280 FE over 66 ticks)
+```
+
+Exact accounting: FE windows are asserted against each end's own parsed
+`t=` window, since the two info reads land ticks apart (read-window offset
+ticks cannot be shared): while the share saturates, the sink gains exactly
+`80 * dt` (the gated rate: the face's `MAX/6` share capped by the generator's
+80 FE/call extract and the crusher's 100 FE/call insert, no gated loss in
+`move_energy`) and the generator's loss plus its `20 FE/tick x burn ticks
+elapsed` generation equals the same `80 * dt` — R1 both ends 5280 FE over 66
+ticks parsed. R2 (adjacent generator charging the bound crusher) is the
+same gated 80 FE/tick at both ends. The comparator beside the live face
+reads wire power 5 mirroring the bound generator (19600/60000). The unbound
+face holds its sink at exactly 0 with the generator moving only by
+generation (20600 -> 21920 over burn 570 -> 504, +1320 = 20 x 66). The far
+face bound 20 blocks out holds sink 0 `out-of-range` at range 16 with the
+generator moving only by generation; one Phantom Booster above it reads
+`range 32` and the same gated 5280 FE crosses. Counterfactual
+`SELFTEST=energyface`: `FAIL: SELFTEST energyface: the bound energyface
+drained its generator into the adjacent crusher at the gated 80 FE/tick
+(moved 5280 FE in the measured window, bound 8,100,-146) (the real assertion);
+the flipped assertion 'nothing moved' fails, so the real one can fail` +
+`EXIT:1` (`e2e-launcher-selftest-energyface-0.2.39.log`). Phantom-liquiface/
+itemface/player-interface/item-interface/feeder/farmer/dropper/digger/
+collector/breaker-placer/XP/lava/fluid/oil/coffee/ferment legs and the
+unmodded control green in the same default run. No screenshot: the run is
+`--offscreen` launch, ctl only, no screenshot taken, so no visual check is
+claimed.
+
+### Harness facts measured while getting there
+
+1. **The generator starves at 6000 FE** (`probe-energyface-0.2.39.log`,
+   three rounds): round 1 was exact at both ends (3920 = 80 x 49,
+   3840 = 80 x 48), but by rounds 2-3 the buffer emptied and the transfer
+   fell to the generation-limited 20 FE/tick (980 = 20 x 49, conservation
+   still exact). The rig now charges to 20000 FE, which keeps the gated
+   80/tick saturated through the bind/hold/measurement reads with burn to
+   spare; the unbound hold and the far hold assert generation-only movement
+   over their own windows so no rate is assumed there.
+2. **Comparator placement follows this engine's read direction.** Slice 14's
+   rig measured it: the comparator reads the block in its `facing`
+   direction (face it back at the machine, wire one cell further on). My
+   first placement (west of the face, `facing=west`) read the wire cell and
+   stayed 0 through a charged generator — two failed legs; north of the
+   face `facing=south` reads the face and mirrors signal 5. Reading it
+   after the measurement window also fails honestly: the drain empties the
+   generator and the mirror correctly reads back down (first run), so the
+   read sits before the measurement window while the buffer is charged.
+3. **The R2 charge click needs the east stance.** The R2 face sits on its
+   generator (y=101); from the south the face occludes the generator's top
+   (`look-at-block … up` rc=1, silent `set -e` death after the expect_block
+   lines — the slice-36 occlusion again). `ef_charge … east` clicks the
+   generator's east face instead.
+4. **Launcher build at the retired pin.** The campaign launcher script now
+   hard-pins `7ec3f5b` and refuses this port (forwarded exit 5,
+   `launcher-build-forwarded-0.2.39.log`); launcher 0.2.109 also refuses the
+   11cd443 SDK index ("missing SDK assets: sdk.json", exit 10). The slice
+   builds with its own pinned copy `tools/launcher-game-11cd443.sh`
+   (only `SDK_PIN`/`SDK_DL`/`ROOT` changed, launcher 0.2.92 — the powah
+   same-day precedent), scoped-local after those logged forwarded failures:
+   `native-11cd443-fb0c7591e7cf built and selected`, exit 0.
+5. **Prior-leg flakes under load.** Two default attempts died in earlier
+   legs (reconstructor break-drop read, XP take slot) while the box ran
+   5/5 slots with 10-19 waiters; the same legs were green in the runs
+   before and after. The failed attempts' logs were overwritten by the
+   re-runs under the same versioned names (the launcher leg truncates its
+   log); the guard logs keep each attempt.
+6. **Guard timeouts on the build-slot invocation** (slices 35-36 facts,
+   reused): `E2E_IDLE_TIMEOUT=2400 E2E_LEG_TIMEOUT=10800` and
+   `BUILD_LOCAL=1` on the `build-slot.sh run --step e2e` command (the
+   launcher game and the run-leg absolute paths keep the leg local by
+   design; every compile/package step this slice ran forwarded first).
+
+### Ladder (0.2.39, slot `S37-actuallyadditions`, `CARGO_INCREMENTAL=0`)
+
+Forwarded first per step (BUILD_LOCAL unset; queue 5/5 running with a
+non-trivial waiting list at every launch): unit (red exit 101, green 223),
+clippy, fmt-check (recheck after applying its hunks), recipe-keys, package
+x2 + check + fits all ran forwarded. Scoped local exactly where the
+forwarded step failed or cannot land: the launcher build (forwarded exit 5
+pin refusal, then the pinned-copy 0.2.109 exit 10; scoped-local pinned copy
+on launcher 0.2.92, `native-11cd443-fb0c7591e7cf`), and the e2e legs
+(launcher-exported game, absolute paths).
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **223 passed, 0 failed** — `sdk-test-0.2.39.log` (red: `sdk-test-red-energyface.log`, exit 101) |
+| clippy (forwarded) | exit 0, 0 warnings — `sdk-clippy-0.2.39.log` |
+| format (forwarded check; hunks applied, recheck forwarded) | exit 0 — `sdk-fmt-recheck-0.2.39.log` |
+| recipe keys | exit 0 (49 craftable, +1 energyface) — `check-recipe-keys-0.2.39.log` |
+| package x2 (forwarded) | **533,502 B**, 494 entries, byte-identical — `sdk-build{,-second}-0.2.39.log`; delivered `actuallyadditions.hmod` sha256 `19bb9cf7aa1201a4289a268aeffaf2900aaa762d77b8496ab34ad1050e26efe1` |
+| check (forwarded) | `actuallyadditions 0.2.39 (native-mod, format native-1/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be/e59da9094f0c2fdda6c627fe9eff22dec6a906f0, for 26.3)`, exit 0 — `sdk-check-0.2.39.log` |
+| fits (forwarded, full pin hash) | `11cd443  made for`, exit 0 — `sdk-fits-0.2.39.log` |
+| launcher build (scoped local pinned copy, after forwarded exit 5 / pinned 0.2.109 exit 10) | `native-11cd443-fb0c7591e7cf built and selected`, exit 0 — `launcher-build-0.2.39.log` (forwarded attempt `launcher-build-forwarded-0.2.39.log`, exit 5) |
+| gate | `verify-sdk-package.py actuallyadditions` → **1/1**, exit 0 |
+| in-game (scoped local, launcher game) | `PASS` + `EXIT:0` — `e2e-launcher-0.2.39.log` |
+| counterfactual | `SELFTEST=energyface` → `FAIL` + `EXIT:1` — `e2e-launcher-selftest-energyface-0.2.39.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 and `actuallyadditions-e2e --strict` exit 0 (this slice's two legs also copied into `repin-11cd443/`) |
+
+Artifact: `actuallyadditions.hmod`, **533,502 B**, sha256
+`19bb9cf7aa1201a4289a268aeffaf2900aaa762d77b8496ab34ad1050e26efe1`, **494
+entries** (0.2.38: 485; +9 — energyface blockstate/`items/`/block+item
+models, energy texture, horizon declaration, loot, craft, +
+`src/energyface.rs`), no `Cargo.lock` packed (R9). Content carry
+reproducible: assemble + stamp rerun byte-identical (465 files hashed both
+runs — `content-hashes-0.2.39.txt`).
+
+### Coverage (slice 37)
+
+| Family | State |
+|---|---|
+| phantom_energyface block + item, loot, models/texture, creative tab, pickaxe tag | **tested** — `expect_block` reads the face at all three rigs |
+| energyface craft (empowered Restonia crystal cross / itemface) | **carried, keys resolve** (49 craftable), not crafted in game this slice |
+| connector store/pass binds the energyface | **tested** — `bound 8,100,-146` / `bound 20,100,-146` read after the passes |
+| drain share (R1): bound generator -> adjacent crusher, both ends parsed | **tested** — 5280 FE over 66 ticks at both ends (80 FE/tick gated), generation accounted |
+| fill share (R2): adjacent generator -> bound crusher, both ends parsed | **tested** — 5280 FE over 66 ticks at both ends (80 FE/tick gated) |
+| unbound hold (face placed, never passed) | **tested** — sink exactly 0, generator moves only by generation (+1320 = 20 x 66 burn ticks), line reads `unbound` |
+| out-of-range hold (bound generator 20 blocks past the 16 reach) | **tested** — sink exactly 0, generator generation-only, line reads `out-of-range` |
+| booster doubling (16 -> 32) | **tested** — the gated 5280 FE crosses after the booster, line reads `range 32` |
+| share rules incl. total/6, remainder-whole, run-to-completion conservation, `MAX/6` drain share | **unit-tested** (`energyface_share_amount`, `energyface_drain_share`) |
+| comparator mirrors the bound buffer's signal | **tested** — wire power 5 beside the live face (generator 19600/60000) |
+| presenting the bound handler through the face (automation/cables in/out) | **blocked(no-phantom-proxy-provider)** |
+| drain/fill through the face by other mods' pulls | **blocked(no-phantom-proxy-provider)** (tick-initiated shares only here) |
+| liquiface R1 drain-from-bound (slice 36) | **blocked(no-phantom-proxy-provider)** (unchanged) |
+| redstoneface variant | **blocked(no-bound-block-signal-read)** (stands) |
+| phantom placer / breaker variants | **not ported** — deferred |
+| break carry | **not ported** — upstream loot is a plain self-drop; binding never travels |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.38 shipped | **re-proved green in the same default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port
+
+### Changelog (0.2.39)
+
+> **0.2.39 — the Phantom Energyface (bound-buffer transfer, both directions).**
+> Bound with the Phantom Connector to a charged block, the face drains that
+> buffer into the machines beside it at its unbounded share (capped by each
+> buffer's per-call limits — a Coal Generator into an adjacent Crusher runs
+> at the gated 80 FE/tick, parsed exact at both ends against their own
+> windows with generation accounted) and fills the bound buffer from
+> adjacent charged machines at their stored-sixth share, the same gated
+> rate; while the target is within its 16-block reach, doubled per Phantom
+> Booster above, it mirrors the bound buffer's comparator signal, and
+> unbound, out of range or facing a block with no energy handler it holds.
+> Its craft (an empowered Restonia crystal cross around a Phantom Itemface)
+> crafts. In-game proof: a connector-bound Coal Generator draining into the
+> adjacent crusher at 80 FE/tick (5280 FE over 66 ticks at both ends,
+> comparator 5) while an unbound face held its generator exact with the sink
+> at 0 and a far face held out-of-range at 20 blocks until a Phantom Booster
+> doubled the reach to 32 and the same gated transfer ran; the fill
+> direction (adjacent generator into a bound crusher) proved at the same
+> exact rate. Package: 494 entries, **533,502 B**, sha256 `19bb9cf7…6efe1`;
+> check, fits and the launcher build exit 0, two builds byte-identical,
+> gate 1/1.
+
+## Next slice (0.2.40)
+
+**Family:** the **Phantom Placer and Phantom Breaker**
+(`TileEntityPhantomPlacer` / `TileEntityPhantomBreaker` at `cd9d9c63`) — the
+remaining phantom variants after the shipped Itemface (slice 35), Liquiface
+(slice 36) and Energyface (slice 37).
+
+- **Gap line** (slice 37 coverage table): *"phantom placer / breaker
+  variants — not ported — deferred"*. Read at `cd9d9c63` next slice: the
+  range-3 tiles (their own reach rule, not the face's 16), what work each
+  does on the bound cell (place the fed block / break the bound block and
+  collect), their redstone/cycle rules, and the jar's
+  blockstate/model/texture/loot/craft inventories.
+- **Why it fits `machines`:** the same phantom tile shape slices 35-37
+  shipped — connector binding, booster range and comparator mirror carry
+  over; the work legs re-derive from this port's shipped Auto-Placer /
+  Auto-Breaker precedents (slice 25's nine-slot tile, cycle and faced-cell
+  rules) at a bound cell instead of a faced one.
+- **Gate first:** surfaces to confirm at the slice's pin, each
+  `blocked(<symbol>)` if absent: placing a block at a non-adjacent bound
+  cell from the face's tick, breaking/collecting at a non-adjacent bound
+  cell, and the cycle/redstone reads the tiles need. A minimal subset (one
+  work leg through a bound cell) is acceptable if the general case gates
+  closed.
+- **In-game assertion that can fail:** a phantom placer bound to an empty
+  cell places its fed block there (block id read back at the bound cell)
+  while an unbound placer places nothing, and a phantom breaker bound to a
+  stone cell breaks it and collects the drop (parsed inventory rise, cell
+  air) while an unbound breaker leaves its cell standing;
+  `SELFTEST=phantomplacer` / `SELFTEST=phantomworker` flips the transfer
+  assertion to `EXIT:1`. The 0.2.39 energyface, 0.2.38 liquiface,
+  0.2.37 phantom-itemface and earlier legs stay green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the
+  laser relay network (`blocked(no-laser-relay-network-surface)`), the
+  redstoneface (`blocked(no-bound-block-signal-read)`), and any craft whose
+  keys still name unshipped ids. Note the campaign pin is now `7ec3f5b`:
+  the first slice at the new pin re-measures the launcher/calls tooling
+  before its build ladder.
+
 
