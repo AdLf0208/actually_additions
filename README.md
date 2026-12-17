@@ -1,27 +1,42 @@
-# Actually Additions → Horizon (slices 1–16)
+# Actually Additions — Horizon port
 
-The **Coal Generator**, the **Crusher**, the **Double Crusher**, the **Powered Furnace** and the
-**Atomic Reconstructor** of Actually Additions 1.3.26 (`Ellpeck/ActuallyAdditions`, **MIT**) as one
-flat SDK package (mod API `0.2`, version `0.2.17`), built by the launcher against Horizon `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` and
-mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0` for Minecraft 26.3.
+Adds Actually Additions' energy machines and gadgets to Horizon — Coal Generator, Crusher, Atomic Reconstructor and more.
 
-- [`FINDINGS.md`](FINDINGS.md) — upstream behaviour read from the source, the slice boundary and
-  the mod's remaining machine list.
-- [`notes.md`](notes.md) — scope, the retired-hook → SDK mapping, slices 2–5, verification,
-  deviations, gaps and every migration/verification trap.
-- [`VALIDATION.md`](VALIDATION.md) — the ladder and the in-game evidence for each version.
-- `horizon-mod.toml` — the one manifest and identity (`capabilities = ["registries"]`, `[native]`
-  pins); `Cargo.toml` + `src/lib.rs` — the one `impl mod_api::Hooks`; `src/support.rs` — the glue
-  (the three block-entity Parts, the container and energy declarations, the clicks, the beam, the
-  commands); `src/runtime.rs` — the pure, unit-tested machine logic.
-- `assets/`, `data/` — the carried content, reproduced by `tools/assemble_content.py` from the raw
-  carry of the ATM10 jar (`ports/_shared/carry-work/actuallyadditions/carry/`, Modrinth SHA-1
-  `bd1826f117065dc3d73f0a7197091a4c37829a06`) and patched as [`notes.md`](notes.md) records;
-  `tools/stamp_license.py` copies the licence and notice into `data/actuallyadditions/license/`;
-  `tools/check_recipe_keys.py` fails a tree whose carried recipe key (or a `laser/` result) names an
-  item or tag it cannot resolve; `tools/craft_check.py` drives the in-game crafting-table leg.
+## Overview
 
-## What the slices do
+Actually Additions is a Minecraft tech mod by Ellpeck whose machines turn fuel and crystals into power, ore processing and laser conversions.
+
+This repository is a clean-room Horizon port shipped as one flat `.hmod` package (mod API `0.2`). It carries the Rust for the implemented machines plus the mod’s own blocks, items, models, textures, recipes and lang from the MIT-licensed upstream jar.
+
+## Original mod
+
+| | |
+|---|---|
+| Upstream mod | Actually Additions 1.3.26 (NeoForge 1.21.1) |
+| Original authors | Ellpeck, contributors (upstream MIT notice also names Mrbysco) |
+| Port author | AdLf0208 |
+| Upstream repository | https://github.com/Ellpeck/ActuallyAdditions |
+| Project page | [Modrinth](https://modrinth.com/mod/actually-additions) |
+| Port kind | Clean-room Rust rewrite of behaviour plus carried MIT-licensed content from the upstream jar. |
+
+## Features
+
+- **Coal Generator** — burns any fuel the game’s fuel table knows for 20 FE/t into a 60,000 FE buffer that takes no inserts and gives 80 FE a call; a fuelled generator pushes FE to adjacent machines.
+- **Crusher** — a 60,000 FE buffer, 40 FE/t and 100 ticks per operation, reading the jar’s `actuallyadditions:crushing` recipes and rolling the chance output.
+- **Double Crusher** — six slots, one shared 60,000 FE buffer and two independent crush tracks at 40 FE/t for 150 ticks each, with an auto-split button.
+- **Powered Furnace** — four slots, a shared 30,000 FE buffer, two tracks at 25 FE/t for 80 ticks, using the vanilla smelting table.
+- **Atomic Reconstructor** — facing machine with a 300,000 CF buffer, lens slot, 100-tick cycle and a ten-block beam for block and dropped-item conversions; pulse-mode redstone control.
+- **Lenses** — the ring, miner, detonator, killer and disenchanting lenses ship with their recipes/tags and beam behaviour.
+- **Canola Press, Coffee Machine, Fermenting Barrel and Empowerer** — multi-fluid/recipe machines with the jar’s own recipe and fluid behaviour.
+- **Persistence and comparators** — broken machines keep FE/burn/progress on the dropped item (never inventory), and supported machines drive vanilla comparator outputs.
+
+### Not yet ported
+
+- GUI/menus (`blocked(no-single-player-mod-screen)` in this tree), the remaining ~43 machines, full redstone control, relays/cables, the ore’s world generation (`blocked(configured-feature-not-registered)`), the booklet, and some crafting recipes — see `notes.md` for the current gap table.
+
+## Feature detail
+
+The table below preserves the slice-by-slice technical record from the previous README; newer slice detail is in `notes.md` and `VALIDATION.md`.
 
 | | Upstream | Here |
 |---|---|---|
@@ -53,28 +68,47 @@ mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0` for Minecraft 26.3.
 | Double Crusher | `TileEntityCrusherDouble extends TileEntityCrusher`: six slots (input 1/2, two outputs each), one `CustomEnergyStorage(60000, 100, 0)`, 40 FE/tick per track and `getMaxCrushTime() = 150`; the button toggles `autoSplit` between slots 0 and 3 | the second machine's block entity, six-slot container, shared FE buffer, two independent tracks (each with its own timer and chance roll) and the `/actuallyadditions info` line naming both timers and all six slots ship. Two right clicks feed the two inputs; `/actuallyadditions autosplit <pos>` is the harness route to the GUI button. Its own craft needs `advanced_coil` (an Empowerer-chain item this package does not carry), so the rig **gives** the block |
 | Powered Furnace | `TileEntityPoweredFurnace`: four slots (input 0 / output 1 / input 2 / output 3), one `CustomEnergyStorage(30000, 150, 0)`, `ENERGY_USE = 25` FE/tick per track, a fixed `SMELT_TIME = 80`, the vanilla `RecipeType.SMELTING` table and the same `autoSplit(inv, 0, 2)` helper | the fourth machine's block entity, four-slot container, shared 30,000 FE buffer and two smelt tracks ship; `LevelRef::recipe_for` matches vanilla smelting, so no custom recipe type is declared. Two raw-iron inputs become two ingots and spend all 4,000 FE in game against a one-input furnace that makes one ingot and leaves 2,000; `/actuallyadditions autosplit <pos>` is the harness route to the GUI button. Its own craft needs `enori_crystal` (an Empowerer-chain item this package does not carry), so the rig **gives** the block |
 
-Not ported, and recorded as gaps in [`notes.md`](notes.md): the GUI
-(`blocked(no-single-player-mod-screen)`), the remaining ~43 machines, the rest of
-redstone control (only the reconstructor toggles; the generator and the crusher do not), a
-relay/cable, the Empowerer and the empowered crystals, the ore's generation
-(`blocked(configured-feature-not-registered)`), the booklet,
-`lit`/particles.
+## Install
 
-## Quick checks
+1. Install the [Horizon launcher](https://github.com/horizon-rust/horizon/releases).
+2. Download `actuallyadditions.hmod` from the latest release (or build it below).
+3. Add the package to the instance's mods; the launcher checks the manifest pin.
 
-```sh
-cargo test --offline                                       # 81 tests: 59 runtime + 4 json + 32 reconstructor, 22 glue
-cargo clippy --all-targets --offline -- -D warnings         # 0 warnings
-cargo fmt --check                                          # not --all: that checks the fetched SDK
-rm -f Cargo.lock && cargo horizon-mod build                # no lock in the tree: the registry packs none (R9)
-cargo horizon-mod check actuallyadditions.hmod              # the registry's package check
-cargo horizon-mod fits actuallyadditions.hmod --build 0a875da
-cargo horizon-mod fits actuallyadditions.hmod --build 0b14f8a   # a different build: not a tautology
-python3 tools/check_recipe_keys.py                          # every recipe key resolves, or is a recorded blocker
-ports/tools/launcher-game.sh build actuallyadditions        # the launcher compiles the package into a game
-eval "$(ports/tools/launcher-game.sh env actuallyadditions)" && tools/e2e.sh
-                # SELFTEST=1, drops, ore, laser, item, pulse, lens, lens-effect, detonation, killer, disenchant, comparator, double and NEGATIVE=1 must fail
-```
+## Compatibility
 
-Local-only until the maintainer approves publishing (ARCHITECTURE.md §8); the artifact goes to a
-release of the author's repository and a maintainer stages it (`notes.md`, "Publication route").
+- Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, Minecraft Java 26.3
+- Mod API `0.2`; package kind `native-mod`; side `both`
+- Package file `actuallyadditions.hmod`; pins are owned by `horizon-mod.toml`.
+
+## Build, test and verification
+
+Validation history is recorded per version in `VALIDATION.md`, `notes.md` and (where present) `RECEIPT.md`; the campaign runs slice acceptance in hosted GitHub Actions and the recorded logs remain the source of truth.
+
+For maintainers inspecting a checkout: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, then `cargo horizon-mod build`, `cargo horizon-mod check` and `cargo horizon-mod fits --build <pin>`.
+
+Verification record:
+- The ladder, package digest and in-game assertions (including fail-capable counterfactuals where recorded) for each version are in `VALIDATION.md`, `notes.md` and `RECEIPT.md` when present.
+
+## Licensing
+
+**Code licence:** MIT — see [`LICENSE`](LICENSE).
+
+**Assets:** The carried blocks, items, models, textures, recipes and lang are from the MIT-licensed upstream jar; provenance and attribution are recorded in `LICENSE-NOTICE.md`.
+
+**Attribution / source:** Actually Additions by Ellpeck and contributors. The upstream copyright and MIT notice are preserved verbatim in `LICENSE`; the Rust is a clean-room rewrite, not a translation of the Java.
+
+**Files:** `LICENSE`, `LICENSE-NOTICE.md`.
+
+## Links and media
+
+- Upstream repository: https://github.com/Ellpeck/ActuallyAdditions
+- Official Modrinth page: https://modrinth.com/mod/actually-additions
+
+**Media policy:** No upstream screenshots or ARR images are copied into this repository; link the official gallery instead or use generated visuals with a recorded licence basis.
+
+## Project guide
+
+- `notes.md` — scope, retired-hook → SDK mapping, verification, deviations and gaps.
+- `FINDINGS.md` — upstream behaviour read from the source and remaining machine list.
+- `VALIDATION.md` — ladder and in-game evidence per version.
+- `RECEIPT.md` — package digest and exact verification record.
