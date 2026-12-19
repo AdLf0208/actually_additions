@@ -1,0 +1,12 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:placer",
+    "actuallyadditions:phantom_itemface"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:phantom_placer"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

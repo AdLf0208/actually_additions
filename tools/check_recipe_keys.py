@@ -20,7 +20,8 @@ The rule this tool enforces:
 
 * an ingredient resolves when it is a vanilla item (26.3's ``items.json``), an
   item or block item this package declares, or a ``#tag`` this package declares
-  with at least one member;
+  with at least one member, or a tag the game itself ships (its members are read
+  from the prepared root's own ``data/<ns>/tags/item`` files);
 * every declared ``tags/item`` file must be non-empty, because the loader drops
   a tag with no values (the ``c:cobblestones`` trap);
 * a recipe that *cannot* resolve yet must be named in ``tools/recipe-blockers.json``
@@ -74,8 +75,10 @@ def declared_items(port: Path) -> dict[str, str]:
         out[f"{MOD}:{path.stem}"] = f"horizon/item/{path.name}"
     for path in sorted((port / "data" / MOD / "horizon" / "block").glob("*.json")):
         declaration = read_json(path)
-        if isinstance(declaration, dict) and declaration.get("item") is True:
-            out[f"{MOD}:{path.stem}"] = f"horizon/block/{path.name} (item: true)"
+        # The engine gives a block its item unless the declaration says item:false
+        # (content_declarations: "a block that leaves item out has its block item").
+        if isinstance(declaration, dict) and declaration.get("item") is not False:
+            out[f"{MOD}:{path.stem}"] = f"horizon/block/{path.name} (item)"
     return out
 
 
@@ -113,6 +116,36 @@ def expand_tag(tag: str, tags: dict[str, list[str]], seen: set[str]) -> set[str]
 
 def tag_exists(tag: str, tags: dict[str, list[str]]) -> bool:
     return tag in tags
+
+
+def vanilla_tag_members(resources: Path, tag: str, seen: set[str] | None = None) -> set[str]:
+    """The item ids a tag the game ships names (transitively), read from the prepared root."""
+    if seen is None:
+        seen = set()
+    if tag in seen:
+        return set()
+    seen.add(tag)
+    namespace, _, path = tag.partition(":")
+    file = resources / "data" / namespace / "tags" / "item" / f"{path}.json"
+    if not file.is_file():
+        return set()
+    try:
+        values = read_json(file).get("values", [])
+    except Exception:
+        return set()
+    out: set[str] = set()
+    for value in values:
+        name = str(value)
+        if name.startswith("#"):
+            out |= vanilla_tag_members(resources, name[1:], seen)
+        else:
+            out.add(name)
+    return out
+
+
+def resolved_members(tag: str, tags: dict[str, list[str]], resources: Path) -> set[str]:
+    """A tag's members: this package's declaration plus the game's own tag, if any."""
+    return expand_tag(tag, tags, set()) | vanilla_tag_members(resources, tag)
 
 
 def ingredients(recipe: dict) -> list[tuple[str, str]]:
@@ -192,8 +225,8 @@ def main() -> int:
         unresolved: list[str] = []
         for kind, name in ingredients(recipe):
             if kind == "tag":
-                members = expand_tag(name, tags, set())
-                if not members and not _vanilla_tag(args.resources, name):
+                members = resolved_members(name, tags, args.resources)
+                if not members:
                     unresolved.append(f"#{name}")
                 elif not any(m in vanilla or m in own for m in members):
                     unresolved.append(f"#{name}")
@@ -232,8 +265,8 @@ def main() -> int:
             failures.append(f"{recipe_id}: 'energy' must be a non-negative integer, got {energy!r}")
         for kind, name in ingredients(recipe):
             if kind == "tag":
-                members = expand_tag(name, tags, set())
-                if not members and not _vanilla_tag(args.resources, name):
+                members = resolved_members(name, tags, args.resources)
+                if not members:
                     unresolved.append(f"#{name}")
                 elif not any(m in vanilla or m in own for m in members):
                     unresolved.append(f"#{name}")
@@ -275,8 +308,8 @@ def main() -> int:
             failures.append(f"{recipe_id}: 'weight' must be a non-negative integer, got {weight!r}")
         for kind, name in ingredients(recipe):
             if kind == "tag":
-                members = expand_tag(name, tags, set())
-                if not members and not _vanilla_tag(args.resources, name):
+                members = resolved_members(name, tags, args.resources)
+                if not members:
                     unresolved.append(f"#{name}")
                 elif not any(m in vanilla or m in own for m in members):
                     unresolved.append(f"#{name}")

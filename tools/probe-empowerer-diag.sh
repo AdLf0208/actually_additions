@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # TEMP-DIAG probe (remove before landing): place an Empowerer with its four stands fed and
-# charged, then print the readout. GAME/CTL/RES come from launcher-game.sh env.
+# charged, then print the readout. GAME/CTL/RES come from hosted workflow env (gh-slice.sh).
 set -uo pipefail
-GAME=${GAME:?set GAME from launcher-game.sh env}
-CTL=${CTL:?set CTL from launcher-game.sh env}
+GAME=${GAME:?set GAME from hosted workflow env (gh-slice.sh)}
+CTL=${CTL:?set CTL from hosted workflow env (gh-slice.sh)}
 RES=${RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}
 SOCK=/tmp/opencode/aa-probe.sock
 SCRATCH=$(mktemp -d /tmp/opencode/aa-probe-home.XXXXXX)

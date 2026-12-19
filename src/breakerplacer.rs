@@ -306,6 +306,17 @@ fn break_work(
     let Some((level, target)) = faced_cell(&*host, level, pos) else {
         return false;
     };
+    break_at(host, level, target, items)
+}
+
+/// The breaker's `doWork` against one explicit cell (the Phantom Breaker's bound
+/// cell, slice 38): breakable and room-checked exactly as the faced cell is.
+pub(crate) fn break_at(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    target: [i32; 3],
+    items: &mut [Option<ItemStack>],
+) -> bool {
     let target_id = level
         .block(&*host, target)
         .map(|key| key.id(&*host))
@@ -387,6 +398,18 @@ fn place_work(
     let Some((level, target)) = faced_cell(&*host, level, pos) else {
         return false;
     };
+    place_at(host, level, target, items)
+}
+
+/// The placer's `doWork` against one explicit cell (the Phantom Placer's
+/// bound-plus-side cell, slice 38): the first filled slot's block item at its
+/// default state into a replaceable cell, spending one item.
+pub(crate) fn place_at(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    target: [i32; 3],
+    items: &mut [Option<ItemStack>],
+) -> bool {
     let Some(index) = items
         .iter()
         .position(|slot| slot.as_ref().is_some_and(|stack| stack.count() > 0))
@@ -595,6 +618,8 @@ pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) ->
     };
     if kind != BREAKER
         && kind != PLACER
+        && kind != crate::phantomworker::PHANTOM_PLACER
+        && kind != crate::phantomworker::PHANTOM_BREAKER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::collector::RANGED_COLLECTOR
         && kind != crate::digger::VERTICAL_DIGGER

@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:empowered_void_crystal_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "actuallyadditions:empowered_void_crystal"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

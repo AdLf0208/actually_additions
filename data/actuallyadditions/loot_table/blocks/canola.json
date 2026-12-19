@@ -1,0 +1,92 @@
+{
+  "modifier": [
+    {
+      "type": "minecraft:explosion_decay"
+    }
+  ],
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "children": [
+            {
+              "condition": {
+                "block": "actuallyadditions:canola",
+                "properties": {
+                  "age": "7"
+                },
+                "type": "minecraft:block_state_property"
+              },
+              "modifier": [
+                {
+                  "add": false,
+                  "count": {
+                    "max": 5.0,
+                    "min": 2.0,
+                    "type": "minecraft:uniform"
+                  },
+                  "type": "minecraft:set_count"
+                },
+                {
+                  "enchantment": "minecraft:fortune",
+                  "formula": "minecraft:uniform_bonus_count",
+                  "parameters": {
+                    "bonusMultiplier": 1
+                  },
+                  "type": "minecraft:apply_bonus"
+                }
+              ],
+              "name": "actuallyadditions:canola",
+              "type": "minecraft:item"
+            },
+            {
+              "name": "actuallyadditions:canola_seeds",
+              "type": "minecraft:item"
+            }
+          ],
+          "type": "minecraft:alternatives"
+        }
+      ],
+      "rolls": 1.0
+    },
+    {
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "condition": {
+            "block": "actuallyadditions:canola",
+            "properties": {
+              "age": "7"
+            },
+            "type": "minecraft:block_state_property"
+          },
+          "modifier": [
+            {
+              "add": false,
+              "count": {
+                "max": 2.0,
+                "min": 1.0,
+                "type": "minecraft:uniform"
+              },
+              "type": "minecraft:set_count"
+            },
+            {
+              "enchantment": "minecraft:fortune",
+              "formula": "minecraft:uniform_bonus_count",
+              "parameters": {
+                "bonusMultiplier": 1
+              },
+              "type": "minecraft:apply_bonus"
+            }
+          ],
+          "name": "actuallyadditions:canola_seeds",
+          "type": "minecraft:item"
+        }
+      ],
+      "rolls": 1.0
+    }
+  ],
+  "random_sequence": "actuallyadditions:blocks/canola",
+  "type": "minecraft:block"
+}

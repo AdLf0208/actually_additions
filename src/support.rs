@@ -193,7 +193,7 @@ pub(crate) fn declare(r: &mut dyn Registrar, context: &RegistrationContext) {
     if let Err(error) = r.block_entity_part(&furnace_kind, PoweredFurnacePart) {
         context.refuse(&error.to_string());
     }
-    // The Black Quartz Ore's generation (0.2.5). The carried `worldgen/configured_feature` and
+    // The Black Quartz Ore's generation (0.2.5; folder fixed in 0.2.42). The carried `worldgen/feature` and
     // `placed_feature` are pure vanilla JSON; what attaches them to the Overworld is a biome
     // modifier, and 1.3.26's own file names `actuallyadditions:bool_config_feature_modifier`, a
     // type the pin does not read — shipped as data it would be skipped and the ore would never
@@ -2441,6 +2441,7 @@ const DOUBLE_CRUSHER_TYPE_ID: &str = "actuallyadditions:double_crusher_block_ent
 const RECONSTRUCTOR_TYPE_ID: &str = "actuallyadditions:atomic_reconstructor_block_entity";
 const POWERED_FURNACE_TYPE_ID: &str = "actuallyadditions:furnace_block_entity";
 const FARMER_TYPE_ID: &str = "actuallyadditions:farmer_block_entity";
+const DISPLAY_STAND_TYPE_ID: &str = "actuallyadditions:display_stand_block_entity";
 
 /// A compound's key for `name`. [`Compound`]'s key type is not exported, so the key is taken
 /// from a string tag's own payload: the same conversion a mod's NBT string uses.
@@ -2479,6 +2480,9 @@ const RECONSTRUCTOR_STATE_KEYS: [&str; 2] = ["energy", "pulse"];
 /// The farmer's item carries only its buffer: upstream's loot copies its
 /// `actuallyadditions:energy` component and nothing else (no area, cursor or slots).
 const FARMER_STATE_KEYS: [&str; 1] = ["energy"];
+/// The display stand's item carries only its buffer: upstream's loot copies the
+/// `actuallyadditions:energy` component (the slot's item spills as usual).
+const DISPLAY_STAND_STATE_KEYS: [&str; 1] = ["energy"];
 
 /// The machines' own items, resolved once at registration. `block_drops` runs with a read-only
 /// [`LevelHost`], which cannot name an item, so the drop is matched against the key registration
@@ -2489,11 +2493,17 @@ static DOUBLE_CRUSHER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static RECONSTRUCTOR_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static POWERED_FURNACE_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static FARMER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+static DISPLAY_STAND_ITEM: OnceLock<ItemKey> = OnceLock::new();
 
 /// Record the farmer item's key for `block_drops` (its `declare` resolves it, as the
 /// digger's pickaxe key is resolved in its own module).
 pub(crate) fn note_farmer_item(item: ItemKey) {
     let _ = FARMER_ITEM.set(item);
+}
+
+/// Record the display stand item's key for `block_drops` (`displaystand::declare` resolves it).
+pub(crate) fn note_display_stand_item(item: ItemKey) {
+    let _ = DISPLAY_STAND_ITEM.set(item);
 }
 
 /// The item key of the machine `block` names, once registration has resolved it.
@@ -2505,6 +2515,7 @@ fn machine_item(block: &str) -> Option<ItemKey> {
         RECONSTRUCTOR => RECONSTRUCTOR_ITEM.get().copied(),
         POWERED_FURNACE => POWERED_FURNACE_ITEM.get().copied(),
         crate::farmer::FARMER => FARMER_ITEM.get().copied(),
+        crate::displaystand::DISPLAY_STAND => DISPLAY_STAND_ITEM.get().copied(),
         _ => None,
     }
 }
@@ -2547,6 +2558,9 @@ pub(crate) fn on_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<
             POWERED_FURNACE_STATE_KEYS.as_slice(),
         )),
         crate::farmer::FARMER => Some((FARMER_TYPE_ID, FARMER_STATE_KEYS.as_slice())),
+        crate::displaystand::DISPLAY_STAND => {
+            Some((DISPLAY_STAND_TYPE_ID, DISPLAY_STAND_STATE_KEYS.as_slice()))
+        }
         _ => None,
     }) else {
         return Flow::Continue;
@@ -2653,6 +2667,18 @@ impl ItemPart for MachineItemPart {
                 );
                 if restored != current {
                     write_powered_furnace(&mut saved, &restored);
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(crate::displaystand::DISPLAY_STAND) => {
+                let current = int(&saved, "energy");
+                let restored = crate::runtime::restored_stand(current);
+                if restored != current {
+                    if let Tag::Compound(nbt) = &mut saved {
+                        nbt.insert("energy".into(), Tag::Int(restored));
+                    }
                     true
                 } else {
                     false
@@ -2810,6 +2836,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::press::PRESS
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
+        && kind != crate::displaystand::DISPLAY_STAND
         && kind != crate::barrel::BARREL
         && kind != crate::oil::OIL
         && kind != crate::fluid::COLLECTOR
@@ -2830,6 +2857,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::phantomface::PHANTOM_ITEMFACE
         && kind != crate::liquiface::PHANTOM_LIQUIFACE
         && kind != crate::energyface::PHANTOM_ENERGYFACE
+        && kind != crate::phantomworker::PHANTOM_PLACER
+        && kind != crate::phantomworker::PHANTOM_BREAKER
+        && kind != crate::redstoneface::PHANTOM_REDSTONEFACE
     {
         return NO_MACHINE.to_owned();
     }
@@ -2904,6 +2934,21 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         let recipe =
             crate::empowerer::matching_public(&*host, base_text.map(|(item, _)| item), &stands);
         return crate::empowerer::line(pos, &state, base_text, stands, recipe.as_ref(), t);
+    }
+    if kind == crate::displaystand::DISPLAY_STAND {
+        let held = slot(0);
+        let energy = int(&saved, "energy").clamp(0, crate::runtime::DISPLAY_STAND_CAPACITY);
+        let item = match held {
+            Some((item, count)) => format!("{item} x{count}"),
+            None => "empty".to_owned(),
+        };
+        return format!(
+            "Display Stand at {},{},{}: {item}, {energy}/{} FE, t={t}",
+            pos[0],
+            pos[1],
+            pos[2],
+            crate::runtime::DISPLAY_STAND_CAPACITY,
+        );
     }
     if kind == crate::barrel::BARREL {
         return crate::barrel::line(&*host, pos, &crate::barrel::read_barrel(&saved), t);
@@ -3074,6 +3119,31 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         let (state, reach) = crate::energyface::resolve(host, level, pos, state);
         return crate::energyface::line(pos, &state, reach, t);
     }
+    if kind == crate::redstoneface::PHANTOM_REDSTONEFACE {
+        let state = crate::phantomface::read_pf(&saved);
+        let (state, reach) = crate::redstoneface::resolve(host, level, pos, state);
+        let (weak, strong) = crate::redstoneface::read_provides(&saved);
+        return crate::redstoneface::line(pos, &state, weak, strong, reach, t);
+    }
+    if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
+    {
+        let breaker = kind == crate::phantomworker::PHANTOM_BREAKER;
+        let owned: Vec<Option<(String, u32)>> = (0..9).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        let state = crate::phantomworker::read_pw(&saved, breaker);
+        let (state, reach) = crate::phantomworker::resolve(host, level, pos, state);
+        return crate::phantomworker::line(
+            pos,
+            &state,
+            &texts,
+            reach,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
     if kind == crate::collector::RANGED_COLLECTOR {
         let owned: Vec<Option<(String, u32)>> = (0..6).map(&slot).collect();
         let texts: Vec<Option<(&str, u32)>> = owned
@@ -3199,6 +3269,8 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 }
                 Some(crate::breakerplacer::BREAKER)
                 | Some(crate::breakerplacer::PLACER)
+                | Some(crate::phantomworker::PHANTOM_PLACER)
+                | Some(crate::phantomworker::PHANTOM_BREAKER)
                 | Some(crate::longbreaker::LONG_RANGE_BREAKER)
                 | Some(crate::collector::RANGED_COLLECTOR)
                 | Some(crate::digger::VERTICAL_DIGGER) => {
@@ -3250,6 +3322,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::press::PRESS
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
+        && kind != crate::displaystand::DISPLAY_STAND
         && kind != crate::lavafactory::CONTROLLER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::digger::VERTICAL_DIGGER

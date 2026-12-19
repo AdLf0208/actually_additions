@@ -1,0 +1,17 @@
+{
+  "category": "misc",
+  "key": {
+    "C": "actuallyadditions:basic_coil",
+    "G": "minecraft:gold_nugget"
+  },
+  "pattern": [
+    "GGG",
+    "GCG",
+    "GGG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:advanced_coil"
+  },
+  "type": "minecraft:crafting_shaped"
+}

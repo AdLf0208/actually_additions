@@ -2434,6 +2434,34 @@ pub fn phantom_container_signal(slots: &[(u32, u32)]) -> i32 {
     ((fill / slots.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
 }
 
+/// The redstoneface mirror rule (`TileEntityPhantomRedstoneface.serverTick`
+/// `:45-57`): while the bound thing is in range, the provides arrays take the
+/// bound block's per-facing weak/strong signals (clamped 0..15); unbound or
+/// out of range, the previous arrays stand (upstream only writes inside the
+/// in-range branch — a fresh face's arrays are all zero).
+#[must_use]
+pub fn redstone_mirror(
+    in_range: bool,
+    bound: Option<([i32; 6], [i32; 6])>,
+    previous: ([i32; 6], [i32; 6]),
+) -> ([i32; 6], [i32; 6]) {
+    match bound {
+        Some((weak, strong)) if in_range => {
+            (weak.map(|v| v.clamp(0, 15)), strong.map(|v| v.clamp(0, 15)))
+        }
+        _ => previous,
+    }
+}
+
+/// The array index a `block_signal` answer reads for `face` (the pin hook's
+/// face is the opposite of the vanilla-passed direction, so the upstream
+/// `provides[side.ordinal()]` index is the face index flipped —
+/// DOWN/UP, NORTH/SOUTH, WEST/EAST pairs).
+#[must_use]
+pub fn redstone_signal_index(face_index: usize) -> usize {
+    face_index ^ 1
+}
+
 /// The sides a sharing fluid handler splits over (`TileEntityPhantomLiquiface
 /// .getFluidShareSides`, `:79-81`: every direction; the Fluid Collector source does the
 /// same, `TileEntityFluidCollector:240-242`).
@@ -2480,6 +2508,147 @@ pub const ENERGYFACE_DRAIN_TOTAL_FE: u32 = u32::MAX;
 #[must_use]
 pub fn energyface_drain_share() -> u32 {
     energyface_share_amount(ENERGYFACE_DRAIN_TOTAL_FE)
+}
+
+/// The Phantom Placer's and Phantom Breaker's base reach
+/// (`TileEntityPhantomPlacer.RANGE`, `:47`): doubled per Phantom Booster directly
+/// above the tile, up to three (`upgradeRange`, `TileEntityPhantomface:43-55`).
+pub const PHANTOM_WORKER_RANGE: i64 = 3;
+
+/// The phantom placer/breaker cycle reload (`TileEntityPhantomPlacer.serverTick`,
+/// `:120-127`: `currentTime` 0 reloads to 30, then counts down to the firing tick).
+pub const PHANTOM_WORKER_CYCLE_TICKS: u32 = 30;
+
+/// The phantom placer/breaker reach from its contiguous Phantom Boosters directly
+/// above it: the base 3 doubled per booster, stopping at the first gap.
+#[must_use]
+pub fn phantom_worker_range(boosters_above: [bool; 3]) -> i64 {
+    let mut range = PHANTOM_WORKER_RANGE;
+    for booster in boosters_above {
+        if !booster {
+            break;
+        }
+        range *= 2;
+    }
+    range
+}
+
+/// The placed cell's offset from the bound cell for a placer side index
+/// (`WorldUtil.getDirectionBySidesInOrder`, `:221-239`: 0 up, 1 down, 2 north,
+/// 3 east, 4 south, and anything else west). The placer places the fed block at
+/// `boundPosition.relative(side)` (`WorldUtil.useItemAtSide`, `:174`).
+#[must_use]
+pub fn phantom_worker_side_offset(side: u32) -> [i32; 3] {
+    match side {
+        0 => [0, 1, 0],
+        1 => [0, -1, 0],
+        2 => [0, 0, -1],
+        3 => [1, 0, 0],
+        4 => [0, 0, 1],
+        _ => [-1, 0, 0],
+    }
+}
+
+/// The Phantom Placer's and Phantom Breaker's shared saved state
+/// (`TileEntityPhantomPlacer.java` at `cd9d9c63`: nine slots, one tile class with
+/// `isBreaker` as the variant bit, `boundPosition`, a 30-tick `currentTime` cycle
+/// that fires `doWork` on the bound cell while in range and unpowered, and the
+/// redstone toggle both share (`isRedstoneToggle() = true`) — pulse mode fires
+/// once per rising edge instead). The placer's `side` chooses the cell beside the
+/// bound one its block lands in; the GUI button cycles it upstream, and the
+/// default (0, up) is what this port keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhantomWorker {
+    /// `isBreaker`: the breaker variant (`TileEntityPhantomBreaker` sets it).
+    pub breaker: bool,
+    /// `boundPosition`: the target cell the Phantom Connector passed to the tile.
+    pub bound: Option<[i32; 3]>,
+    /// `currentTime`: ticks until the next free-running firing.
+    pub cycle: u32,
+    /// `isPulseMode`: one firing per rising edge instead of the free-running cycle.
+    pub pulse: bool,
+    /// The level the previous tick read, so a rising edge can be told from a level.
+    pub signal: Signal,
+    /// `side`: the placer's placement side index (0 up by default).
+    pub side: u32,
+}
+
+impl Default for PhantomWorker {
+    fn default() -> Self {
+        Self {
+            breaker: false,
+            bound: None,
+            cycle: 0,
+            pulse: false,
+            signal: Signal::Off,
+            side: 0,
+        }
+    }
+}
+
+impl PhantomWorker {
+    /// The empty phantom breaker (`TileEntityPhantomBreaker`).
+    #[must_use]
+    pub fn breaker() -> Self {
+        Self {
+            breaker: true,
+            ..Self::default()
+        }
+    }
+
+    /// The empty phantom placer (`TileEntityPhantomPlacer`).
+    #[must_use]
+    pub fn placer() -> Self {
+        Self::default()
+    }
+
+    /// One server tick. Returns true when the tile fires now.
+    ///
+    /// Upstream `serverTick` (:118-128) runs the cycle only while the bound thing
+    /// is in range and `!isRedstonePowered && !isPulseMode` (`currentTime` counts
+    /// 30 down to the firing tick, then reloads); a pulse-mode tile fires from
+    /// `activateOnPulse` on a rising edge only, and `doWork` itself re-checks the
+    /// range, so an edge outside range is spent rather than banked.
+    pub fn tick(&mut self, signal: Signal, live: bool) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose && live;
+        }
+        if !live || signal == Signal::On {
+            return false;
+        }
+        if self.cycle > 0 {
+            self.cycle -= 1;
+            return self.cycle == 0;
+        }
+        self.cycle = PHANTOM_WORKER_CYCLE_TICKS;
+        false
+    }
+}
+
+/// Restore a phantom worker from saved fields: the cycle clamps to `0..=30` and
+/// the side to the six orders (anything else reads the upstream default, up).
+#[must_use]
+pub fn restored_phantom_worker(
+    breaker: bool,
+    bound: Option<[i32; 3]>,
+    cycle: i32,
+    pulse: bool,
+    side: i32,
+) -> PhantomWorker {
+    PhantomWorker {
+        breaker,
+        bound,
+        cycle: (cycle.max(0) as u32).min(PHANTOM_WORKER_CYCLE_TICKS),
+        pulse,
+        signal: Signal::Off,
+        side: if (0..=5).contains(&side) {
+            side as u32
+        } else {
+            0
+        },
+    }
 }
 
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
@@ -4944,6 +5113,263 @@ fn the_carried_empowering_recipe_matches_when_its_tags_accept_their_members() {
 }
 
 #[test]
+fn the_enori_empowering_row_matches_with_its_own_tags() {
+    // The jar's enori row: base `enori_crystal`; modifiers `#c:dyes/gray`, snowball,
+    // stone button, `#c:cobblestones` (`EmpoweringRecipeGenerator`). The accepts closure
+    // stands in for the host's `Ingredient.test`, which accepts a tag's members - here a
+    // cobblestone member that is not the tag's first value proves membership, not equality.
+    let recipes = carried_empowering_recipes();
+    let enori = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_enori_crystal")
+        .expect("the carried table holds the enori recipe");
+    assert_eq!(
+        enori.base,
+        vec!["actuallyadditions:enori_crystal".to_owned()],
+        "the jar's base is the plain enori crystal"
+    );
+    assert_eq!(enori.energy_per_stand, 5_000);
+    assert_eq!(enori.time, 50);
+    let stands = [
+        Some("minecraft:gray_dye"),
+        Some("minecraft:snowball"),
+        Some("minecraft:stone_button"),
+        Some("minecraft:mossy_cobblestone"),
+    ];
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:gray_dye",
+        3 => matches!(
+            id,
+            "minecraft:cobblestone"
+                | "minecraft:mossy_cobblestone"
+                | "minecraft:cobbled_deepslate"
+                | "minecraft:infested_cobblestone"
+        ),
+        _ => enori.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    assert!(
+        enori.matches_accepting("actuallyadditions:enori_crystal", &stands, &accepts),
+        "the enori row matches its base and the four modifier items"
+    );
+    assert!(
+        !enori.matches_accepting("actuallyadditions:restonia_crystal", &stands, &accepts),
+        "the base item separates the two carried rows"
+    );
+    let restonia = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_restonia_crystal")
+        .expect("the restonia row stays carried");
+    assert!(
+        !restonia.matches_accepting("actuallyadditions:enori_crystal", &stands, &accepts),
+        "the enori ring must not match the restonia row"
+    );
+}
+
+#[test]
+fn the_diamatine_empowering_row_repeats_a_modifier_and_needs_two_stands_for_it() {
+    // The jar's diamatine row: base `diamatine_crystal`; modifiers
+    // `#c:dyes/light_blue`, clay ball, clay ball, clay - the first carried row
+    // that lists one modifier twice. The greedy walk claims one modifier slot
+    // per stand, so both clay balls are needed, and one clay ball is not enough.
+    let recipes = carried_empowering_recipes();
+    let diamatine = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_diamatine_crystal")
+        .expect("the carried table holds the diamatine recipe");
+    assert_eq!(
+        diamatine.base,
+        vec!["actuallyadditions:diamatine_crystal".to_owned()],
+        "the jar's base is the plain diamatine crystal"
+    );
+    assert_eq!(diamatine.energy_per_stand, 5_000);
+    assert_eq!(diamatine.time, 50);
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:light_blue_dye",
+        _ => diamatine.modifiers[modifier]
+            .iter()
+            .any(|entry| entry == id),
+    };
+    let stands = [
+        Some("minecraft:light_blue_dye"),
+        Some("minecraft:clay_ball"),
+        Some("minecraft:clay_ball"),
+        Some("minecraft:clay"),
+    ];
+    assert!(
+        diamatine.matches_accepting("actuallyadditions:diamatine_crystal", &stands, &accepts),
+        "the row matches with a clay ball on two different stands"
+    );
+    let one_ball = [
+        Some("minecraft:light_blue_dye"),
+        Some("minecraft:clay_ball"),
+        Some("minecraft:clay"),
+        Some("minecraft:clay"),
+    ];
+    assert!(
+        !diamatine.matches_accepting("actuallyadditions:diamatine_crystal", &one_ball, &accepts),
+        "one clay ball claims one slot; the second clay slot stays unclaimed, so the row must not match"
+    );
+}
+
+#[test]
+fn the_palis_empowering_row_repeats_a_modifier_three_times() {
+    // The jar's palis row: base `palis_crystal`; modifiers
+    // `#c:dyes/cyan`, prismarine shard, prismarine shard, prismarine shard - the
+    // first carried row that lists one modifier three times. The greedy walk
+    // claims one modifier slot per stand, so three stands must hold the shard.
+    let recipes = carried_empowering_recipes();
+    let palis = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_palis_crystal")
+        .expect("the carried table holds the palis recipe");
+    assert_eq!(
+        palis.base,
+        vec!["actuallyadditions:palis_crystal".to_owned()],
+        "the jar's base is the plain palis crystal"
+    );
+    assert_eq!(palis.energy_per_stand, 5_000);
+    assert_eq!(palis.time, 50);
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:cyan_dye",
+        _ => palis.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    let three_shards = [
+        Some("minecraft:cyan_dye"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:prismarine_shard"),
+    ];
+    assert!(
+        palis.matches_accepting("actuallyadditions:palis_crystal", &three_shards, &accepts),
+        "the row matches with a prismarine shard on three different stands"
+    );
+    let two_shards = [
+        Some("minecraft:cyan_dye"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:brick"),
+    ];
+    assert!(
+        !palis.matches_accepting("actuallyadditions:palis_crystal", &two_shards, &accepts),
+        "two shards claim two slots; the third shard slot stays unclaimed, so the row must not match"
+    );
+}
+
+#[test]
+fn the_emeradic_empowering_row_mixes_plain_items_and_tags() {
+    // The jar's emeradic row: base `emeradic_crystal`; modifiers
+    // `#c:dyes/lime`, short grass, `#minecraft:saplings`, `#c:slimeballs` - the
+    // first carried row whose tag modifiers outnumber its plain items, and the
+    // first to name a vanilla tag (`minecraft:saplings`, not a `c:` one).
+    let recipes = carried_empowering_recipes();
+    let emeradic = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_emeradic_crystal")
+        .expect("the carried table holds the emeradic recipe");
+    assert_eq!(
+        emeradic.base,
+        vec!["actuallyadditions:emeradic_crystal".to_owned()],
+        "the jar's base is the plain emeradic crystal"
+    );
+    assert_eq!(emeradic.energy_per_stand, 5_000);
+    assert_eq!(emeradic.time, 50);
+    assert_eq!(
+        emeradic.modifiers,
+        vec![
+            vec!["#c:dyes/lime".to_owned()],
+            vec!["minecraft:short_grass".to_owned()],
+            vec!["#minecraft:saplings".to_owned()],
+            vec!["#c:slimeballs".to_owned()],
+        ],
+        "the jar's modifier list, in its own order"
+    );
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:lime_dye",
+        // Two different saplings prove membership of the vanilla tag, not equality.
+        2 => matches!(id, "minecraft:oak_sapling" | "minecraft:birch_sapling"),
+        3 => id == "minecraft:slime_ball",
+        _ => emeradic.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    let ring = [
+        Some("minecraft:lime_dye"),
+        Some("minecraft:short_grass"),
+        Some("minecraft:oak_sapling"),
+        Some("minecraft:slime_ball"),
+    ];
+    assert!(
+        emeradic.matches_accepting("actuallyadditions:emeradic_crystal", &ring, &accepts),
+        "the row matches its base and the four modifier items"
+    );
+    let swapped = [
+        Some("minecraft:lime_dye"),
+        Some("minecraft:short_grass"),
+        Some("minecraft:birch_sapling"),
+        Some("minecraft:stick"),
+    ];
+    assert!(
+        !emeradic.matches_accepting("actuallyadditions:emeradic_crystal", &swapped, &accepts),
+        "a stick is neither a sapling nor a slimeball, so a modifier slot stays unclaimed"
+    );
+}
+
+#[test]
+fn the_void_empowering_row_keys_on_vanilla_coals_and_stones() {
+    // The jar's void row: base `void_crystal`; modifiers
+    // `#c:dyes/black`, `#minecraft:coals`, flint, `#c:stones` - the first
+    // carried row that names two vanilla tags (`minecraft:coals` here,
+    // `minecraft:saplings` in the emeradic row).
+    let recipes = carried_empowering_recipes();
+    let void = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_void_crystal")
+        .expect("the carried table holds the void recipe");
+    assert_eq!(
+        void.base,
+        vec!["actuallyadditions:void_crystal".to_owned()],
+        "the jar's base is the plain void crystal"
+    );
+    assert_eq!(void.energy_per_stand, 5_000);
+    assert_eq!(void.time, 50);
+    assert_eq!(
+        void.modifiers,
+        vec![
+            vec!["#c:dyes/black".to_owned()],
+            vec!["#minecraft:coals".to_owned()],
+            vec!["minecraft:flint".to_owned()],
+            vec!["#c:stones".to_owned()],
+        ],
+        "the jar's modifier list, in its own order"
+    );
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:black_dye",
+        // Both members of the game's `minecraft:coals` prove it is a tag.
+        1 => matches!(id, "minecraft:coal" | "minecraft:charcoal"),
+        3 => matches!(id, "minecraft:stone" | "minecraft:deepslate"),
+        _ => void.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    let ring = [
+        Some("minecraft:black_dye"),
+        Some("minecraft:coal"),
+        Some("minecraft:flint"),
+        Some("minecraft:stone"),
+    ];
+    assert!(
+        void.matches_accepting("actuallyadditions:void_crystal", &ring, &accepts),
+        "the row matches its base and the four modifier items"
+    );
+    let swapped = [
+        Some("minecraft:black_dye"),
+        Some("minecraft:coal"),
+        Some("minecraft:stick"),
+        Some("minecraft:stone"),
+    ];
+    assert!(
+        !void.matches_accepting("actuallyadditions:void_crystal", &swapped, &accepts),
+        "a stick is not the flint modifier, so a slot stays unclaimed"
+    );
+}
+
+#[test]
 fn the_empowerer_spends_five_thousand_over_fifty_ticks_from_each_of_four_stands() {
     let recipe = restonia_recipe();
     assert_eq!(
@@ -5381,7 +5807,7 @@ mod tests {
         );
     }
 
-    // The ore's generation (0.2.5). The carried `worldgen/configured_feature` and
+    // The ore's generation (0.2.5; folder fixed in 0.2.42). The carried `worldgen/feature` and
     // `placed_feature` only generate when a biome modifier attaches them, and 1.3.26's own
     // `add_black_quartz.json` names `actuallyadditions:bool_config_feature_modifier`, a type the
     // pin does not read. The port declares the same addition itself, so these pin the fields the
@@ -6558,6 +6984,46 @@ mod tests {
     }
 
     #[test]
+    fn redstone_mirror_takes_bound_signals_only_in_range() {
+        // In range: the bound block's per-facing arrays replace the stored
+        // ones, clamped to 0..15 (TileEntityPhantomRedstoneface :45-57).
+        let (weak, strong) = redstone_mirror(
+            true,
+            Some(([0, 5, 5, 5, 5, 5], [0, 0, 0, 0, 0, 0])),
+            ([0; 6], [0; 6]),
+        );
+        assert_eq!(weak, [0, 5, 5, 5, 5, 5]);
+        assert_eq!(strong, [0; 6]);
+        let (weak, _) =
+            redstone_mirror(true, Some(([99, -3, 5, 5, 5, 5], [0; 6])), ([0; 6], [0; 6]));
+        assert_eq!(weak, [15, 0, 5, 5, 5, 5], "signals clamp to 0..15");
+        // Out of range or unbound: upstream writes nothing, arrays stand.
+        let previous = ([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1]);
+        assert_eq!(
+            redstone_mirror(false, Some(([9; 6], [9; 6])), previous),
+            previous
+        );
+        assert_eq!(redstone_mirror(true, None, previous), previous);
+        assert_eq!(
+            redstone_mirror(false, None, ([0; 6], [0; 6])),
+            ([0; 6], [0; 6]),
+            "a fresh unbound face provides zero on every facing"
+        );
+    }
+
+    #[test]
+    fn redstone_signal_index_flips_the_face_pair() {
+        // Vanilla ordinal pairs DOWN/UP, NORTH/SOUTH, WEST/EAST: the pin
+        // hook's face is the opposite of the vanilla-passed side.
+        assert_eq!(redstone_signal_index(0), 1);
+        assert_eq!(redstone_signal_index(1), 0);
+        assert_eq!(redstone_signal_index(2), 3);
+        assert_eq!(redstone_signal_index(3), 2);
+        assert_eq!(redstone_signal_index(4), 5);
+        assert_eq!(redstone_signal_index(5), 4);
+    }
+
+    #[test]
     fn a_phantom_face_reaches_squared_range_and_only_valid_targets() {
         // isBoundThingInRange (:169): distSqr <= range * range, both sides squared.
         assert!(phantom_in_range([16, 100, 0], [0, 100, 0], PHANTOM_RANGE));
@@ -6593,6 +7059,122 @@ mod tests {
         );
         assert_eq!(restored_phantom_face(0, 5, 100, 0), PhantomFace::default());
         assert_eq!(restored_phantom_face(9, 5, 100, 0), PhantomFace::default());
+    }
+
+    #[test]
+    fn a_phantom_worker_doubles_its_range_three_per_contiguous_booster() {
+        // TileEntityPhantomPlacer.RANGE (:47) is 3; upgradeRange doubles it per
+        // booster directly above, stopping at the first gap (TileEntityPhantomface:43-55).
+        assert_eq!(phantom_worker_range([false, false, false]), 3);
+        assert_eq!(phantom_worker_range([true, false, false]), 6);
+        assert_eq!(phantom_worker_range([true, true, false]), 12);
+        assert_eq!(phantom_worker_range([true, true, true]), 24);
+        assert_eq!(phantom_worker_range([false, true, true]), 3);
+        assert!(phantom_in_range(
+            [3, 100, 0],
+            [0, 100, 0],
+            PHANTOM_WORKER_RANGE
+        ));
+        assert!(!phantom_in_range(
+            [4, 100, 0],
+            [0, 100, 0],
+            PHANTOM_WORKER_RANGE
+        ));
+    }
+
+    #[test]
+    fn a_phantom_worker_side_order_matches_world_util() {
+        // WorldUtil.getDirectionBySidesInOrder (:221-239): 0 up, 1 down, 2 north,
+        // 3 east, 4 south, anything else west. The placer places at bound + side.
+        assert_eq!(phantom_worker_side_offset(0), [0, 1, 0]);
+        assert_eq!(phantom_worker_side_offset(1), [0, -1, 0]);
+        assert_eq!(phantom_worker_side_offset(2), [0, 0, -1]);
+        assert_eq!(phantom_worker_side_offset(3), [1, 0, 0]);
+        assert_eq!(phantom_worker_side_offset(4), [0, 0, 1]);
+        assert_eq!(phantom_worker_side_offset(5), [-1, 0, 0]);
+        assert_eq!(phantom_worker_side_offset(6), [-1, 0, 0]);
+        assert_eq!(phantom_worker_side_offset(99), [-1, 0, 0]);
+    }
+
+    #[test]
+    fn a_phantom_worker_fires_on_its_thirty_tick_cycle_only_in_range() {
+        // TileEntityPhantomPlacer.serverTick (:120-127): cycle 0 reloads to 30, then
+        // counts down and fires at 0 - a 31-tick period, only while in range and
+        // unpowered in level mode.
+        let mut worker = PhantomWorker::placer();
+        assert!(
+            !worker.tick(Signal::Off, true),
+            "the reload tick does not fire"
+        );
+        assert_eq!(worker.cycle, PHANTOM_WORKER_CYCLE_TICKS);
+        for tick in 0..PHANTOM_WORKER_CYCLE_TICKS {
+            let fired = worker.tick(Signal::Off, true);
+            assert_eq!(fired, tick + 1 == PHANTOM_WORKER_CYCLE_TICKS, "tick {tick}");
+        }
+        assert_eq!(worker.cycle, 0);
+        // Out of range the countdown freezes (the in-range gate wraps the cycle).
+        let mut held = PhantomWorker::breaker();
+        held.cycle = 5;
+        for _ in 0..10 {
+            assert!(!held.tick(Signal::Off, false));
+        }
+        assert_eq!(held.cycle, 5, "out of range the cycle does not move");
+        // Powered in level mode the cycle freezes too.
+        for _ in 0..10 {
+            assert!(!held.tick(Signal::On, true));
+        }
+        assert_eq!(held.cycle, 5, "powered the cycle does not move");
+    }
+
+    #[test]
+    fn a_phantom_worker_pulse_mode_fires_once_per_rising_edge_in_range() {
+        let mut worker = PhantomWorker::placer();
+        worker.pulse = true;
+        assert!(!worker.tick(Signal::Off, true));
+        assert!(worker.tick(Signal::On, true), "the rising edge fires once");
+        assert!(
+            !worker.tick(Signal::On, true),
+            "a held signal does not refire"
+        );
+        assert!(!worker.tick(Signal::Off, true));
+        assert!(
+            worker.tick(Signal::On, true),
+            "the next rising edge fires again"
+        );
+        // The edge outside range is spent, not banked: doWork re-checks the range.
+        let mut away = PhantomWorker::breaker();
+        away.pulse = true;
+        assert!(
+            !away.tick(Signal::On, false),
+            "out of range a pulse does not fire"
+        );
+        assert!(
+            !away.tick(Signal::On, true),
+            "and the spent edge does not fire later"
+        );
+    }
+
+    #[test]
+    fn a_restored_phantom_worker_clamps_its_cycle_and_side() {
+        let restored = restored_phantom_worker(true, Some([4, 100, 0]), 999, true, 99);
+        assert!(restored.breaker);
+        assert_eq!(restored.bound, Some([4, 100, 0]));
+        assert_eq!(restored.cycle, PHANTOM_WORKER_CYCLE_TICKS);
+        assert!(restored.pulse);
+        assert_eq!(
+            restored.side, 0,
+            "an out-of-order side reads the default (up)"
+        );
+        assert_eq!(restored.signal, Signal::Off);
+        let fresh = restored_phantom_worker(false, None, -3, false, 3);
+        assert!(!fresh.breaker);
+        assert_eq!(fresh.cycle, 0);
+        assert_eq!(fresh.side, 3);
+        assert_eq!(
+            PhantomWorker::placer().side,
+            0,
+            "the upstream default side is up"
+        );
     }
 
     #[test]
@@ -7962,24 +8544,254 @@ pub fn restored_empowerer(process_time: i32) -> Empowerer {
     }
 }
 
-/// The one recipe this slice carries, decoded from `EmpoweringRecipeGenerator.buildRecipes`
+/// The carried empowering recipes, decoded from `EmpoweringRecipeGenerator.buildRecipes`
 /// (upstream `cd9d9c63`): a Restonia Crystal plus red dye, a nether brick, redstone dust and a
-/// brick gives the empowered crystal, 5,000 FE per stand over 50 ticks. The generator's other
-/// rows name crystals and blocks this package does not ship, so they are not carried — the rule
-/// table takes whatever rows the content declares.
+/// brick gives the empowered crystal, an Enori Crystal plus gray dye, a snowball, a stone
+/// button and a cobblestone gives the empowered enori crystal, a Diamatine Crystal plus
+/// light-blue dye, two clay balls and a clay block gives the empowered diamatine crystal,
+/// a Palis Crystal plus cyan dye and three prismarine shards gives the empowered palis
+/// crystal, and an Emeradic Crystal plus a lime dye, short grass, a sapling and a slime ball
+/// gives the empowered emeradic crystal, and a Void Crystal plus a black dye, a coal, a flint and
+/// a stone gives the empowered void crystal, 5,000 FE per stand over 50 ticks each. The
+/// generator's other rows name crystals and blocks this package does not ship, so they are
+/// not carried - the rule table takes whatever rows the content declares.
 #[must_use]
 pub fn carried_empowering_recipes() -> Vec<EmpoweringRecipe> {
-    vec![EmpoweringRecipe {
-        output: "actuallyadditions:empowered_restonia_crystal".to_owned(),
-        output_count: 1,
-        base: vec!["actuallyadditions:restonia_crystal".to_owned()],
-        modifiers: vec![
-            vec!["#c:dyes/red".to_owned()],
-            vec!["minecraft:nether_brick".to_owned()],
-            vec!["#c:dusts/redstone".to_owned()],
-            vec!["minecraft:brick".to_owned()],
-        ],
-        energy_per_stand: 5_000,
-        time: 50,
-    }]
+    vec![
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_restonia_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:restonia_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/red".to_owned()],
+                vec!["minecraft:nether_brick".to_owned()],
+                vec!["#c:dusts/redstone".to_owned()],
+                vec!["minecraft:brick".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_enori_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:enori_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/gray".to_owned()],
+                vec!["minecraft:snowball".to_owned()],
+                vec!["minecraft:stone_button".to_owned()],
+                vec!["#c:cobblestones".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_diamatine_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:diamatine_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/light_blue".to_owned()],
+                vec!["minecraft:clay_ball".to_owned()],
+                vec!["minecraft:clay_ball".to_owned()],
+                vec!["minecraft:clay".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_palis_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:palis_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/cyan".to_owned()],
+                vec!["minecraft:prismarine_shard".to_owned()],
+                vec!["minecraft:prismarine_shard".to_owned()],
+                vec!["minecraft:prismarine_shard".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_emeradic_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:emeradic_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/lime".to_owned()],
+                vec!["minecraft:short_grass".to_owned()],
+                vec!["#minecraft:saplings".to_owned()],
+                vec!["#c:slimeballs".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_void_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:void_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/black".to_owned()],
+                vec!["#minecraft:coals".to_owned()],
+                vec!["minecraft:flint".to_owned()],
+                vec!["#c:stones".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+    ]
+}
+
+/// The jar's `data/actuallyadditions/recipe/rice_paper.json`, the shaped diagonal.
+const RICE_PAPER_RECIPE: &str = "actuallyadditions:rice_paper";
+
+/// The recipe to craft when one grid matches several: the jar's shaped rice paper wins over its
+/// shapeless rice dough.
+///
+/// Both take three rice, and dough is shapeless, so it matches every grid paper's diagonal does;
+/// under the first-match rule the diagonal made dough and `actuallyadditions:rice_paper` was
+/// unreachable (measured in game). Paper's pattern matches only its exact diagonal, so choosing it
+/// whenever it matches keeps dough for every other three-rice grid.
+#[must_use]
+pub fn chosen_recipe(recipes: &[String], choice: u32) -> u32 {
+    match recipes.iter().position(|id| id == RICE_PAPER_RECIPE) {
+        Some(index) => u32::try_from(index).unwrap_or(choice),
+        None => choice,
+    }
+}
+
+#[cfg(test)]
+mod recipe_choice_tests {
+    use super::*;
+
+    fn ids(recipes: &[&str]) -> Vec<String> {
+        recipes.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_rice_paper_diagonal_wins_over_the_shapeless_dough() {
+        let dough_first = ids(&[
+            "actuallyadditions:rice_dough",
+            "actuallyadditions:rice_paper",
+        ]);
+        assert_eq!(
+            chosen_recipe(&dough_first, 0),
+            1,
+            "paper is the second match"
+        );
+        let paper_first = ids(&[
+            "actuallyadditions:rice_paper",
+            "actuallyadditions:rice_dough",
+        ]);
+        assert_eq!(
+            chosen_recipe(&paper_first, 1),
+            0,
+            "whichever order they come in"
+        );
+    }
+
+    #[test]
+    fn a_grid_without_paper_keeps_the_choice_it_was_given() {
+        let recipes = ids(&["actuallyadditions:rice_dough", "minecraft:paper"]);
+        assert_eq!(chosen_recipe(&recipes, 0), 0);
+        assert_eq!(
+            chosen_recipe(&recipes, 1),
+            1,
+            "the engine's choice is not overridden"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slice 48 (0.2.49) - the Display Stand and the crystal chain items.
+//
+// Read from `TileEntityDisplayStand.java`, `BlockDisplayStand.java` and
+// `EmpoweringRecipeGenerator.java` (upstream `cd9d9c63`). The Display Stand is one slot and a
+// `CustomEnergyStorage(80000, 1000, 0)`; its stack limit is one (`getMaxStackSize`), so it holds
+// exactly one modifier for the Empowerer. The crystal items are plain items: `enori_crystal` is
+// the Atomic Reconstructor's iron-ingot conversion, `advanced_coil` a shaped craft.
+// ---------------------------------------------------------------------------------------------
+
+/// `TileEntityDisplayStand.getMaxStackSize` returns 1: one modifier per stand.
+pub const DISPLAY_STAND_SLOT_LIMIT: u32 = 1;
+
+/// What a click on a Display Stand does (`BlockDisplayStand.useItemOn`, no GUI half).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StandClick {
+    /// An empty slot under a held item: one item goes in.
+    Insert,
+    /// An empty hand over a filled slot: the item goes to the player.
+    Take,
+    /// Nothing in the hand or the slot: the click only reads the status.
+    Read,
+    /// The slot already holds something: it never merges or replaces.
+    Refuse,
+}
+
+/// Decide a Display Stand click from the slot's item and the held item.
+#[must_use]
+pub fn stand_click(slot: Option<&str>, held: Option<&str>) -> StandClick {
+    match (slot, held) {
+        (None, None) => StandClick::Read,
+        (None, Some(_)) => StandClick::Insert,
+        (Some(_), None) => StandClick::Take,
+        (Some(_), Some(_)) => StandClick::Refuse,
+    }
+}
+
+/// What a placed Display Stand restores: its buffer clamped into
+/// `CustomEnergyStorage(80000, 1000, 0)`. A stale or edited item can name any int.
+#[must_use]
+pub fn restored_stand(energy: i32) -> i32 {
+    energy.clamp(0, DISPLAY_STAND_CAPACITY)
+}
+
+#[cfg(test)]
+mod display_stand_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_stand_takes_one_item_or_reads_the_status() {
+        assert_eq!(
+            stand_click(None, Some("minecraft:brick")),
+            StandClick::Insert,
+            "an empty hand with an item fills the empty slot"
+        );
+        assert_eq!(
+            stand_click(None, None),
+            StandClick::Read,
+            "nothing in either hand or slot only reads"
+        );
+    }
+
+    #[test]
+    fn a_restored_stand_is_clamped_into_its_buffer() {
+        assert_eq!(restored_stand(-5), 0, "a negative buffer is no buffer");
+        assert_eq!(restored_stand(12_345), 12_345, "a real buffer survives");
+        assert_eq!(
+            restored_stand(99_999),
+            80_000,
+            "an edited item cannot exceed CustomEnergyStorage(80000, ...)"
+        );
+    }
+
+    #[test]
+    fn a_full_stand_refuses_a_second_item_and_an_empty_hand_takes_it() {
+        assert_eq!(
+            DISPLAY_STAND_SLOT_LIMIT, 1,
+            "TileEntityDisplayStand.getMaxStackSize returns 1"
+        );
+        assert_eq!(
+            stand_click(Some("minecraft:brick"), Some("minecraft:brick")),
+            StandClick::Refuse,
+            "the slot is full at one, even of the same item"
+        );
+        assert_eq!(
+            stand_click(Some("minecraft:brick"), Some("minecraft:nether_brick")),
+            StandClick::Refuse,
+            "a different item never replaces one"
+        );
+        assert_eq!(
+            stand_click(Some("minecraft:brick"), None),
+            StandClick::Take,
+            "an empty hand takes the stand's item"
+        );
+    }
 }

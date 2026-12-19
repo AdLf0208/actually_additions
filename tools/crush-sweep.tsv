@@ -1,0 +1,57 @@
+# The carried actuallyadditions:crushing table and where each row is exercised in game.
+# Written from the jar's own recipe files (never generated from the port's copy), so
+# check_crush.py compares two independent readings. covered_by:
+#   sweep       - tools/e2e.sh's table-driven sweep (this slice)
+#   e2e-slice1  - the first Coal Generator/Crusher leg (coal_ore -> 3 coal)
+#   e2e-0.2.5   - the Black Quartz Ore leg (ore -> 2 black quartz)
+#   e2e-0.2.47  - the rice products leg (rice -> 2 sugar)
+# recipe	input	out0	bonus	covered_by
+allium	minecraft:allium	minecraft:magenta_dye x3	-	sweep
+azure_bluet	minecraft:azure_bluet	minecraft:light_gray_dye x3	-	sweep
+black_quartz_ore	actuallyadditions:black_quartz_ore	actuallyadditions:black_quartz x2	-	e2e-0.2.5
+blaze_rod	minecraft:blaze_rod	minecraft:blaze_powder x3	-	sweep
+blue_orchid	minecraft:blue_orchid	minecraft:light_blue_dye x3	-	sweep
+bone	minecraft:bone	minecraft:bone_meal x6	-	sweep
+coal_block	minecraft:coal_block	minecraft:coal x9	-	sweep
+coal_ore	minecraft:coal_ore	minecraft:coal x3	-	e2e-slice1
+cobblestone	minecraft:cobblestone	minecraft:sand x1	-	sweep
+copper_ore	minecraft:copper_ore	minecraft:raw_copper x2	minecraft:raw_gold x1@0.05	sweep
+cornflower	minecraft:cornflower	minecraft:blue_dye x3	-	sweep
+danedlion	minecraft:dandelion	minecraft:yellow_dye x3	-	sweep
+deepslate_coal_ore	minecraft:deepslate_coal_ore	minecraft:coal x3	-	sweep
+deepslate_copper_ore	minecraft:deepslate_copper_ore	minecraft:raw_copper x2	minecraft:raw_gold x1@0.05	sweep
+deepslate_diamond_ore	minecraft:deepslate_diamond_ore	minecraft:diamond x2	-	sweep
+deepslate_emerald_ore	minecraft:deepslate_emerald_ore	minecraft:emerald x2	-	sweep
+deepslate_gold_ore	minecraft:deepslate_gold_ore	minecraft:raw_gold x2	-	sweep
+deepslate_iron_ore	minecraft:deepslate_iron_ore	minecraft:raw_iron x2	minecraft:raw_gold x1@0.2	sweep
+deepslate_lapis_ore	minecraft:deepslate_lapis_ore	minecraft:lapis_lazuli x12	-	sweep
+deepslate_redstone_ore	minecraft:deepslate_redstone_ore	minecraft:redstone x10	-	sweep
+diamond_horse_armor	minecraft:diamond_horse_armor	minecraft:diamond x6	-	sweep
+diamond_ore	minecraft:diamond_ore	minecraft:diamond x2	-	sweep
+emerald_ore	minecraft:emerald_ore	minecraft:emerald x2	-	sweep
+glowstone	minecraft:glowstone	minecraft:glowstone_dust x4	-	sweep
+golden_horse_armor	minecraft:golden_horse_armor	minecraft:raw_gold x6	-	sweep
+gold_ore	minecraft:gold_ore	minecraft:raw_gold x2	-	sweep
+gravel	minecraft:gravel	minecraft:flint x1	minecraft:flint x1@0.5	sweep
+iron_horse_armor	minecraft:iron_horse_armor	minecraft:raw_iron x6	-	sweep
+iron_ore	minecraft:iron_ore	minecraft:raw_iron x2	minecraft:raw_gold x1@0.2	sweep
+lapis_ore	minecraft:lapis_ore	minecraft:lapis_lazuli x12	-	sweep
+lilac	minecraft:lilac	minecraft:magenta_dye x4	-	sweep
+lily_of_the_valley	minecraft:lily_of_the_valley	minecraft:white_dye x3	-	sweep
+nether_quartz_ore	minecraft:nether_quartz_ore	minecraft:quartz x3	-	sweep
+orange_tulip	minecraft:orange_tulip	minecraft:orange_dye x3	-	sweep
+oxeye_daisy	minecraft:oxeye_daisy	minecraft:light_gray_dye x3	-	sweep
+peony	minecraft:peony	minecraft:pink_dye x4	-	sweep
+pink_petals	minecraft:pink_petals	minecraft:pink_dye x3	-	sweep
+pink_tulip	minecraft:pink_tulip	minecraft:pink_dye x3	-	sweep
+pitcher_plant	minecraft:pitcher_plant	minecraft:cyan_dye x4	-	sweep
+poppy	minecraft:poppy	minecraft:red_dye x3	-	sweep
+prismarine_shard	minecraft:prismarine_shard	minecraft:prismarine_crystals x1	-	sweep
+redstone_ore	minecraft:redstone_ore	minecraft:redstone x10	-	sweep
+red_tulip	minecraft:red_tulip	minecraft:red_dye x3	-	sweep
+rice	actuallyadditions:rice	minecraft:sugar x2	-	e2e-0.2.47
+rose_bush	minecraft:rose_bush	minecraft:red_dye x4	-	sweep
+sugar_cane	minecraft:sugar_cane	minecraft:sugar x3	-	sweep
+sunflower	minecraft:sunflower	minecraft:yellow_dye x4	-	sweep
+white_tulip	minecraft:white_tulip	minecraft:light_gray_dye x3	-	sweep
+wither_rose	minecraft:wither_rose	minecraft:black_dye x3	-	sweep

@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "actuallyadditions"
 name = "Actually Additions"
-version = "0.2.39"
+version = "0.2.62"
 description = """A port of Actually Additions 1.3.26 for Horizon, slices 1-9: the Coal Generator, the Crusher, the
 state a broken machine keeps, the crafting chain's pieces, the Black Quartz Ore, and the Atomic
 Reconstructor's laser conversion — for blocks and for dropped items — with its redstone pulse mode.
@@ -24,6 +24,11 @@ its buffer pays for, marking each result so it is never converted twice — whic
 becomes leather and quartz a prismarine shard. The crystal closes the chain: the Crusher's own recipe
 now crafts.
 A redstone signal freezes the reconstructor's cycle; a click with the config's redstone configurator (a redstone torch by default) switches it to pulse mode, where one shot fires per rising edge and the cycle never free-runs, and the mode travels on the machine's broken item.
+The canola crop block (wheat template, age 0-7) ships with its seeds item, loot table and worldgen: its configured feature ships in 26.3's simple_random_selector shape under worldgen/feature/, its placed feature and vegetal_decoration biome modifier attach it overworld-wide, and /place feature generates mature canola that drops canola and seeds.
+The coffee crop block (wheat template, itemless like canola) ships with its jar loot table and worldgen the same way: a 26.3 simple_random_selector configured feature, its placed feature and a vegetal_decoration modifier; coffee beans are the crop's seed, so planting a bean grows the crop, and a mature crop drops beans.
+The flax crop block ships the same way (wheat template, no block item, 26.3 simple_random_selector feature, placed feature and vegetal_decoration modifier), with its flax_seeds item bound to the crop; a mature crop's produce is string.
+The rice crop completes the jar's four crop patches: wheat-template block with no block item, the rice produce item and bound rice_seeds, jar loot, and a configured feature whose water-adjacency predicate (air plus a water neighbour one below) is kept verbatim in 26.3 shape, fluids filtered to minecraft:water.
+The rice products ship with the jar's recipes: three rice make two rice dough (shapeless), the dough smelts into bread, four dough around a water bucket or a potion make a rice slimeball (the bucket comes back empty), and one rice crushes into two sugar. The remaining rice recipes ship too: three rice on a diagonal make three paper (the diagonal chosen over the shapeless dough, which matched it first), and one rice makes one rice_seeds, which plants the rice crop.
 The four lens items of the jar's 5,000 CF laser ring ship with the `c:glass_blocks` tag and the lens crafting recipe: a right click puts a lens in the reconstructor's slot (the `info` line names it), an occupied slot refuses a second lens, and a dropped lens converts to the next one in the ring.
 The miner lens now changes the beam itself: with it in the slot, the 1,000 CF shot's beam swaps the block it sights for a weighted-random ore from the jar's `actuallyadditions:mining_lens` table, paying the lens's own 60,000 CF, while the plain lens keeps the default conversion. The detonator lens sets off the same sourceless radius-10, fiery blast upstream does (`ExplosionInteraction.NONE`, which keeps blocks at this pin) for its own 250,000 CF, and its beam reaches thirty blocks. The killer lens (`actuallyadditions:lens_of_the_killer`, not `lens_of_certain_death`) hurts the living entities in each sighted cell for 20 damage through a fake player's `minecraft:player_attack` at 2,500 CF a head, reaching fifteen blocks. The disenchanting lens now moves the first enchantment of a dropped item onto a dropped book in the sighted cell for its own 250,000 CF (a plain book becomes an enchanted book), leaving the other enchantments on the item; it reaches five blocks and stops only when a disenchant happened.
 All three machines now drive a vanilla comparator through the pin's has_analog_output and analog_output hooks: the generator and the crusher report floor(FE / 60000 * 15) and the reconstructor reports clamp(CF / 20000, 0, 15), matching the artefact's own formulas, and the signal is refreshed whenever the buffer crosses a step.
@@ -33,6 +38,24 @@ The Canola Press is a one-slot machine with a 40,000 FE buffer (100 FE a call in
 The Coffee Machine has eleven slots, a 300,000 FE buffer and a fill-only 4,000 mB tank that takes only water: two cache points per coffee bean, and — started by a neighbour redstone signal, as upstream requires — 150 FE a tick for 500 ticks turn 500 mB of water and an empty cup into one coffee cup. A `coffee_ingredient` in slots 3–10 (a fermented spider eye gives invisibility, 25 s, its amplifier rising toward the recipe's cap as more eyes are spent) adds its effects to the brewed cup's `minecraft:custom_data`, and drinking the cup — 32 ticks, three drinks to an empty cup — applies them at twenty ticks a second; a cup brewed with no ingredient carries nothing and applies nothing.
 The Empowerer crafts its base item with four display stands three blocks out, each stand paying its share of the recipe's FE a tick and losing its modifier item.
 The Fermenting Barrel has two 2,000 mB tanks and no slots or FE buffer: tank 0 fills with a fermenting recipe's fluid, tank 1 drains, and 80 mB of canola oil becomes 80 mB of refined canola oil in 100 ticks. At pin 11cd443 the fluid capability takes mod fluids into a mod block's tanks, which opens the input this machine's own gate had closed at the old pin. Its own crafting recipe keys on crystals this package does not ship, so it is not carried.
+The Empowerer's four stands are now real Display Stand blocks (one slot, an 80,000 FE buffer charged
+through the declared energy capability), and the chain items their recipes waited on ship: the Enori
+Crystal (the Atomic Reconstructor's iron-ingot conversion) and the Advanced Coil (eight gold nuggets
+around a Basic Coil), so the Canola Press's, Double Crusher's and Powered Furnace's own recipes craft.
+Its second empowering row ships: an Enori Crystal with a gray dye, a snowball, a stone button and a
+`c:cobblestones` member makes an Empowered Enori Crystal, 5,000 FE per stand over 50 ticks.
+Its third row is the first whose modifiers repeat: a Diamatine Crystal (the beam's `c:gems/diamond`
+conversion at 60 CF) with a light-blue dye, two clay balls and a clay block makes an Empowered
+Diamatine Crystal, 5,000 FE per stand over 50 ticks.
+Its fourth row is the first whose same modifier fills three slots: a Palis Crystal (the beam's
+`c:gems/lapis` conversion at 40 CF) with a cyan dye and three prismarine shards makes an Empowered
+Palis Crystal, 5,000 FE per stand over 50 ticks.
+Its fifth row mixes plain items and tags: an Emeradic Crystal (the beam's `c:gems/emerald` conversion
+at 100 CF) with a lime dye, short grass, a sapling and a slime ball makes an Empowered Emeradic
+Crystal, 5,000 FE per stand over 50 ticks.
+Its sixth and last row is the first whose laser ingredient is a vanilla tag: a Void Crystal (the
+beam's `minecraft:coals` conversion at 60 CF) with a black dye, a coal, a flint and a `c:stones`
+member makes an Empowered Void Crystal, 5,000 FE per stand over 50 ticks.
 The Oil Generator has a fill-only 2,000 mB tank and a 50,000 FE buffer that takes no inserts and gives 500 FE a call: a 50 mB charge of a liquid fuel is spent up front and then pays its rate a tick (canola oil 40 FE/t for 100 ticks, refined canola oil 80 FE/t for 120, crystallized oil 100 FE/t for 280, empowered oil 120 FE/t for 400); while redstone-powered it starts no new charge, and its comparator reads floor(FE / 50000 * 15). Its own craft (six cobblestone, two iron casings, one canola) crafts in a vanilla crafting table.
 The Fluid Collector and Fluid Placer share one 8,000 mB tank and no energy buffer: every 16 ticks (or once per redstone pulse in pulse mode) the collector takes one bucket from the source block it faces — or a full cauldron — into its drain-only tank, and the placer spends one bucket placing a source block in the faced cell from its fill-only tank; a neighbour signal freezes the cycle, and the comparator reads floor(tank/8000*15). Their own crafts need the Auto-Breaker and Auto-Placer blocks (0.2.28), two buckets each, and craft in a vanilla crafting table.
 The Lava Factory Controller has a 300,000 FE buffer (2,000 FE a call in, none out) and no tank: with four Lava Factory Casings around the cell above it and that cell empty, 200 ticks in which the buffer holds at least 150,000 FE spend exactly 150,000 FE and set one lava block above the controller; a missing casing, lava already above or a smaller buffer zeroes its work counter and spends nothing. Its own craft and the casing's craft need crystals and coils this package does not ship, so they are not carried.
@@ -45,6 +68,8 @@ The Player Interface binds to the player who placed it (by UUID) and, while that
 The Phantom Itemface binds its target block with the Phantom Connector (use the connector on the target to store it, then on the face to bind) and, while the target is within its 16-block reach — doubled per Phantom Booster in the three cells above the face — forwards items fed into its one pass-through slot into that block's inventory and mirrors that inventory's comparator signal; unbound, out of range or facing a block with no item handler it holds its stack. Its own craft and the booster's need ender casing, advanced coil and crystals this package does not ship, so they are not carried; the connector's craft (ender pearls, an ender eye, a wooden rod) crafts.
 The Phantom Liquiface binds a tank block the same way and, while the tank is within reach, shares each adjacent tank's fluid into the bound tank — a sixth of the source tank's contents a tick, the remainder whole under 6 mB — mirroring the bound tank's comparator signal; unbound, out of range or facing a block with no fluid handler it holds. Its craft (a bucket, a Phantom Itemface, a bucket) crafts.
 The Phantom Energyface binds a charged block (a Coal Generator) the same way and, while the block is within reach, drains its FE into the machines beside the face at its unbounded share (capped by each buffer's per-call limits) and fills it from adjacent charged machines at their stored-sixth share, mirroring the bound buffer's comparator signal; unbound, out of range or facing a block with no energy handler it holds. Its craft (an empowered Restonia crystal cross around a Phantom Itemface) crafts.
+The Phantom Placer and Phantom Breaker share one nine-slot tile with no energy buffer: bound with the Phantom Connector to a cell within their range of three (doubled per Phantom Booster above), every thirtieth tick (or once per redstone pulse in pulse mode, after a click with the redstone configurator) the placer spends its first fed block item placing that block above the bound cell, and the breaker breaks the bound block and collects its drops into its slots — a full inventory leaves the block standing; unbound or out of range they hold. Their crafts (the Auto-Placer / Auto-Breaker plus a Phantom Itemface) craft.
+The Enori and Restonia crystal clusters are six-facing blocks with their own shape and loot tables: silk touch takes the block, otherwise two to eight shards of the cluster's colour.
 Not yet ported: the GUI, the remaining machines (…), the rest of redstone control (only the reconstructor, the fluid pair, the breaker/placer, the long-range breaker and the dropper toggle), energy relays, the booklet."""
 authors = ["Ellpeck", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
@@ -59,5 +84,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

@@ -13,9 +13,9 @@
 # launcher (0.2.78) builds a game from the SDK with the mod compiled in:
 #
 #   launcher-game.sh ensure                       # install + verify the launcher
-#   launcher-game.sh build <mod> [--port DIR]     # pin instance, native-build, export
-#   launcher-game.sh env <mod>                    # print the exports for e2e
-#   launcher-game.sh run <mod> [--port DIR] [--rebuild] [--pin-isolated]
+#   gh-slice.sh prepare (hosted) <mod> [--port DIR]     # pin instance, native-build, export
+#   hosted workflow env (gh-slice.sh) <mod>                    # print the exports for e2e
+#   gh-slice.sh (hosted) <mod> [--port DIR] [--rebuild] [--pin-isolated]
 #                                                 # build (if needed) + leased e2e
 #   launcher-game.sh reap <mod>                   # kill this mod's leftover game/ctl + socket
 #   launcher-game.sh verify                       # re-check the install, no build
@@ -23,11 +23,11 @@
 #
 # The one-line recipe a port brief uses:
 #
-#   ports/tools/launcher-game.sh run <mod>
+#   ports/tools/gh-slice.sh (hosted) <mod>
 #
 # or, with the two steps visible (the eval shape every brief can quote):
 #
-#   eval "$(ports/tools/launcher-game.sh env <mod>)"
+#   eval "$(ports/tools/hosted workflow env (gh-slice.sh) <mod>)"
 #   ports/tools/build-slot.sh run --job e2e-<mod> --port ports/<mod> --step e2e -- \
 #       bash ports/<mod>/tools/e2e.sh
 #

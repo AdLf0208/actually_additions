@@ -28,11 +28,12 @@ This repository is a clean-room Horizon port shipped as one flat `.hmod` package
 - **Atomic Reconstructor** — facing machine with a 300,000 CF buffer, lens slot, 100-tick cycle and a ten-block beam for block and dropped-item conversions; pulse-mode redstone control.
 - **Lenses** — the ring, miner, detonator, killer and disenchanting lenses ship with their recipes/tags and beam behaviour.
 - **Canola Press, Coffee Machine, Fermenting Barrel and Empowerer** — multi-fluid/recipe machines with the jar’s own recipe and fluid behaviour.
+- **Crystal blocks and the Enori/Restonia crystal clusters** — the six crystal families’ blocks, shards and 9-to-1 ladders, and the six-facing clusters with their own shape and loot (silk touch takes the block, else 2-8 shards of the cluster’s colour).
 - **Persistence and comparators** — broken machines keep FE/burn/progress on the dropped item (never inventory), and supported machines drive vanilla comparator outputs.
 
 ### Not yet ported
 
-- GUI/menus (`blocked(no-single-player-mod-screen)` in this tree), the remaining ~43 machines, full redstone control, relays/cables, the ore’s world generation (`blocked(configured-feature-not-registered)`), the booklet, and some crafting recipes — see `notes.md` for the current gap table.
+- GUI/menus (`blocked(no-single-player-mod-screen)` in this tree), the remaining machines, full redstone control, relays/cables, the booklet, and some crafting recipes — see `notes.md` for the current gap table.
 
 ## Feature detail
 
@@ -76,7 +77,7 @@ The table below preserves the slice-by-slice technical record from the previous 
 
 ## Compatibility
 
-- Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, Minecraft Java 26.3
+- Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + horizon-mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, Minecraft Java 26.3
 - Mod API `0.2`; package kind `native-mod`; side `both`
 - Package file `actuallyadditions.hmod`; pins are owned by `horizon-mod.toml`.
 

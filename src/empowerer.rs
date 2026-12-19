@@ -14,10 +14,9 @@
 //! the evidence is `evidence/actuallyadditions/repin-11cd443/gate-empowerer-stands.log`.
 //!
 //! Deviations, recorded in `notes.md`: there is no GUI (a right click inserts the base and the rig
-//! gives the blocks); the Display Stand is not carried as its own block, so a stand is the
-//! Empowerer's own block placed three blocks out and kept chained — the four stands are read from
-//! their saved compounds, which is exactly the surface upstream reads. The stand's item display and
-//! its timer-driven `IDisplayStandItem` behaviour are not ported.
+//! gives the blocks); the stand's item display and its timer-driven `IDisplayStandItem` behaviour
+//! are not ported. Since slice 48 (0.2.49) the stands are the real Display Stand blocks
+//! (`crate::displaystand`), as upstream's `instanceof TileEntityDisplayStand` expects.
 
 use std::sync::Mutex;
 
@@ -51,8 +50,9 @@ const DEFAULT_STACK: u32 = 64;
 /// recipe could never start in game.
 const STAND_ENERGY: &str = "energy";
 
-/// Declare the Empowerer: its block entity type and Part, one slot, and the stand's energy buffer
-/// (**not** the machine's own — upstream's Empowerer has none).
+/// Declare the Empowerer: its block entity type and Part and its one slot. The
+/// stands' energy buffer belongs to the Display Stand (`crate::displaystand`),
+/// which is the block three blocks out; upstream's Empowerer holds no FE itself.
 pub(crate) fn declare(r: &mut dyn Registrar) {
     let kind = r
         .block_entity_type(EMPOWERER_ENTITY)
@@ -60,9 +60,6 @@ pub(crate) fn declare(r: &mut dyn Registrar) {
         .build();
     let block = r.block_key(EMPOWERER);
     r.block_container(&block, container());
-    // A stand three blocks out is this same block, so the energy declaration is what a
-    // neighbouring tank charges. Upstream's Empowerer itself holds no FE.
-    r.block_energy(&block, stand_battery());
 
     let item = r.item_key(EMPOWERER);
     r.item_part(item, EmpowererItemPart);
@@ -205,7 +202,7 @@ struct Stand {
     energy: i32,
 }
 
-/// Read the four stands three blocks out. A position with no empowerer block entity anywhere makes
+/// Read the four stands three blocks out. A position with no display stand anywhere makes
 /// the whole machine idle, exactly as `getNearbyStands` returns `null` for one missing stand.
 fn read_stands(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> [Stand; 4] {
     let offsets = empowerer_stand_offsets();
@@ -219,8 +216,8 @@ fn read_stands(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> [St
             .kind(&*host)
             .map(|key| key.id(&*host))
             .unwrap_or_default();
-        // Only our own empowerer block stands in for a display stand this package does not ship.
-        if !kind.ends_with(EMPOWERER_ENTITY) && !kind.ends_with("empowerer_block_entity") {
+        // Upstream's `getNearbyStands` tests `instanceof TileEntityDisplayStand`.
+        if !kind.ends_with(crate::displaystand::DISPLAY_STAND_ENTITY) {
             continue;
         }
         let Some(saved) = entity.data(&*host) else {

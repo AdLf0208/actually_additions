@@ -137,7 +137,9 @@ pub(crate) fn resolve(
     let bound_id = level.block(&*host, bound).map(|key| key.id(&*host));
     let bound_is_phantom = matches!(
         bound_id.as_deref(),
-        Some(crate::phantomface::PHANTOM_ITEMFACE) | Some(PHANTOM_LIQUIFACE)
+        Some(crate::phantomface::PHANTOM_ITEMFACE)
+            | Some(PHANTOM_LIQUIFACE)
+            | Some(crate::redstoneface::PHANTOM_REDSTONEFACE)
     );
     if !phantom_binding_valid(bound, pos, bound_is_phantom) {
         return (PhantomFace::default(), LiquifaceReach::Unbound);

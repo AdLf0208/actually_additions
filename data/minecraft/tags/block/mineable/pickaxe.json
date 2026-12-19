@@ -22,10 +22,23 @@
     "actuallyadditions:dropper",
     "actuallyadditions:farmer",
     "actuallyadditions:feeder",
+    "actuallyadditions:display_stand",
     "actuallyadditions:item_interface",
     "actuallyadditions:hopping_item_interface",
     "actuallyadditions:player_interface",
     "actuallyadditions:phantom_itemface",
-    "actuallyadditions:phantom_booster"
+    "actuallyadditions:phantom_booster",
+    "actuallyadditions:restonia_crystal_block",
+    "actuallyadditions:empowered_restonia_crystal_block",
+    "actuallyadditions:palis_crystal_block",
+    "actuallyadditions:empowered_palis_crystal_block",
+    "actuallyadditions:diamatine_crystal_block",
+    "actuallyadditions:empowered_diamatine_crystal_block",
+    "actuallyadditions:void_crystal_block",
+    "actuallyadditions:empowered_void_crystal_block",
+    "actuallyadditions:emeradic_crystal_block",
+    "actuallyadditions:empowered_emeradic_crystal_block",
+    "actuallyadditions:enori_crystal_block",
+    "actuallyadditions:empowered_enori_crystal_block"
   ]
 }

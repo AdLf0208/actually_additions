@@ -152,6 +152,7 @@ pub(crate) fn resolve(
         Some(crate::phantomface::PHANTOM_ITEMFACE)
             | Some(crate::liquiface::PHANTOM_LIQUIFACE)
             | Some(PHANTOM_ENERGYFACE)
+            | Some(crate::redstoneface::PHANTOM_REDSTONEFACE)
     );
     if !phantom_binding_valid(bound, pos, bound_is_phantom) {
         return (PhantomFace::default(), EnergyfaceReach::Unbound);

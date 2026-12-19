@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:restonia_crystal"
+  ],
+  "result": {
+    "count": 9,
+    "id": "actuallyadditions:restonia_crystal_shard"
+  },
+  "type": "minecraft:crafting_shapeless"
+}
