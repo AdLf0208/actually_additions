@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:empowered_enori_crystal_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "actuallyadditions:empowered_enori_crystal"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

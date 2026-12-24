@@ -1,0 +1,13 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:laser_relay_item",
+    "actuallyadditions:advanced_coil",
+    "actuallyadditions:black_quartz"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:laser_relay_item_advanced"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

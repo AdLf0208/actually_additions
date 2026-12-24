@@ -90,6 +90,7 @@ pub fn container() -> ModContainer {
         inputs: vec![MELT_SLOT],
         outputs: vec![OUTPUT_SLOT],
         menu: None,
+        facing: None,
     }
 }
 

@@ -92,6 +92,7 @@ pub fn feeder_container() -> ModContainer {
         inputs: vec![0],
         outputs: Vec::new(),
         menu: None,
+        facing: None,
     }
 }
 

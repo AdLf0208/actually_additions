@@ -14,18 +14,19 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use mod_api::{
     self, BiomeModifier, BiomeModifierOperation, BlockClick, BlockDropsEvent, BlockEntityEvent,
     BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart,
-    BlockState, BlockUpdateFlags, Command, CommandArgumentValue, ComponentId, Compound, ENERGY,
-    ExplosionInteraction, ExplosionSettings, Flow, Host, HostTransaction, Identifier, Ingredient,
-    InteractionResult, ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack, LevelHost, LevelRef,
-    LevelSide, ModContainer, ModEnergyBuffer, NeighbourUpdate, OnBlockPlacedByEvent, RandomSource,
-    RecipeInput, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
+    BlockState, BlockUpdateFlags, ClientHost, Command, CommandArgumentValue, ComponentId, Compound,
+    ENERGY, ExplosionInteraction, ExplosionSettings, Flow, Host, HostTransaction, Identifier,
+    Ingredient, InteractionResult, ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack,
+    LevelHost, LevelRef, LevelSide, ModContainer, ModEnergyBuffer, NeighbourUpdate,
+    OnBlockPlacedByEvent, RandomSource, RecipeInput, Registrar, RegistrationContext,
+    RunModCommandEvent, ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost,
     StateForPlacementEvent, Tag, Text, move_energy,
 };
 
 use crate::runtime::{
     CONVERTED_MARKER, CRUSHER_CAPACITY, CRUSHER_MAX_INSERT, CRUSHER_TICKS, ComparatorMachine,
     Conversion, CrushResult, Crusher, CrushingRecipe, DETONATION_BLAST_RADIUS,
-    DETONATION_LENS_ENERGY, DISENCHANTING_LENS_ENERGY, DOUBLE_CRUSHER_TICKS, DoubleCrusher,
+    DETONATION_LENS_ENERGY, DISENCHANTING_LENS_ENERGY, DOUBLE_CRUSHER_TICKS, DoubleCrusher, Facing,
     GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, Generator, KILLER_DAMAGE, KILLER_LENS_ENERGY,
     LaserRecipe, LensEffect, MINING_LENS_ENERGY, MiningLensRecipe, POWERED_FURNACE_CAPACITY,
     POWERED_FURNACE_MAX_INSERT, POWERED_FURNACE_TICKS, PoweredFurnace, RECONSTRUCTOR_CAPACITY,
@@ -90,7 +91,7 @@ const DEFAULT_STACK: u32 = 64;
 /// which is what upstream's `new ItemEntity(level, x, y, z, stack)` gives a converted item.
 const CONVERTED_PICKUP_DELAY: u32 = 10;
 /// The response of a status read where no machine stands.
-const NO_MACHINE: &str = "No Actually Additions machine there.";
+pub(crate) const NO_MACHINE: &str = "No Actually Additions machine there.";
 
 // ---------------------------------------------------------------------------
 // What the mod declares for its two blocks
@@ -193,7 +194,7 @@ pub(crate) fn declare(r: &mut dyn Registrar, context: &RegistrationContext) {
     if let Err(error) = r.block_entity_part(&furnace_kind, PoweredFurnacePart) {
         context.refuse(&error.to_string());
     }
-    // The Black Quartz Ore's generation (0.2.5). The carried `worldgen/configured_feature` and
+    // The Black Quartz Ore's generation (0.2.5; folder fixed in 0.2.42). The carried `worldgen/feature` and
     // `placed_feature` are pure vanilla JSON; what attaches them to the Overworld is a biome
     // modifier, and 1.3.26's own file names `actuallyadditions:bool_config_feature_modifier`, a
     // type the pin does not read — shipped as data it would be skipped and the ore would never
@@ -225,6 +226,7 @@ pub(crate) fn generator_container() -> ModContainer {
         inputs: vec![INPUT_SLOT],
         outputs: vec![],
         menu: None,
+        facing: None,
     }
 }
 
@@ -238,6 +240,7 @@ pub(crate) fn crusher_container() -> ModContainer {
         inputs: vec![INPUT_SLOT],
         outputs: vec![OUTPUT_ONE, OUTPUT_TWO],
         menu: None,
+        facing: None,
     }
 }
 
@@ -252,6 +255,7 @@ pub(crate) fn double_crusher_container() -> ModContainer {
         inputs: vec![INPUT_SLOT, INPUT_TWO],
         outputs: vec![OUTPUT_ONE, OUTPUT_TWO, OUTPUT_TWO_ONE, OUTPUT_TWO_TWO],
         menu: None,
+        facing: None,
     }
 }
 
@@ -264,6 +268,7 @@ pub(crate) fn generator_battery() -> ModEnergyBuffer {
         max_extract: GENERATOR_MAX_EXTRACT,
         insert_faces: [false; 6],
         extract_faces: [true; 6],
+        facing: None,
     }
 }
 
@@ -276,6 +281,7 @@ pub(crate) fn crusher_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
+        facing: None,
     }
 }
 
@@ -289,6 +295,7 @@ pub(crate) fn powered_furnace_container() -> ModContainer {
         inputs: vec![INPUT_SLOT, FURNACE_INPUT_TWO],
         outputs: vec![FURNACE_OUTPUT_ONE, FURNACE_OUTPUT_TWO],
         menu: None,
+        facing: None,
     }
 }
 
@@ -300,6 +307,7 @@ pub(crate) fn powered_furnace_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
+        facing: None,
     }
 }
 
@@ -314,6 +322,7 @@ pub(crate) fn reconstructor_container() -> ModContainer {
         inputs: vec![],
         outputs: vec![],
         menu: None,
+        facing: None,
     }
 }
 
@@ -326,6 +335,7 @@ pub(crate) fn reconstructor_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
+        facing: None,
     }
 }
 
@@ -858,6 +868,7 @@ pub(crate) fn publish_analog(
         ComparatorMachine::OilGenerator => crate::oil::read_oil(saved).energy,
         ComparatorMachine::FluidCollector => crate::fluid::read_fluid(saved, false).mb,
         ComparatorMachine::FluidPlacer => crate::fluid::read_fluid(saved, true).mb,
+        ComparatorMachine::BatteryBox => int(saved, "energy"),
     };
     let strength = analog_strength(machine, energy);
     publish_analog_value(host, level, pos, strength);
@@ -2073,8 +2084,8 @@ impl Conversion for BlockConversion<'_> {
 /// during its own tick, so the push happens at `level_tick_post`, where both are back.
 static PUSH: Mutex<Vec<(LevelRef, [i32; 3])>> = Mutex::new(Vec::new());
 
-/// Queue one generator for its level's push, once.
-fn queue_push(level: LevelRef, pos: [i32; 3]) {
+/// Queue one generator (or Enervator) for its level's push, once.
+pub(crate) fn queue_push(level: LevelRef, pos: [i32; 3]) {
     let mut queue = PUSH.lock().expect("the push queue lock is held");
     if !queue
         .iter()
@@ -2105,10 +2116,29 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
             later.push((queued_level, generator));
             continue;
         }
-        if block_id(host, level, generator).as_deref() != Some(GENERATOR) {
-            continue;
+        let kind = block_id(host, level, generator);
+        if kind.as_deref() == Some(GENERATOR) {
+            push_machine_energy(host, level, generator, GENERATOR_MAX_EXTRACT);
+        } else if kind.as_deref() == Some(crate::charger::ENERVATOR) {
+            // The Enervator shares its buffer to its neighbours (upstream's
+            // `ISharingEnergyProvider`), through the same extract capability.
+            push_machine_energy(
+                host,
+                level,
+                generator,
+                crate::runtime::ENERVATOR_MAX_EXTRACT,
+            );
+        } else if kind.as_deref() == Some(crate::batterybox::BATTERY_BOX) {
+            // The Battery Box pushes its slot battery into the disabled batteries of
+            // the boxes beside it, split evenly (upstream's `energyPushOffLoop`).
+            crate::batterybox::push_battery(host, level, generator);
+        } else if kind.as_deref().is_some_and(crate::laserrelay::is_relay) {
+            // The Energy Laser Relay moves its buffer over its linked network
+            // (`TileEntityLaserRelayEnergy.transmitEnergy`).
+            crate::laserrelay::transfer(host, level, generator);
+            // ... and publishes its exact 23-box shape once per facing (0.2.72).
+            crate::laserrelay::publish_shape(host, level, generator);
         }
-        push_generator_energy(host, level, generator);
     }
     if !later.is_empty() {
         PUSH.lock()
@@ -2117,10 +2147,11 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
     }
 }
 
-/// One generator's six neighbours: each machine beside it that takes FE in — either crusher and
-/// the atomic reconstructor — takes up to the generator's extract limit, as upstream's cables would.
-fn push_generator_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
-    let limit = u32::try_from(GENERATOR_MAX_EXTRACT).unwrap_or(0);
+/// One machine's six neighbours: each machine beside it that takes FE in — either crusher, the
+/// Atomic Reconstructor, the Powered Furnace and the Energizer — takes up to the source's
+/// extract limit, as upstream's cables would.
+fn push_machine_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], limit: i32) {
+    let limit = u32::try_from(limit).unwrap_or(0);
     for side in mod_api::Direction::ALL {
         let [dx, dy, dz] = side.normal();
         let neighbour = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
@@ -2129,6 +2160,10 @@ fn push_generator_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 
             && kind.as_deref() != Some(DOUBLE_CRUSHER)
             && kind.as_deref() != Some(RECONSTRUCTOR)
             && kind.as_deref() != Some(POWERED_FURNACE)
+            && kind.as_deref() != Some(crate::charger::ENERGIZER)
+            && !kind
+                .as_deref()
+                .is_some_and(crate::laserrelay::is_energy_relay)
         {
             continue;
         }
@@ -2146,8 +2181,28 @@ fn push_generator_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 
 }
 
 /// The block id at a position, `None` for an unknown block.
-fn block_id(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+pub(crate) fn block_id(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<String> {
     level.block(host, pos).map(|key| key.id(host))
+}
+
+/// The facing a placement context gives: the player's own look, or UP for a directional
+/// placer (`DirectionalPlaceContext.getNearestLookingDirection()` is DOWN,
+/// `horizon-world/src/level/place.rs`, `nearest_looking_direction`, and every machine here
+/// takes its opposite).
+pub(crate) fn placement_facing(context: &mod_api::PlacementContext) -> Facing {
+    match context.source {
+        mod_api::PlacementSource::Player { yaw, pitch, .. } => facing_for_placement(yaw, pitch),
+        _ => Facing::Up,
+    }
+}
+
+/// The horizontal yaw a placement context gives: the player's, or 0 for a directional placer
+/// (which carries no look, so the neutral yaw is all it can mean).
+pub(crate) fn placement_yaw(context: &mod_api::PlacementContext) -> f32 {
+    match context.source {
+        mod_api::PlacementSource::Player { yaw, .. } => yaw,
+        _ => 0.0,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2441,6 +2496,7 @@ const DOUBLE_CRUSHER_TYPE_ID: &str = "actuallyadditions:double_crusher_block_ent
 const RECONSTRUCTOR_TYPE_ID: &str = "actuallyadditions:atomic_reconstructor_block_entity";
 const POWERED_FURNACE_TYPE_ID: &str = "actuallyadditions:furnace_block_entity";
 const FARMER_TYPE_ID: &str = "actuallyadditions:farmer_block_entity";
+const DISPLAY_STAND_TYPE_ID: &str = "actuallyadditions:display_stand_block_entity";
 
 /// A compound's key for `name`. [`Compound`]'s key type is not exported, so the key is taken
 /// from a string tag's own payload: the same conversion a mod's NBT string uses.
@@ -2479,6 +2535,9 @@ const RECONSTRUCTOR_STATE_KEYS: [&str; 2] = ["energy", "pulse"];
 /// The farmer's item carries only its buffer: upstream's loot copies its
 /// `actuallyadditions:energy` component and nothing else (no area, cursor or slots).
 const FARMER_STATE_KEYS: [&str; 1] = ["energy"];
+/// The display stand's item carries only its buffer: upstream's loot copies the
+/// `actuallyadditions:energy` component (the slot's item spills as usual).
+const DISPLAY_STAND_STATE_KEYS: [&str; 1] = ["energy"];
 
 /// The machines' own items, resolved once at registration. `block_drops` runs with a read-only
 /// [`LevelHost`], which cannot name an item, so the drop is matched against the key registration
@@ -2489,11 +2548,17 @@ static DOUBLE_CRUSHER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static RECONSTRUCTOR_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static POWERED_FURNACE_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static FARMER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+static DISPLAY_STAND_ITEM: OnceLock<ItemKey> = OnceLock::new();
 
 /// Record the farmer item's key for `block_drops` (its `declare` resolves it, as the
 /// digger's pickaxe key is resolved in its own module).
 pub(crate) fn note_farmer_item(item: ItemKey) {
     let _ = FARMER_ITEM.set(item);
+}
+
+/// Record the display stand item's key for `block_drops` (`displaystand::declare` resolves it).
+pub(crate) fn note_display_stand_item(item: ItemKey) {
+    let _ = DISPLAY_STAND_ITEM.set(item);
 }
 
 /// The item key of the machine `block` names, once registration has resolved it.
@@ -2505,6 +2570,7 @@ fn machine_item(block: &str) -> Option<ItemKey> {
         RECONSTRUCTOR => RECONSTRUCTOR_ITEM.get().copied(),
         POWERED_FURNACE => POWERED_FURNACE_ITEM.get().copied(),
         crate::farmer::FARMER => FARMER_ITEM.get().copied(),
+        crate::displaystand::DISPLAY_STAND => DISPLAY_STAND_ITEM.get().copied(),
         _ => None,
     }
 }
@@ -2547,6 +2613,9 @@ pub(crate) fn on_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<
             POWERED_FURNACE_STATE_KEYS.as_slice(),
         )),
         crate::farmer::FARMER => Some((FARMER_TYPE_ID, FARMER_STATE_KEYS.as_slice())),
+        crate::displaystand::DISPLAY_STAND => {
+            Some((DISPLAY_STAND_TYPE_ID, DISPLAY_STAND_STATE_KEYS.as_slice()))
+        }
         _ => None,
     }) else {
         return Flow::Continue;
@@ -2658,6 +2727,18 @@ impl ItemPart for MachineItemPart {
                     false
                 }
             }
+            Some(crate::displaystand::DISPLAY_STAND) => {
+                let current = int(&saved, "energy");
+                let restored = crate::runtime::restored_stand(current);
+                if restored != current {
+                    if let Tag::Compound(nbt) = &mut saved {
+                        nbt.insert("energy".into(), Tag::Int(restored));
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
             _ => false,
         };
         if changed && let Tag::Compound(data) = saved {
@@ -2720,6 +2801,31 @@ pub(crate) fn declare_commands(commands: &mut Vec<Command>) {
     // exactly as `filter` stands in for the Ranged Collector's filter screen.
     commands.push(Command::op(
         "actuallyadditions ores <pos:block_pos>",
+        OPERATOR_LEVEL,
+    ));
+    // `unlink` removes one relay link from both relays: the Laser Wrench's second click
+    // toggles a link, and this is the harness route to a cleared network without one.
+    commands.push(Command::op(
+        "actuallyadditions unlink <pos:block_pos> <other:block_pos>",
+        OPERATOR_LEVEL,
+    ));
+    // `relayfilter` whitelists one item on an advanced item relay: the whitelist screen is
+    // a GUI control this port cannot show (`blocked(no-single-player-mod-screen)`), so this
+    // harness command stands in, exactly as `filter` stands in for the Ranged Collector's.
+    commands.push(Command::op(
+        "actuallyadditions relayfilter <pos:block_pos> <item:id>",
+        OPERATOR_LEVEL,
+    ));
+    // The Double Crusher's own screen (0.2.72): the mod's screen opens from this command,
+    // and its auto-split button runs the same flag flip as `autosplit` below.
+    commands.push(Command::op(
+        "actuallyadditions screen <pos:block_pos>",
+        OPERATOR_LEVEL,
+    ));
+    // The relay's live collision shape, as its block entity publishes it: the readout that
+    // proves the exact union replaced the 16-box declaration.
+    commands.push(Command::op(
+        "actuallyadditions shape <pos:block_pos>",
         OPERATOR_LEVEL,
     ));
 }
@@ -2810,6 +2916,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::press::PRESS
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
+        && kind != crate::displaystand::DISPLAY_STAND
         && kind != crate::barrel::BARREL
         && kind != crate::oil::OIL
         && kind != crate::fluid::COLLECTOR
@@ -2830,6 +2937,13 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::phantomface::PHANTOM_ITEMFACE
         && kind != crate::liquiface::PHANTOM_LIQUIFACE
         && kind != crate::energyface::PHANTOM_ENERGYFACE
+        && kind != crate::phantomworker::PHANTOM_PLACER
+        && kind != crate::phantomworker::PHANTOM_BREAKER
+        && kind != crate::redstoneface::PHANTOM_REDSTONEFACE
+        && kind != crate::charger::ENERGIZER
+        && kind != crate::charger::ENERVATOR
+        && kind != crate::batterybox::BATTERY_BOX
+        && !crate::laserrelay::is_relay(&kind)
     {
         return NO_MACHINE.to_owned();
     }
@@ -2866,6 +2980,19 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
             fuel.as_ref().map(|(item, count)| (item.as_str(), *count)),
             t,
         );
+    }
+    if let Some(relay) = crate::runtime::RelayKind::from_block_id(&kind) {
+        return match relay {
+            crate::runtime::RelayKind::Energy(tier) => {
+                crate::laserrelay::line(host, level, pos, tier, t)
+            }
+            crate::runtime::RelayKind::Item { .. } => {
+                crate::laserrelay::item_line(host, level, pos, relay, t)
+            }
+            crate::runtime::RelayKind::Fluid => {
+                crate::laserrelay::fluid_line(host, level, pos, relay, t)
+            }
+        };
     }
     let slot = |index: usize| {
         entity
@@ -2904,6 +3031,21 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         let recipe =
             crate::empowerer::matching_public(&*host, base_text.map(|(item, _)| item), &stands);
         return crate::empowerer::line(pos, &state, base_text, stands, recipe.as_ref(), t);
+    }
+    if kind == crate::displaystand::DISPLAY_STAND {
+        let held = slot(0);
+        let energy = int(&saved, "energy").clamp(0, crate::runtime::DISPLAY_STAND_CAPACITY);
+        let item = match held {
+            Some((item, count)) => format!("{item} x{count}"),
+            None => "empty".to_owned(),
+        };
+        return format!(
+            "Display Stand at {},{},{}: {item}, {energy}/{} FE, t={t}",
+            pos[0],
+            pos[1],
+            pos[2],
+            crate::runtime::DISPLAY_STAND_CAPACITY,
+        );
     }
     if kind == crate::barrel::BARREL {
         return crate::barrel::line(&*host, pos, &crate::barrel::read_barrel(&saved), t);
@@ -3074,6 +3216,54 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         let (state, reach) = crate::energyface::resolve(host, level, pos, state);
         return crate::energyface::line(pos, &state, reach, t);
     }
+    if kind == crate::redstoneface::PHANTOM_REDSTONEFACE {
+        let state = crate::phantomface::read_pf(&saved);
+        let (state, reach) = crate::redstoneface::resolve(host, level, pos, state);
+        let (weak, strong) = crate::redstoneface::read_provides(&saved);
+        return crate::redstoneface::line(pos, &state, weak, strong, reach, t);
+    }
+    if kind == crate::charger::ENERGIZER {
+        return crate::charger::line(
+            host,
+            level,
+            pos,
+            "Energizer",
+            crate::runtime::ENERGIZER_CAPACITY,
+            t,
+        );
+    }
+    if kind == crate::charger::ENERVATOR {
+        return crate::charger::line(
+            host,
+            level,
+            pos,
+            "Enervator",
+            crate::runtime::ENERVATOR_CAPACITY,
+            t,
+        );
+    }
+    if kind == crate::batterybox::BATTERY_BOX {
+        return crate::batterybox::line(host, level, pos, t);
+    }
+    if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
+    {
+        let breaker = kind == crate::phantomworker::PHANTOM_BREAKER;
+        let owned: Vec<Option<(String, u32)>> = (0..9).map(&slot).collect();
+        let texts: Vec<Option<(&str, u32)>> = owned
+            .iter()
+            .map(|entry| entry.as_ref().map(|(item, count)| (item.as_str(), *count)))
+            .collect();
+        let state = crate::phantomworker::read_pw(&saved, breaker);
+        let (state, reach) = crate::phantomworker::resolve(host, level, pos, state);
+        return crate::phantomworker::line(
+            pos,
+            &state,
+            &texts,
+            reach,
+            level.has_neighbor_signal(&*host, pos),
+            t,
+        );
+    }
     if kind == crate::collector::RANGED_COLLECTOR {
         let owned: Vec<Option<(String, u32)>> = (0..6).map(&slot).collect();
         let texts: Vec<Option<(&str, u32)>> = owned
@@ -3199,9 +3389,14 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 }
                 Some(crate::breakerplacer::BREAKER)
                 | Some(crate::breakerplacer::PLACER)
+                | Some(crate::phantomworker::PHANTOM_PLACER)
+                | Some(crate::phantomworker::PHANTOM_BREAKER)
                 | Some(crate::longbreaker::LONG_RANGE_BREAKER)
                 | Some(crate::collector::RANGED_COLLECTOR)
-                | Some(crate::digger::VERTICAL_DIGGER) => {
+                | Some(crate::digger::VERTICAL_DIGGER)
+                | Some(crate::charger::ENERGIZER)
+                | Some(crate::charger::ENERVATOR)
+                | Some(crate::batterybox::BATTERY_BOX) => {
                     crate::breakerplacer::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0))
                 }
                 _ => crate::coffee::take_block(host, *pos, u32::try_from(*slot).unwrap_or(0)),
@@ -3218,11 +3413,46 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             let line = crate::collector::filter_block(host, *pos, item);
             let _ = host.commands().feedback(Text::literal(line));
         }
+        "relayfilter" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::String(item)) = event.command.argument("item") else {
+                return Flow::Continue;
+            };
+            let line = crate::laserrelay::filter_block(host, *pos, item);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
         "ores" => {
             let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
                 return Flow::Continue;
             };
             let line = crate::digger::ores_block(host, *pos);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "unlink" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let Some(CommandArgumentValue::BlockPos(other)) = event.command.argument("other")
+            else {
+                return Flow::Continue;
+            };
+            let line = crate::laserrelay::unlink(host, *pos, *other);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "screen" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let line = request_screen(host, *pos);
+            let _ = host.commands().feedback(Text::literal(line));
+        }
+        "shape" => {
+            let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+                return Flow::Continue;
+            };
+            let line = crate::laserrelay::shape_line(host, *pos);
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,
@@ -3250,10 +3480,14 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::press::PRESS
         && kind != crate::coffee::COFFEE_MACHINE
         && kind != crate::empowerer::EMPOWERER
+        && kind != crate::displaystand::DISPLAY_STAND
         && kind != crate::lavafactory::CONTROLLER
         && kind != crate::longbreaker::LONG_RANGE_BREAKER
         && kind != crate::digger::VERTICAL_DIGGER
         && kind != crate::farmer::FARMER
+        && kind != crate::charger::ENERGIZER
+        && kind != crate::batterybox::BATTERY_BOX
+        && !crate::laserrelay::is_energy_relay(&kind)
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
     }
@@ -3338,6 +3572,172 @@ fn toggle_autosplit(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         pos[2],
         if on { "on" } else { "off" }
     )
+}
+
+// ---------------------------------------------------------------------------
+// The Double Crusher's screen (0.2.72)
+// ---------------------------------------------------------------------------
+
+/// The mod's own id: `ClientHost::mod_screen_open` takes the calling mod's id, and every mod
+/// screen's `ScreenView.id` is `mod`.
+pub(crate) const MOD_ID: &str = "actuallyadditions";
+
+/// A screen the `/actuallyadditions screen` command asked for, waiting for the client tick:
+/// the machine and the flag it opens with. A single-player window and its integrated server
+/// share one process, so the server command's request reaches the client thread here; a
+/// multiplayer client would need a payload (recorded as this slice's deviation).
+static PENDING_SCREEN: Mutex<Option<crate::runtime::CrusherScreen>> = Mutex::new(None);
+/// The open screen's state: drawn by [`screen_render`] and pressed by [`screen_press`], on the
+/// client thread only.
+static OPEN_SCREEN: Mutex<Option<crate::runtime::CrusherScreen>> = Mutex::new(None);
+/// The machine whose button the last press flipped, applied by the server's level tick with
+/// the same [`toggle_autosplit`] body the command runs.
+static PENDING_AUTOSPLIT: Mutex<Option<[i32; 3]>> = Mutex::new(None);
+
+/// The body of `/actuallyadditions screen <pos>`: read the Double Crusher there and ask the
+/// client tick to open the mod's screen for it (the carried stand-in for `CrusherScreen`).
+pub(crate) fn request_screen(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
+    let Some(level) = host.level(host.dimension()) else {
+        return NO_MACHINE.to_owned();
+    };
+    let Some(kind) = block_id(&*host, level, pos) else {
+        return NO_MACHINE.to_owned();
+    };
+    if kind != DOUBLE_CRUSHER {
+        return format!(
+            "{kind} at {},{},{} has no carried screen",
+            pos[0], pos[1], pos[2]
+        );
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        return NO_MACHINE.to_owned();
+    };
+    let Some(data) = entity.data(&*host) else {
+        return NO_MACHINE.to_owned();
+    };
+    let auto_split = read_double_crusher(&Tag::Compound(data)).auto_split;
+    if let Ok(mut pending) = PENDING_SCREEN.lock() {
+        *pending = Some(crate::runtime::CrusherScreen::new(pos, auto_split));
+    }
+    format!(
+        "screen requested for the Double Crusher at {},{},{}: auto-split {}",
+        pos[0],
+        pos[1],
+        pos[2],
+        if auto_split { "on" } else { "off" }
+    )
+}
+
+/// A client level tick: open the screen the command asked for. `mod_screen_open` is a client
+/// call, so the server command can only leave the request.
+pub(crate) fn client_tick_post(client: &mut dyn ClientHost) {
+    let request = PENDING_SCREEN
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.take());
+    let Some(request) = request else {
+        return;
+    };
+    if client.mod_screen_open(MOD_ID)
+        && let Ok(mut open) = OPEN_SCREEN.lock()
+    {
+        *open = Some(request);
+    }
+}
+
+/// A server level tick: apply a button press the screen recorded, through the command's own
+/// [`toggle_autosplit`], and answer in chat as the command does.
+pub(crate) fn apply_screen_action(host: &mut dyn ServerHost) {
+    let pending = PENDING_AUTOSPLIT
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.take());
+    let Some(pos) = pending else {
+        return;
+    };
+    let line = toggle_autosplit(host, pos);
+    let _ = host.commands().feedback(Text::literal(line));
+}
+
+/// Draws the Double Crusher's screen while it is the open mod screen: the panel and the
+/// auto-split button (upstream `CrusherScreen`'s "S" button, coloured by the flag).
+pub(crate) fn screen_render(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+    if host.mod_screen() != Some(MOD_ID) {
+        return;
+    }
+    let Ok(open) = OPEN_SCREEN.lock() else {
+        return;
+    };
+    let Some(screen) = *open else {
+        return;
+    };
+    let mouse = event.screen.mouse;
+    let draw = &mut *event.draw;
+    // The panel is the mod screen's whole layout (upstream's 176-wide crusher screen, its
+    // slot rows and the button beside them); the port shows the button and the machine it is
+    // for, and the slots stay reachable by click as before.
+    draw.fill([0.0, 0.0, 176.0, 93.0], 0xE010_1010);
+    draw.fill([8.0, 60.0, 160.0, 24.0], 0xFF30_3030);
+    let hovered = crate::runtime::screen_button_hit(crate::runtime::CRUSHER_SCREEN_BUTTON, mouse);
+    let label = Text::literal(crate::runtime::screen_button_label(screen.auto_split));
+    let _ = draw.widget_button(crate::runtime::CRUSHER_SCREEN_BUTTON, &label, true, hovered);
+    draw.text(
+        "Actually Additions: Double Crusher",
+        [28.0, 12.0],
+        0xFFFF_FFFF,
+        false,
+    );
+    draw.text(
+        crate::runtime::screen_button_label(screen.auto_split),
+        [8.0, 30.0],
+        0xFFC0_C0C0,
+        false,
+    );
+    draw.text(
+        &format!(
+            "Double Crusher at {},{},{}",
+            screen.pos[0], screen.pos[1], screen.pos[2]
+        ),
+        [8.0, 44.0],
+        0xFFC0_C0C0,
+        false,
+    );
+}
+
+/// A press over the mod screen: on the auto-split button it flips the shown flag, records the
+/// machine for the server tick and consumes the press.
+pub(crate) fn screen_press(
+    host: &dyn ClientHost,
+    event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+) -> Flow {
+    if host.mod_screen() != Some(MOD_ID) || event.button != 0 {
+        return Flow::Continue;
+    }
+    let pos = {
+        let Ok(mut open) = OPEN_SCREEN.lock() else {
+            return Flow::Continue;
+        };
+        let Some(screen) = open.as_mut() else {
+            return Flow::Continue;
+        };
+        let Some(pos) = screen.click(event.screen.mouse) else {
+            return Flow::Continue;
+        };
+        pos
+    };
+    if let Ok(mut pending) = PENDING_AUTOSPLIT.lock() {
+        *pending = Some(pos);
+    }
+    Flow::Cancel
+}
+
+/// The mod screen closed: forget its state, so the next open reads the machine afresh.
+pub(crate) fn screen_closed(host: &dyn ClientHost) {
+    if host.mod_screen() == Some(MOD_ID)
+        && let Ok(mut open) = OPEN_SCREEN.lock()
+    {
+        *open = None;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3663,7 +4063,7 @@ impl BlockPart for ReconstructorPart {
         if block != RECONSTRUCTOR {
             return None;
         }
-        let facing = facing_for_placement(event.context.yaw, event.context.pitch);
+        let facing = placement_facing(event.context);
         Some(Some(level.block_state_id(&format!(
             "{block}[facing={}]",
             facing.name()
@@ -4018,8 +4418,8 @@ mod tests {
         declare_commands(&mut commands);
         assert_eq!(
             commands.len(),
-            7,
-            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill, its output take, the Ranged Collector's filter and the Vertical Digger's ore-only toggle"
+            11,
+            "info, charge, the auto-split toggle, the Coffee Machine's fluid fill, its output take, the Ranged Collector's filter, the Vertical Digger's ore-only toggle, the Energy Laser Relay unlink, the advanced Item Laser Relay's filter, the Double Crusher's screen and the relay shape readout"
         );
         assert_eq!(
             commands[5].usage, "actuallyadditions filter <pos:block_pos> <item:id>",
@@ -4058,6 +4458,16 @@ mod tests {
             "the Coffee Machine's real fluid-capability fill (0.2.19)"
         );
         assert_eq!(commands[3].level, OPERATOR_LEVEL);
+        assert_eq!(
+            commands[9].usage, "actuallyadditions screen <pos:block_pos>",
+            "the Double Crusher's own screen (0.2.72): the row blocked at 7ec3f5b"
+        );
+        assert_eq!(commands[9].level, OPERATOR_LEVEL);
+        assert_eq!(
+            commands[10].usage, "actuallyadditions shape <pos:block_pos>",
+            "the relay's live collision boxes, published by its block entity (0.2.72)"
+        );
+        assert_eq!(commands[10].level, OPERATOR_LEVEL);
     }
 
     #[test]

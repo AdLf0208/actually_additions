@@ -1,0 +1,18 @@
+{
+  "category": "misc",
+  "key": {
+    "C": "actuallyadditions:advanced_coil",
+    "I": "actuallyadditions:enori_crystal",
+    "R": "actuallyadditions:restonia_crystal"
+  },
+  "pattern": [
+    " R ",
+    "ICI",
+    "III"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:single_battery"
+  },
+  "type": "minecraft:crafting_shaped"
+}

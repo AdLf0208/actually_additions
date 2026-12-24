@@ -96,6 +96,7 @@ pub fn player_container() -> ModContainer {
         inputs: vec![0],
         outputs: Vec::new(),
         menu: None,
+        facing: None,
     }
 }
 
@@ -108,6 +109,7 @@ pub fn player_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
+        facing: None,
     }
 }
 

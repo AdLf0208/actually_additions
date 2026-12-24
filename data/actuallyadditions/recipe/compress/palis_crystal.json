@@ -1,0 +1,16 @@
+{
+  "category": "misc",
+  "key": {
+    "x": "actuallyadditions:palis_crystal_shard"
+  },
+  "pattern": [
+    "xxx",
+    "xxx",
+    "xxx"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:palis_crystal"
+  },
+  "type": "minecraft:crafting_shaped"
+}

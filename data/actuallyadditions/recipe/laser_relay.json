@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "key": {
+    "B": "#c:storage_blocks/redstone",
+    "C": "actuallyadditions:advanced_coil",
+    "O": "#c:obsidians",
+    "R": "actuallyadditions:restonia_crystal"
+  },
+  "pattern": [
+    "OBO",
+    "RCR",
+    "OBO"
+  ],
+  "result": {
+    "count": 4,
+    "id": "actuallyadditions:laser_relay"
+  },
+  "type": "minecraft:crafting_shaped"
+}

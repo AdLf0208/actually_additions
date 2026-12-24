@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:empowered_emeradic_crystal_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "actuallyadditions:empowered_emeradic_crystal"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

@@ -114,6 +114,7 @@ pub fn phantom_container() -> ModContainer {
         inputs: vec![0],
         outputs: Vec::new(),
         menu: None,
+        facing: None,
     }
 }
 
@@ -544,6 +545,9 @@ pub(crate) fn on_right_click_block(
     if kind == PHANTOM_ITEMFACE
         || kind == crate::liquiface::PHANTOM_LIQUIFACE
         || kind == crate::energyface::PHANTOM_ENERGYFACE
+        || kind == crate::phantomworker::PHANTOM_PLACER
+        || kind == crate::phantomworker::PHANTOM_BREAKER
+        || kind == crate::redstoneface::PHANTOM_REDSTONEFACE
     {
         return Flow::Continue;
     }
@@ -569,6 +573,9 @@ fn connector_use_on(
     if kind == PHANTOM_ITEMFACE
         || kind == crate::liquiface::PHANTOM_LIQUIFACE
         || kind == crate::energyface::PHANTOM_ENERGYFACE
+        || kind == crate::phantomworker::PHANTOM_PLACER
+        || kind == crate::phantomworker::PHANTOM_BREAKER
+        || kind == crate::redstoneface::PHANTOM_REDSTONEFACE
     {
         return pass_to_face(
             host,

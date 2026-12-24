@@ -107,6 +107,7 @@ pub fn battery() -> ModEnergyBuffer {
         max_extract: OIL_GENERATOR_MAX_EXTRACT,
         insert_faces: [false; 6],
         extract_faces: [true; 6],
+        facing: None,
     }
 }
 

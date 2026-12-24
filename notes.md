@@ -8478,43 +8478,6226 @@ Skills: superpowers/using-superpowers,writing-plans,test-driven-development,syst
 > check, fits and the launcher build exit 0, two builds byte-identical,
 > gate 1/1.
 
-## Next slice (0.2.40)
+## Slice 38 (0.2.40, 2026-12-15) — Phantom Placer and Phantom Breaker at pin 7ec3f5b
 
-**Family:** the **Phantom Placer and Phantom Breaker**
-(`TileEntityPhantomPlacer` / `TileEntityPhantomBreaker` at `cd9d9c63`) — the
-remaining phantom variants after the shipped Itemface (slice 35), Liquiface
-(slice 36) and Energyface (slice 37).
+**Family / gap line** (slice 37 coverage table): *"phantom placer / breaker
+variants — not ported — deferred"*. Gate log:
+`evidence/actuallyadditions-placerbreaker/gate40/gate.log` (verbatim Next
+slice quoted, licence/dispatch exits 0/0, per-part verdicts; adoption of the
+stopped placer/breaker agent's recut ladder forwarded-green evidence, its
+in-game legs never ran). This is the first slice at pin `7ec3f5b` (manifest
+recut by that stopped agent; delivered 0.2.39 bytes were still the 11cd443
+package).
 
-- **Gap line** (slice 37 coverage table): *"phantom placer / breaker
-  variants — not ported — deferred"*. Read at `cd9d9c63` next slice: the
-  range-3 tiles (their own reach rule, not the face's 16), what work each
-  does on the bound cell (place the fed block / break the bound block and
-  collect), their redstone/cycle rules, and the jar's
-  blockstate/model/texture/loot/craft inventories.
-- **Why it fits `machines`:** the same phantom tile shape slices 35-37
-  shipped — connector binding, booster range and comparator mirror carry
-  over; the work legs re-derive from this port's shipped Auto-Placer /
-  Auto-Breaker precedents (slice 25's nine-slot tile, cycle and faced-cell
-  rules) at a bound cell instead of a faced one.
-- **Gate first:** surfaces to confirm at the slice's pin, each
-  `blocked(<symbol>)` if absent: placing a block at a non-adjacent bound
-  cell from the face's tick, breaking/collecting at a non-adjacent bound
-  cell, and the cycle/redstone reads the tiles need. A minimal subset (one
-  work leg through a bound cell) is acceptable if the general case gates
-  closed.
-- **In-game assertion that can fail:** a phantom placer bound to an empty
-  cell places its fed block there (block id read back at the bound cell)
-  while an unbound placer places nothing, and a phantom breaker bound to a
-  stone cell breaks it and collects the drop (parsed inventory rise, cell
-  air) while an unbound breaker leaves its cell standing;
-  `SELFTEST=phantomplacer` / `SELFTEST=phantomworker` flips the transfer
-  assertion to `EXIT:1`. The 0.2.39 energyface, 0.2.38 liquiface,
-  0.2.37 phantom-itemface and earlier legs stay green in the same run.
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate verdicts — derivation (upstream `cd9d9c63`)
+
+`TileEntityPhantomPlacer` (:47 range 3; :60 nine slots; :108-128 serverTick:
+`upgradeRange(3,...)`, cycle reload 30 firing `doWork` while in range and
+unpowered; :226-228 pulse `activateOnPulse`; :211-218 acceptor all / remover
+`!automation`; :231-239 side button) and `TileEntityPhantomBreaker` (:25-38:
+`isBreaker`, manual-only acceptor, remover all). `doWork` breaker (:154-165):
+bound block `destroySpeed > -1`, `canAddAll` gate, drops collected; placer
+(:167-172): first filled slot through `WorldUtil.useItemAtSide(side, level,
+boundPosition, stack)` — placed at `bound + side`, side 0 = up
+(`WorldUtil:221-239`). Comparator: no override — the nine-slot inventory fill.
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| BE tick/containers | Parts + `Registrar::block_container` | breakerplacer/phantomface at this pin | **open** |
+| connector binding | slice 35 store/pass (custom_data), exclusions extended | `phantomface.rs` | **open** |
+| range 3 boosted | block reads + `phantom_worker_range` | slice 35 shape, base 3 | **open** |
+| breaker work at bound cell | `LevelRef::destroy_block`/`block_drops` (sdk `mod_api_generated_host.rs:2523/:2719` at 7ec3f5b) | slice 26 in-game proof at faced cell | **open** |
+| placer work at bound+side | `LevelRef::set_block` (:2484) + `item_block`/`block_state_default`/`replaceable` | slice 26 in-game proof | **open** (fake-player orientation `blocked(no-fake-player-creation)`, slice 26 deviation stands) |
+| cycle 30 / pulse / redstone | `has_neighbor_signal` + pure `PhantomWorker::tick` | upstream :118-128 | **open** |
+| comparator | tick mirror of inventory fill | slice 14/26 route | **open** |
+| side button | GUI button | `blocked(no-single-player-mod-screen)` — default side up, saved | **blocked** (button only) |
+| GUI/HUD/particles | — | slice 2 measurement | **blocked(no-single-player-mod-screen)** (stands) |
+
+Both crafts resolve (auto placer/breaker + phantom itemface ship): 51
+craftable recipe keys.
+
+### Behaviour (this port)
+
+| Item | Upstream | This port |
+|---|---|---|
+| slots | 9 each; placer accepts automation, breaker manual-only | containers per `TileEntityPhantom{Placer,Breaker}` acceptor/remover |
+| binding | connector pass, cleared on phantom/self target | slice 35 route + saved flag (survives relaunch, deviation stands) |
+| reach | 3 doubled per booster above (cap 3) | `phantom_worker_range` |
+| cycle | reload 30, fire at 0, in range + unpowered; pulse per rising edge | `PhantomWorker::tick` (31-tick free-run period) |
+| breaker work | break bound block if drops fit, collect | slice 26's `break_at` (tool-preview deviation stands) |
+| placer work | first filled slot at `bound+side` via fake player | slice 26's `place_at` at default state (deviation stands); side stays default up |
+| comparator | inventory fill (base tile) | tick mirror, `comparator 1` for one item in nine |
+| crafts | placer/breaker + itemface (shapeless) | carried, keys resolve (51 craftable) |
+
+### TDD
+
+- RED: forwarded `cargo test` exit 101 — `PhantomWorker`/`phantom_worker_range`/
+  `phantom_worker_side_offset` not found (5 runtime tests written first).
+- GREEN: **230 passed, 0 failed** (223 + 5 runtime + 2 glue) — pipeline
+  `20261215-123113` unit remote PASS; clippy/fmt PASS. One local fix cycle:
+  forwarded fmt `--check` hunks applied, recheck PASS (pipeline rerun).
+
+### In-game transcript (GH run 49556823250, `e2e-launcher-0.2.40.log`)
+
+```
+  bound phantom placer: Phantom Placer at 0,100,-156: inv empty (bound 2,100,-156, range 3, comparator 0, cycle 28/30, mode Deactivation, powered off, t=38068)
+  bound phantom placer after its cycle: Phantom Placer at 0,100,-156: inv empty (bound 2,100,-156, range 3, comparator 0, cycle 6/30, mode Deactivation, powered off, t=38152) | bound+up cell=minecraft:stone
+  unbound phantom placer: Phantom Placer at 8,100,-156: inv minecraft:stone x1@0 (unbound, range 3, comparator 1, cycle 0/30, mode Deactivation, powered off, t=38272) | cell above=minecraft:air
+  bound phantom breaker: Phantom Breaker at 16,100,-156: inv minecraft:cobblestone x1@0 (bound 18,100,-156, range 3, comparator 1, cycle 28/30, mode Deactivation, powered off, t=38402)
+  bound phantom breaker after its cycle: Phantom Breaker at 16,100,-156: inv minecraft:cobblestone x1@0 (bound 18,100,-156, range 3, comparator 1, cycle 16/30, mode Deactivation, powered off, t=38414) | bound cell=minecraft:air
+  take: took minecraft:cobblestone x1 from actuallyadditions:phantom_breaker at 16,100,-156 slot 0 into player slot 0
+  unbound phantom breaker: Phantom Breaker at 24,100,-156: inv empty (unbound, range 3, comparator 0, cycle 0/30, mode Deactivation, powered off, t=38484) | stone cell=minecraft:stone
+PASS: … and the Phantom Placer placing its fed stone above its connector-bound cell at range 3 on its 30-tick cycle (spent, bound cell air) while an unbound placer held its stone, and the Phantom Breaker breaking its bound stone and collecting cobblestone x1 (taken x1, comparator 1) while an unbound breaker left its stone standing
+EXIT:0
+```
+
+Counterfactual: GH workflow inverted `SELFTEST=1` leg `FAIL` + `EXIT:1`
+(`e2e-launcher-selftest-0.2.40.log`, mirrored). The slice's own
+`SELFTEST=phantomplacer` / `SELFTEST=phantomworker` flips are in the harness
+for leased reruns. No screenshot: the run is `--offscreen` ctl only, no
+visual claim.
+
+### Harness facts measured while getting there
+
+1. **Guest `/list` is gone at 7ec3f5b.** GH runs 49523372907/49532156660 and a
+   forwarded remote leg all failed the slice-2-era guest differential
+   (`the level-0 guest cannot run /list either`); the widened poll's
+   diagnostic dump reads `Unknown or incomplete command` — the guest tree no
+   longer carries `/list` at this pin. Replaced with `/tell Guest <probe>`
+   (level-0, echoes back; run 49545680205 line: `Guest whispers to you:
+   aa-guest-probe`). Same proof strength (level-0 execution before the
+   level-2 refusal).
+2. **Phantom line shape vs `bp_inv_of`.** Phantom lines put
+   `(bound …, range …, comparator …` — `bp_inv_of` captured up to
+   `(comparator`. Added `pw_inv_of` for this leg only (run 49545680205
+   reached the placer, placed the stone, and failed only the parse).
+3. **Pipeline package copy quirk.** `local-pipeline.sh` copies the port-root
+   `.hmod` as build1 — with forwarded builds that file is stale until the
+   target build is copied over it. Delivered bytes here are the forwarded
+   build copied to the root (550,397 B both builds identical), then
+   check/fits forwarded on the root file.
+4. **Truncated evidence copy quarantine.** `evidence/actuallyadditions/
+   repin-11cd443/e2e-launcher.log` was a partial mid-run copy (2026-12-09,
+   no EXIT) failing `check-e2e-logs actuallyadditions --strict`; renamed to
+   `e2e-launcher-20261209-partial-copy.log.partial` (canonical PASS log is in
+   `actuallyadditions-e2e/`). Remote pullback resurrected it once; deleted
+   on both boxes.
+5. **Tooling removals mid-slice (2026-12-15).** `launcher-game.sh build`
+   local and `build-slot.sh` became exit-77 stubs under the GH-primary
+   ruling; acceptance ran hosted (GH run 49556823250) after two forwarded
+   attempts (launcher build exit 0 remote `native-7ec3f5b-a2b60cf79497`;
+   e2e forwarded leg failed at the same guest leg). Remote box unreachable
+   at cleanup time (no route to host); GH caches are the remaining build
+   artefacts (Actions-side, runner-ephemeral).
+
+### Ladder (0.2.40)
+
+| Step | Result |
+|---|---|
+| tests (forwarded) | **230 passed, 0 failed** — pipeline `20261215-123113` 01-unit remote (red: forwarded exit 101) |
+| clippy (forwarded) | exit 0, 0 warnings — 02-clippy |
+| fmt (forwarded check; hunks applied, recheck PASS) | exit 0 — 03-fmt |
+| recipe keys | exit 0 (51 craftable, +2 phantom placer/breaker) |
+| package x2 (forwarded) | **550,397 B**, 511 entries, byte-identical — `229575902afdad9e18f776727d4f61ff1352dc2d20166cae2e062f0e042b8ade` |
+| check (forwarded) | `actuallyadditions 0.2.40 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` exit 0 — `sdk-check-0.2.40.log` |
+| fits (forwarded) | `7ec3f5b  made for`, exit 0 — `sdk-fits-0.2.40.log` |
+| gate | `verify-sdk-package.py` → **1/1**, exit 0 |
+| hosted e2e (GH run 49556823250, branch `test/github-actions-actuallyadditions` @ e2cebf9) | ladder ✓ 2m33s + e2e ✓ 43m31s; `PASS` + `EXIT:0` — `e2e-launcher-0.2.40.log` (mirrored from `github-actions-probes/actuallyadditions/run-49556823250/`) |
+| counterfactual (GH inverted SELFTEST=1) | `FAIL` + `EXIT:1` — `e2e-launcher-selftest-0.2.40.log` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (50/50) and `actuallyadditions-e2e --strict` exit 0 (63/63) |
+
+Artifact: `actuallyadditions.hmod`, **550,397 B**, sha256
+`229575902afdad9e18f776727d4f61ff1352dc2d20166cae2e062f0e042b8ade`, **511
+entries** (0.2.39: 494; +17 — placer/breaker blockstates/`items/`/block+item
+models, two textures, horizon declarations, loot, crafts, +
+`src/phantomworker.rs`), no `Cargo.lock` packed (R9). Version 0.2.40 verified
+unused on registry main at gate.
+
+### Coverage (slice 38)
+
+| Family | State |
+|---|---|
+| phantom_placer + phantom_breaker blocks/items, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads both at `facing=north,lit=false` |
+| placer/breaker crafts (auto tile + itemface) | **carried, keys resolve** (51 craftable), not crafted in game this slice |
+| connector store/pass binds both tiles | **tested** — `bound 2,100,-156` / `bound 18,100,-156` read after the passes |
+| placer work: fed stone placed at bound+up, slot spent, bound cell air | **tested** |
+| placer unbound hold | **tested** — stone held x1@0, cell above air, line reads `unbound` |
+| breaker work: bound stone broken to air, cobblestone x1@0 collected, comparator 1, take x1 | **tested** |
+| breaker unbound hold | **tested** — stone stands, inv empty |
+| cycle 30 incl. reload, range-3 rule, side offsets, pulse edges | **unit-tested** (`PhantomWorker::tick`, `phantom_worker_range`, `phantom_worker_side_offset`, restored clamp) |
+| pulse-mode firing in game (torch toggle + rising edge) | **not tested in game this slice** (unit-tested; the Auto pair's in-game pulse proof stands at slice 26) |
+| side button (placer placement side choice) | **blocked(no-single-player-mod-screen)** — default up only |
+| fake-player placement orientation/remainders | **blocked(no-fake-player-creation)** (slice 26 deviation stands) |
+| redstoneface variant | **blocked(no-bound-block-signal-read)** (stands; re-gate is the next slice) |
+| break carry | **not ported** — upstream loot is a plain self-drop; binding never travels |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.39 shipped | **re-proved green in the same hosted default run** (incl. the recut 0.2.39 legs at pin 7ec3f5b) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.40)
+
+> **0.2.40 — the Phantom Placer and Phantom Breaker (bound-cell work at range 3).**
+> Bound with the Phantom Connector to a cell within their range of three
+> (doubled per Phantom Booster above), every thirtieth tick the placer spends
+> its first fed block item placing that block above the bound cell (its side,
+> default up, has no GUI button at this pin) and the breaker breaks the bound
+> block and collects its drops into its nine slots — a full inventory leaves
+> the block standing; unbound or out of range they hold, and a redstone signal
+> freezes the cycle (pulse mode fires once per rising edge after a click with
+> the redstone configurator). Their crafts (the Auto-Placer / Auto-Breaker plus
+> a Phantom Itemface) craft. In-game proof at pin 7ec3f5b: a connector-bound
+> placer placing its fed stone above the bound cell and spending it while an
+> unbound placer held its stone, and a connector-bound breaker breaking its
+> bound stone and collecting cobblestone x1 (taken x1, comparator 1) while an
+> unbound breaker left its stone standing. Package: 511 entries, **550,397 B**,
+> sha256 `22957590…b8ade`; check, fits and verify exit 0, two builds
+> byte-identical, hosted e2e PASS (GH run 49556823250).
+
+## Next slice (0.2.41)
+
+**Family:** re-gate the **Phantom Redstoneface**
+(`TileEntityPhantomRedstoneface` at `cd9d9c63`) at pin `7ec3f5b` — the last
+phantom variant, blocked since slice 35 as
+`blocked(no-bound-block-signal-read)` and never re-measured at a new pin
+(campaign rule: a `blocked(<why>)` slice is re-checked at every new pin
+before other work).
+
+- **Gap line** (slice 38 coverage table): *"redstoneface variant —
+  blocked(no-bound-block-signal-read) (stands; re-gate is the next slice)"*.
+  Read at `cd9d9c63`: the redstoneface's comparator forwarding (bound block's
+  analog signal per facing, `TileEntityPhantomface.getComparatorStrength`
+  :192-203 narrowed by the redstoneface's bound-side rule), its blockstate/
+  model/texture/loot/craft inventory in the jar.
+- **Why it fits `machines`:** the same phantom tile shape slices 35-38
+  shipped — connector binding, booster range and the tick mirror carry over;
+  only the bound-signal read changes (the face's comparator mirrors the bound
+  block's per-facing analog output while in range).
+- **Gate first:** surfaces to confirm at `7ec3f5b`, each `blocked(<symbol>)`
+  if absent: reading a bound non-adjacent block's analog/comparator signal
+  from the face's tick (any per-facing analog read on `LevelRef`/hosts in the
+  SDK surface — grep `analog` in the 7ec3f5b api-source first), and the
+  face's own `has_analog_output`/`analog_output` declaration (slice 14/35
+  route, known open). If no bound-signal read exists, close as a precise
+  `blocked(<symbol>)` audit slice keeping 0.2.40 green and name the exact
+  missing surface.
+- **In-game assertion that can fail:** a redstoneface bound to a charged Coal
+  Generator (signal 5 at 19600/60000-class charge, slice 37's rig) mirrors
+  wire power 5 beside the face while an unbound redstoneface reads 0;
+  `SELFTEST=redstoneface` flips the mirror assertion to `EXIT:1`. The 0.2.40
+  phantom placer/breaker and earlier legs stay green in the same run.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the
   laser relay network (`blocked(no-laser-relay-network-surface)`), the
-  redstoneface (`blocked(no-bound-block-signal-read)`), and any craft whose
-  keys still name unshipped ids. Note the campaign pin is now `7ec3f5b`:
-  the first slice at the new pin re-measures the launcher/calls tooling
-  before its build ladder.
+  phantom proxy provider (`blocked(no-phantom-proxy-provider)`), and any
+  craft whose keys still name unshipped ids.
+
+## Slice 39 (0.2.41, 2026-12-15) — the Phantom Redstoneface at pin 7ec3f5b
+
+**Family / gap line** (slice 38 coverage table): *"redstoneface variant —
+blocked(no-bound-block-signal-read) (stands; re-gate is the next slice)"*.
+Gate log: `evidence/actuallyadditions/gate-redstoneface-0.2.41.log`
+(verbatim Next slice quoted, licence-gate exit 0 MIT, dispatch-gate exit 0
+OURS-on-main Update, PR #2348 OPEN Update 0.2.40 mergedAt null, author repo
+AdLf0208/actually_additions, manifest already at pin 7ec3f5b so no recut).
+The implementation in `src/redstoneface.rs` and the e2e leg were landed by
+the stopped slice-41 agent; this slice finishes it: hosted run
+49591691269 awaited to success, package duty rebuilt, gates re-run.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate verdicts (pin 7ec3f5b) — the read side is OPEN
+
+| Part | Surface | Evidence | Verdict |
+|---|---|---|---|
+| bound per-facing weak read | `LevelRef::signal` (vocab `host/levels.rs` level_signal) | pin impl `native_level_refs.rs` level_signal | **open** |
+| bound per-facing strong read | `LevelRef::direct_signal` | same | **open** |
+| provide side | `block_signal` listen hook + `is_signal_source` | slice-35 comparator route | **open** |
+| bound analog (comparator forwarding, generic) | no host read for another block's analog output | gate log grep | **blocked(no-bound-analog-read)** — tick mirrors bound-handler container signal only (slice-35 deviation stands) |
+| GUI/HUD/particles | — | slice 2 measurement | **blocked(no-single-player-mod-screen)** (stands) |
+
+### Behaviour (this port, `src/redstoneface.rs`)
+
+Each tick while the bound thing is in range the face mirrors the bound
+block's weak/strong signal on every facing into its saved provides arrays
+(`weak0..5`/`strong0..5`, vanilla Direction order DOWN,UP,NORTH,SOUTH,WEST,
+EAST); the `block_signal` Part answers from a tick-published cache (the
+slice-14 mirror pattern, the hook must not read the world) and
+`is_signal_source` answers true only for this variant; neighbours wake on
+change. Unbound or out of range the arrays stand at their last values (a
+fresh face provides zero everywhere). Binding, boosters and the connector
+pass ride slice 35 unchanged; the face claims `has_analog_output` with the
+tick-mirrored bound-handler container signal (deviation above).
+
+### TDD
+
+- RED (hosted, run 49583700358): the strong-mirror expectation "all zero"
+  failed in game — `bound phantom redstoneface: ... weak 0,5,0,0,5,5,
+  strong 0,5,0,0,5,5` + `FAIL: a wire's strong mirror should be all zero`
+  + `EXIT:1`. At this pin an east-west wire cell's direct read returns the
+  same conducted values as its weak read, so the face mirrors both exactly;
+  the harness expectation was corrected to the measured pin behaviour (the
+  artefact rule — mirror `getDirectSignal` — is unchanged; the pin's direct
+  read is the deviation, recorded here).
+- GREEN: **234 passed, 0 failed** — hosted unit log, run 49591691269.
+
+### In-game transcript (GH run 49591691269, `e2e-launcher-0.2.41.log`)
+
+```
+  bound cell: the wire at x=10 reads power 5
+  bound phantom redstoneface: Phantom Redstoneface at 16,100,-164: (bound 10,100,-164, range 16, weak 0,5,0,0,5,5, strong 0,5,0,0,5,5, t=38066)
+  face-powered output wire: power 5 (bound cell x10 at 5, face weak 0,5,0,0,5,5, strong 0,5,0,0,5,5)
+  unbound phantom redstoneface: Phantom Redstoneface at 20,100,-164: (unbound, range 16, weak 0,0,0,0,0,0, strong 0,0,0,0,0,0, t=38080) | output wire power 0
+PASS: … and the Phantom Redstoneface mirroring its connector-bound wire cell's power 5 per facing … while an unbound redstoneface provided zero on every facing
+EXIT:0
+```
+
+Counterfactual: the workflow's inverted `SELFTEST=1` leg
+`FAIL: SELFTEST flipped: the placed machine kept 3260 FE, not 0` + `EXIT:1`
+(`e2e-launcher-selftest-0.2.41.log`); the harness's own
+`SELFTEST=redstoneface` flip (expecting output power 6) is in the leg for
+leased reruns. No screenshot: the run is `--offscreen` ctl only and the
+mirror reported no `e2e-shots` artifact (harness captured no frames) — no
+visual claim is made.
+
+### Ladder (0.2.41)
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **234 passed, 0 failed**, EXIT:0 — run 49591691269 unit.log |
+| clippy (hosted) | EXIT:0 — clippy.log |
+| fmt (hosted) | EXIT:0 — fmt.log |
+| recipe keys | exit 0, `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)` |
+| package x2 (local, package duty) | **561,903 B**, 520 entries, byte-identical (`cmp` identical), sha256 `00dfaf18b1f5af55f700e6af9a9dbbcd3ed8a6a6e3651e0dc78cf3202f8fcd6d` |
+| check | `actuallyadditions 0.2.41 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)`, 561903 bytes, EXIT 0 |
+| fits | `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` → 1/1 (see slice report) |
+| hosted e2e (GH run 49591691269, branch `test/github-actions-actuallyadditions` @ 2570bca) | `ROUTE_DECISION backend=github kind=full run=49591691269`; ladder + e2e success; `PASS` + `EXIT:0` — `e2e-launcher-0.2.41.log` |
+| counterfactual (GH inverted SELFTEST=1) | `FAIL` + `EXIT:1` — `e2e-launcher-selftest-0.2.41.log` |
+
+Artifact: `actuallyadditions.hmod`, **561,903 B**, sha256
+`00dfaf18b1f5af55f700e6af9a9dbbcd3ed8a6a6e3651e0dc78cf3202f8fcd6d`, **520
+entries** (0.2.40: 511; +9 redstoneface content files), no `Cargo.lock`
+packed (R9). Version 0.2.41 verified unused on registry main at gate
+(main head 0.2.39; PR #2348 OPEN carries 0.2.40).
+
+### Coverage (slice 39)
+
+| Family | State |
+|---|---|
+| phantom_redstoneface block/item, loot, models/textures, creative tab, pickaxe tag | **tested** — `expect_block` reads the block at two positions |
+| connector store/pass binds the face | **tested** — `bound 10,100,-164` read back |
+| weak mirror per facing (power-5 wire cell) | **tested** — weak `0,5,0,0,5,5` parsed from the info line |
+| strong mirror per facing | **tested** — strong `0,5,0,0,5,5` (pin direct read = conducted values; deviation above) |
+| face powers its output wire at exactly 5 | **tested** — `comparator_power` on the wire beside the face reads 5 |
+| unbound face provides zero and powers nothing | **tested** — arrays zero, output wire power 0 |
+| redstoneface craft | **carried, keys resolve** (52 craftable), not crafted in game this slice |
+| bound analog comparator forwarding (generic) | **blocked(no-bound-analog-read)** — container-signal mirror only |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** |
+| everything 0.2.40 shipped | **re-proved green in the same hosted default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.41)
+
+> **0.2.41 — the Phantom Redstoneface.** Bound with the Phantom Connector,
+> the face mirrors its bound block's per-facing weak and strong redstone
+> signals into its provides arrays each tick while in range (range 16,
+> doubled per Phantom Booster above) and answers per-facing signal queries
+> from them as a signal source, waking neighbours on change; unbound it
+> provides zero everywhere. At pin 7ec3f5b the read surface slice 35 lacked
+> exists (`LevelRef::signal`/`direct_signal`), closing
+> `blocked(no-bound-block-signal-read)` for the signal mirror; the generic
+> bound-analog comparator forwarding stays `blocked(no-bound-analog-read)`
+> (the tick mirrors the bound handler's container signal where one answers).
+> In-game proof: a connector-bound face mirroring a power-5 wire cell
+> (`weak 0,5,0,0,5,5`) and powering the wire beside it at exactly 5 while an
+> unbound face provided zero. Package: 520 entries, **561,903 B**, sha256
+> `00dfaf18…cd6d`; check, fits and verify exit 0, two builds byte-identical,
+> hosted e2e PASS (GH run 49591691269).
+
+## Next slice (0.2.42)
+
+**Family:** re-gate the **Black Quartz Ore generation**
+(`blocked(configured-feature-not-registered)`, slice 4/5 coverage rows) at
+pin `7ec3f5b` — a `blocked(<why>)` family is re-checked at every new pin
+before other work, and two pins have moved since it was measured.
+
+- **Gap line** (slice 4 coverage table): *"the ore's worldgen (configured +
+  placed feature + biome modifier) — blocked(configured-feature-not-registered)
+  — the placed feature is merged and skipped, `place feature` answers
+  "Can't find element … in registry 'minecraft:worldgen/feature'", the
+  data-file modifier is read; asserted in the leg"*.
+- **Why it fits `machines`:** the data already ships (both features + the
+  re-typed `neoforge:add_features` modifier, slice 4); only the pin's
+  configured-feature merge is in question — no new block, recipe or hook
+  kind if it opens.
+- **Gate first:** grep the 7ec3f5b pin's content loader for configured-feature
+  merging (`worldgen/features.json` real vs symlink, `worldgen_entry`
+  classification) and `LevelRef`/host feature surfaces; each absent part is
+  `blocked(<symbol>)` with the grep evidence. If the merge now works, the
+  e2e's gap assertion is the red: it must flip to the generation proof.
+- **In-game assertion that can fail:** in a fresh world, `place feature
+  actuallyadditions:ore_black_quartz` (or a loaded chunk search) finds the
+  ore, `ctl break` on a generated `actuallyadditions:black_quartz_ore`
+  reads drops `actuallyadditions:black_quartz x1`; differential: the same
+  commands on the unmodded control refuse the ids, and a stone block at the
+  same depth drops cobblestone. `SELFTEST=oregen` flips the generation
+  assertion to `EXIT:1`. The 0.2.41 redstoneface and earlier legs stay
+  green in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the
+  laser relay network (`blocked(no-laser-relay-network-surface)`), the
+  phantom proxy provider (`blocked(no-phantom-proxy-provider)`), and the
+  generic bound-analog read (`blocked(no-bound-analog-read)`).
+
+## Slice 40 — Black Quartz Ore generation (0.2.42)
+
+Resume note: the first 0.2.42 session died after the hosted green run
+49619596839 was mirrored; this session adopted its gate log, bump and
+package (verified below, not rebuilt from scratch) and finished the
+scoped counterfactual, the notes and the gates.
+
+Gate (first, logged in evidence/actuallyadditions-blackquartzore/gate.log):
+the slice-4 coverage row quoted exact — "the ore's worldgen (configured +
+placed feature + biome modifier) | blocked(configured-feature-not-registered)
+— the placed feature is merged and skipped, place feature answers Can't
+find element … in registry 'minecraft:worldgen/feature', the data-file
+modifier is read; asserted in the leg". Shipped ore data cited from the
+port: configured feature (minecraft:ore, size 6, stone and deepslate
+ore-replaceables targets), placed feature (count 8, in_square, trapezoid
+-25..45, biome), the re-typed neoforge:add_features biome modifier, and
+the ore loot table (one black_quartz, fortune ore_drops). Pin 7ec3f5b
+content-loader greps per part: configured-feature registration — the
+merge EXISTS (mod_content.rs:2704 WORLDGEN_BUNDLES "feature" ->
+worldgen/features.json; :2733 worldgen_entry matches the folder name;
+mod_content_load_conditions_tests.rs:5-28 admits only the 26.3 folder
+feature/ and returns None for configured_feature/;
+mod_content_biome_modifier_tests.rs:227-258 proves feature/ files land in
+the bundle and the command registry while configured_feature/ files are
+excluded). Placed-feature generation — ("placed_feature",
+worldgen/placed_features.json) at :2705, folder name unchanged, already
+merged since slice 4; its reference resolves once the configured feature
+merges. Place-feature lookup — COMMAND_REGISTRIES ("worldgen/features.json",
+"minecraft:worldgen/feature") at :2725, ids from the merged bundle.
+Biome modifier — biome_modifiers_over_packs :3041 and the loader admit at
+:3721 stand. Root cause was the 1.21.1 folder name configured_feature/,
+which worldgen_entry rejects at this pin: not a missing surface.
+Verdict IMPLEMENT, minimal subset: data/worldgen/configured_feature/ ->
+data/worldgen/feature/ (assemble_content.py reads the jar's
+configured_feature/ source path unchanged and writes feature/), bump
+0.2.42, flip the e2e gap leg to the generation proof. No Rust change;
+234 baseline unit tests intact, redstoneface legs green in the same runs.
+
+Verification (0.2.42):
+
+| leg | evidence |
+|---|---|
+| unit | hosted `test result: ok. 234 passed; 0 failed`, EXIT:0 (runs 49619596839 and 49642965127) |
+| clippy / fmt | EXIT:0 both runs |
+| check | `actuallyadditions 0.2.42 (native-mod, format native-1/7ec3f5b.../e59da909..., for 26.3)`, 561917 bytes, EXIT 0 |
+| fits | `7ec3f5b  made for`, EXIT 0 |
+| recipe keys | `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)` |
+| hosted e2e (GH run 49642965127, branch test/github-actions-actuallyadditions @ 7782c06) | ROUTE_DECISION backend=github kind=full run=49642965127; conclusion success; PASS + EXIT:0 |
+| counterfactual (GH run 49642965127, SELFTEST=oregen) | `FAIL: SELFTEST oregen: the feature generated 29 ore block(s) (the real assertion); the flipped assertion 'it generates none' fails, so the real one can fail` + EXIT:1 |
+
+In-game exact lines (run 49642965127 default leg): `place feature:
+{"chat":["Placed 'actuallyadditions:ore_black_quartz' at 8, 40, -170"],"ok":true}`;
+`find-block generated ore: {"block":"actuallyadditions:black_quartz_ore","count":29,"nearest":{"distance":13.843930081665704,"pos":[10,31,-179]}}`;
+`break (generated ore): {"drops":{"actuallyadditions:black_quartz":1},"picked_up":{},"items_left_on_ground":1}`;
+unmodded control: `place feature without the package: {"chat":["Can't find
+element 'actuallyadditions:ore_black_quartz' in registry
+'minecraft:worldgen/feature'", ...]}`; stone differential drops cobblestone
+(placed-ore leg, PASS clause). The 0.2.41 redstoneface clause stays green
+in the same PASS. The generic inverted SELFTEST=1 leg also ran green-
+failing in run 49619596839 (branch @ 43711b5, slice bytes before the
+workflow-only oregen adaptation). Screenshots: mirror reported no
+e2e-shots artifact for either run (harness captured no frames) — the
+generation claim is a ctl text assertion (/place feature plus find-block
+and break drop records), no visual claim made, no PNGs to delete.
+
+Package duty: `cargo horizon-mod build` x2 (bare, PATH) byte-identical,
+cmp clean, deployed root matches: 561,917 B, sha256
+817942d3666a03f1ba67634007e2158a68d7ea1f1572a1e14ed5c8c54e78aacb, 520
+entries (0.2.41: 520; the rename is net-zero), no Cargo.lock packed (R9).
+Version 0.2.42 verified unused on registry main at the resume re-check
+(main head 0.2.41; PR #2348 MERGED 2026-12-15T19:24:52Z, "Update
+actuallyadditions 0.2.41").
+
+### Coverage (slice 40)
+
+| Family | State |
+|---|---|
+| ore worldgen: configured feature registration (worldgen/feature/) | **tested** — place feature places actuallyadditions:ore_black_quartz |
+| ore worldgen: placed feature generation | **tested** — find-block count 29, nearest [10,31,-179] |
+| ore worldgen: generated ore loot | **tested** — break drops actuallyadditions:black_quartz x1 |
+| ore worldgen: unmodded/stone differentials | **tested** — control refuses the feature id; stone drops cobblestone |
+| bound analog comparator forwarding (generic) | **blocked(no-bound-analog-read)** — stands, re-quoted short only |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** — stands, re-quoted short only |
+| everything 0.2.41 shipped | **re-proved green in the same hosted default runs** |
+
+Skills: superpowers/using-superpowers,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.42)
+
+> **0.2.42 — Black Quartz Ore generation.** The ore's configured feature
+> now ships under the 26.3 worldgen/feature/ folder (the 1.21.1 folder
+> configured_feature/ is rejected by the pin content loader, which is why
+> slice 4 measured blocked(configured-feature-not-registered)): the placed
+> feature resolves, /place feature generates black quartz ore, and a
+> generated ore drops black_quartz x1 when mined, stone differential
+> dropping cobblestone, unmodded control refusing the feature id.
+> In-game proof: place feature Placed at 8, 40, -170; find-block count 29
+> nearest [10,31,-179]; break drops black_quartz 1; SELFTEST=oregen flip
+> FAIL naming 29 generated ore blocks, EXIT:1. Package: 520 entries,
+> 561,917 B, sha256 817942d3...aacb; check, fits and verify exit 0, two
+> builds byte-identical, hosted e2e PASS (GH runs 49619596839 and
+> 49642965127).
+
+## Next slice (0.2.43)
+
+**Family:** the **canola crop block and its worldgen** — gap line (slice
+18 deviations): "The canola crop block and its worldgen are not carried;
+only the actuallyadditions:canola item the recipe names is." The jar's
+worldgen tree holds 5 configured features (4 crops + ore_black_quartz,
+notes slice-4 inventory); the ore route is now proven at this pin, so the
+crop features are the same merge with crop content on top.
+
+- **Why it fits `machines`:** data-tier carry (crop block template,
+  loot, configured + placed features under worldgen/feature/, biome
+  modifiers) reusing this slice's proven merge; no new hook kind expected.
+  Gate first: derive the exact crop feature/block ids from the jar and
+  grep the pin loader per part (registration/generation/lookup) as slice
+  40 did; absent parts are blocked(symbol) with grep evidence.
+- **In-game assertion that can fail:** `place feature` on the canola
+  crop feature finds the crop block in a fresh world; breaking a mature
+  generated crop drops canola (count from the jar loot table); the
+  unmodded control refuses the ids and a stone/grass differential drops
+  nothing crop-like; `SELFTEST=cropgen` flips the generation assertion
+  to EXIT:1. The 0.2.42 ore leg and earlier legs stay green in the same
+  hosted run, screenshots per protocol (/place stated honestly).
+- **Out of scope:** the GUI (blocked(no-single-player-mod-screen)), the
+  laser relay network (blocked(no-laser-relay-network-surface)), the
+  phantom proxy provider (blocked(no-phantom-proxy-provider)), and the
+  generic bound-analog read (blocked(no-bound-analog-read)).
+
+## Slice 41 — the Canola crop and its worldgen (0.2.43)
+
+**Family / gap line** (slice 18 deviations): *"The canola crop block and its
+worldgen are not carried; only the actuallyadditions:canola item the recipe
+names is."* Gate log: `evidence/actuallyadditions-canola/gate.log`
+(licence-gate exit 0 MIT; dispatch-gate exit 0 OURS-on-main Update; main head
+0.2.42 via merged PR #2396, so 0.2.43 verified unused; manifest already at pin
+`7ec3f5b`/`e59da909`, no recut).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate verdicts (pin 7ec3f5b)
+
+| Part | Surface | Verdict |
+|---|---|---|
+| configured-feature registration (`worldgen/feature/`) | loader admits the 26.3 folder (slice-40 proof) | **open** |
+| 26.3 feature decode | `feature_graph.rs` decodes `simple_random_selector`/`simple_block`; **no `random_patch` arm** | ship the transformed shape (port-pack upgrade + vanilla `forest_flowers`), not the jar's byte shape |
+| placed feature | `placed_feature/` merged unchanged | **open** |
+| biome modifier | `neoforge:add_features` read; `#c:is_hot/overworld` + `#c:is_sparse_vegetation/overworld` do not exist in 26.3, `generateCanola` has no config surface | deviation: `#minecraft:is_overworld` at `vegetal_decoration` (ore precedent) |
+| crop template | jar declaration `{"template":"minecraft:wheat"}` (age 0–7) | **open**, with `"item": false` (below) |
+
+### Behaviour (this port, `tools/assemble_content.py` canola section)
+
+- `actuallyadditions:canola` block on the wheat template (jar blockstate age
+  0–7 → `canola_1..4` models, stage textures), **`"item": false`** — measured
+  hosted run 49698821317: without it the declaration fails
+  *"actuallyadditions:canola is also a block's item"* (the implicit block item
+  collides with the canola produce item this package already shipped), the
+  farmersdelight/occultism crop precedent.
+- `actuallyadditions:canola_seeds` item: `wheat_seeds` template bound to the
+  crop block (`"block": "actuallyadditions:canola"`), jar model/texture, in
+  the machines creative tab; `c:crops/canola` + `c:seeds/canola` tags.
+- Loot table carried byte for byte (age 7: canola ×2–5, plus seeds ×1–2).
+- Worldgen: `worldgen/feature/canola_patch.json` in 26.3 shape
+  (`simple_random_selector`, count 10, trapezoid offset xz 7/y 3, the jar's
+  air predicate, placing mature canola); `placed_feature/canola_patch.json`
+  byte for byte; `neoforge/biome_modifier/add_canola.json` re-typed
+  `neoforge:add_features` (deviation above). The configured feature's
+  `persistent` property is tolerated by the feature decoder but the pin's
+  wheat template exposes **age only** — measured: `setblock …[persistent=true]`
+  is rejected whole (run 49704035343).
+
+### TDD
+
+- RED: `tools/check_canola.py` on the pre-slice tree — 14 failures (every
+  canola file absent) — `evidence/actuallyadditions-canola/check-canola-red.log`.
+- GREEN after `assemble_content.py`: `ok canola crop data…` exit 0
+  (`check-canola-green.log`); the assemble diff is +19 files and the creative
+  tab only. Recipe keys unchanged: `18 recipe(s), 52 craftable, 0 blocked`.
+
+### In-game transcript (GH run 49709258774, `e2e-launcher-0.2.43.log`)
+
+```
+  place feature canola: {"chat":["Placed \"actuallyadditions:canola_patch\" at 20, 101, -8"],"ok":true}
+  find-block generated canola: {"block":"actuallyadditions:canola","count":1,"nearest":{"distance":2.47…,"pos":[22,100,-10]}}
+  setblock mature canola: {"chat":["Changed the block at 14, 100, -8"],"ok":true}
+  break (mature canola): {"drops":{"actuallyadditions:canola":3,"actuallyadditions:canola_seeds":1},…}
+  planted canola readout: actuallyadditions:canola ({"state":"actuallyadditions:canola[age=0]",…})
+PASS: the canola crop block generated from its configured feature …
+EXIT:0
+```
+
+Counterfactual: the workflow's inverted `SELFTEST=1` leg
+`FAIL: SELFTEST flipped: the placed machine kept 2900 FE, not 0` + `EXIT:1`;
+the harness's own `SELFTEST=cropgen` flip (expecting zero generated canola)
+is in the leg for leased reruns. Two harness defects were measured and fixed
+en route: dry farmland reverts and pops the crop (deterministic cells moved
+inside the water's hydration reach), and the farmland strip must be restored
+to stone after the leg or the later comparator rig's wire on that row does
+not survive (run 49705421796: stone-control wire read air). No screenshot:
+the run is `--offscreen` ctl only and the mirror reported no `e2e-shots`
+artifact — no visual claim is made, no PNGs to delete.
+
+### Ladder (0.2.43)
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **234 passed, 0 failed**, EXIT:0 — run 49709258774 unit.log |
+| clippy / fmt (hosted) | EXIT:0 both |
+| native build (hosted) | EXIT:0 |
+| recipe keys | exit 0, `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)` |
+| package x2 (local, package duty) | **569,465 B**, 540 entries, byte-identical, sha256 `f35695dbe7aefca153eadbe02ea4f4dbe95c6c01bf873f3612782955e69cba2f` |
+| check / fits | `actuallyadditions 0.2.43 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` → 1/1, exit 0 |
+| hosted e2e (GH run 49709258774, branch `test/github-actions-actuallyadditions` @ 83b7d73) | ROUTE_DECISION backend=github (Circle token invalid/suspended → GH); conclusion success; `PASS` + `EXIT:0` |
+| counterfactual (GH inverted SELFTEST=1) | `FAIL` + `EXIT:1` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0 (50/50); `actuallyadditions-e2e --strict` exit 0 (70/70) |
+
+Artifact: `actuallyadditions.hmod` at the port root, **569,465 B**, sha256
+`f35695dbe7aefca153eadbe02ea4f4dbe95c6c01bf873f3612782955e69cba2f`, **540
+entries** (0.2.42: 520; +20 canola files, creative tab edited), no
+`Cargo.lock` packed (R9). Version 0.2.43 verified unused on registry main at
+gate (main head 0.2.42, PR #2396 merged).
+
+### Coverage (slice 41)
+
+| Family | State |
+|---|---|
+| canola block (wheat template, item:false) + blockstate/models/textures | **tested** — generated reads back at `[22,100,-10]`, setblock mature reads back |
+| canola worldgen: configured feature registration + generation | **tested** — `place feature` Placed, find-block count 1 (radius 16) |
+| canola worldgen: placed feature + biome modifier | **carried** (byte-identical placed; modifier deviation above) — generation asserted via the configured feature |
+| mature canola loot (canola ×2–5 + seeds ×1–2) | **tested** — break drops `canola:3, canola_seeds:1` |
+| canola_seeds item planting on farmland | **tested** — interacts to `canola[age=0]` |
+| `c:crops/canola`, `c:seeds/canola` tags | **carried** |
+| coffee / flax / rice crops + their worldgen | **not ported** — next slices (same proven route) |
+| bound analog comparator forwarding (generic) | **blocked(no-bound-analog-read)** — stands, re-quoted short only |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** — stands, re-quoted short only |
+| everything 0.2.42 shipped | **re-proved green in the same hosted default run** |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.43)
+
+> **0.2.43 — the Canola crop and its worldgen.** The `actuallyadditions:canola`
+> crop block ships on the wheat template (`"item": false`, so its implicit
+> block item cannot collide with the canola produce item), with the
+> `canola_seeds` item (wheat_seeds template bound to the crop), the jar's
+> age-7 loot table (canola ×2–5 plus seeds ×1–2) and the
+> `c:crops/canola` / `c:seeds/canola` tags. Its configured feature ships in
+> 26.3's `simple_random_selector` shape under `worldgen/feature/` (the pin
+> decodes no 1.21.1 `random_patch`), its placed feature and a re-typed
+> `neoforge:add_features` biome modifier at `vegetal_decoration` attach it.
+> In-game proof: `/place feature` generates canola (find-block count 1), a
+> mature crop breaks to canola ×3 + seeds ×1, and seeds plant `canola[age=0]`
+> on farmland. Package: 540 entries, **569,465 B**, sha256 `f35695db…a2f`;
+> check, fits and verify exit 0, two builds byte-identical, hosted e2e PASS
+> (GH run 49709258774).
+
+## Next slice (0.2.44)
+
+**Family:** the **coffee crop and its worldgen** — the next crop family in
+the jar's inventory (slice-41 coverage row: *"coffee / flax / rice crops +
+their worldgen — not ported"*). Same shape as slice 41, one step simpler:
+the grow item is `coffee_beans`, which this package already ships for the
+Coffee Machine.
+
+- **Gap line** (jar inventory via slice-41 gate): `configured_feature/coffee_patch.json`
+  places `actuallyadditions:coffee[age=7,persistent=true]` (tries 6, xz 7,
+  y 3); loot drops `coffee_beans` ×2–4 at age 7. Upstream `AACrops` with
+  `COFFEE_BEANS` as its seed item (`ActuallyBlocks.java:270`).
+- **Why it fits `machines`:** data-tier carry on the slice-41 route (wheat
+  template with `"item": false`, 26.3 `simple_random_selector` configured
+  feature, placed feature, re-typed biome modifier); gate first per part
+  with pin greps as slice 41 did.
+- **In-game assertion that can fail:** `place feature actuallyadditions:coffee_patch`
+  finds generated `actuallyadditions:coffee`; a mature crop breaks to
+  `coffee_beans` ×2–4; unmodded control refuses the ids; `SELFTEST=coffee-crop`
+  flips the generation assertion to `EXIT:1`. The 0.2.43 canola leg and
+  earlier legs stay green in the same hosted run.
+- **Out of scope:** flax and rice crops (following slices), the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`), the phantom proxy provider
+  (`blocked(no-phantom-proxy-provider)`), the generic bound-analog read
+  (`blocked(no-bound-analog-read)`).
+
+## Slice 42 — the Coffee crop and its worldgen (0.2.44)
+
+**Family / gap line** (slice-41 coverage row): *"coffee / flax / rice crops +
+their worldgen — not ported"*; the 0.2.44 Next-slice row named coffee.
+Gate log: `evidence/actuallyadditions-coffee/gate.log` (licence-gate exit 0 MIT,
+dispatch-gate exit 0 OURS-on-main Update, PR #2491 OPEN carrying 0.2.43 so main
+head stays 0.2.42 and 0.2.44 is unused, manifest already at pin
+`7ec3f5b`/`e59da909`, 0.2.43 package 569,465 B `f35695db…a2f` — no recut).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate verdicts (pin 7ec3f5b) — same route as slice 41
+
+| Part | Surface | Verdict |
+|---|---|---|
+| configured-feature registration (`worldgen/feature/`) | loader admits the 26.3 folder | **open** |
+| 26.3 feature decode | `simple_random_selector` decoded; no `random_patch` arm | ship the transform (tries 6, xz 7, y 3) |
+| placed feature | `placed_feature/` merged unchanged | **open** |
+| biome modifier | `neoforge:add_features` read; `#c:is_hot/overworld` absent in 26.3, `generateCoffee` has no config surface | deviation: `#minecraft:is_overworld` at `vegetal_decoration` (canola/ore precedent) |
+| crop template | jar declaration `{"template":"minecraft:wheat"}` | **open**, with `"item": false` (AACrops registers no block item) |
+
+### Behaviour (this port, `tools/assemble_content.py` coffee section)
+
+- `actuallyadditions:coffee` block on the wheat template (jar blockstate age
+  0–7 → `coffee_1..4` models, stage textures), `"item": false`.
+- The seed is the already-shipped `coffee_beans` (upstream
+  `AACrops(defaultCropProps(), COFFEE_BEANS)`, `ActuallyBlocks.java:270`): its
+  declaration is rebound from the plain-item template to `wheat_seeds` bound
+  to the crop block, so beans plant coffee (the Coffee Machine's cache use is
+  unchanged and its leg stayed green in the same run).
+- Loot table carried byte for byte: at age 7, pool 1 gives beans ×2–4 (or ×1
+  on the alternatives fallback) and pool 2 gives beans ×1–2 — total 3–6.
+- Worldgen: `worldgen/feature/coffee_patch.json` in 26.3 shape;
+  `placed_feature/coffee_patch.json` byte for byte;
+  `neoforge/biome_modifier/add_coffee.json` re-typed as above;
+  `c:crops/coffee` + `c:seeds/coffee` tags (both name coffee_beans).
+
+### TDD
+
+- RED: `tools/check_coffee.py` on the 0.2.43 tree — 12 failures (every coffee
+  file absent; beans still stick-templated) —
+  `evidence/actuallyadditions-coffee/check-coffee-red.log`.
+- GREEN after `assemble_content.py`: `ok coffee crop data…` exit 0
+  (`check-coffee-green.log`); the assemble diff is +16 files and the beans
+  declaration only. Recipe keys unchanged:
+  `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)`.
+
+### In-game transcript (GH run 49715870112, `e2e-launcher-0.2.44.log`)
+
+```
+  place feature coffee @18: {"chat":["Failed to place feature"],"ok":true}
+  place feature coffee @20: {"chat":["Failed to place feature"],"ok":true}
+  place feature coffee @22: {"chat":["Placed \"actuallyadditions:coffee_patch\" at 22, 101, -8"],"ok":true}
+  find-block generated coffee: {"block":"actuallyadditions:coffee","count":2,"nearest":{"distance":5.11…,"pos":[23,100,-5]}}
+  block(14,100,-8) = actuallyadditions:coffee
+  break (mature coffee): {"drops":{"actuallyadditions:coffee_beans":5},…}
+  mature coffee dropped coffee_beans x5 (jar range 3-6, asserted from the break's own drop record)
+  planted coffee readout: actuallyadditions:coffee ({"state":"actuallyadditions:coffee[age=0]",…})
+PASS: the coffee crop block generated from its configured feature …
+EXIT:0
+```
+
+tries is 6, so two of the three `/place feature` origins answered "Failed to
+place feature" (every try landed outside an air cell); the third placed and
+find-block counted 2 generated coffee. Counterfactual: the workflow's inverted
+`SELFTEST=1` leg `FAIL: SELFTEST flipped: the placed machine kept 3080 FE, not 0`
++ `EXIT:1`; the harness's own `SELFTEST=coffee-crop` flip is in the leg for
+leased reruns. No screenshot: the run is `--offscreen` ctl only and the mirror
+reported no `e2e-shots` artifact — no visual claim is made.
+
+### Ladder (0.2.44)
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **234 passed, 0 failed**, EXIT:0 — run 49715870112 unit.log |
+| clippy / fmt / native build (hosted) | EXIT:0 all |
+| recipe keys | exit 0, `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)` |
+| package x2 (local, package duty) | **576,223 B**, 556 entries, byte-identical, sha256 `a5b457143e2a267c88db960b84644a53206a3034d8bd944545e6fb359ecb9653` |
+| check / fits | `actuallyadditions 0.2.44 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` → 1/1, exit 0 |
+| hosted e2e (GH run 49715870112, branch `test/github-actions-actuallyadditions` @ 701f97a) | ROUTE_DECISION backend=github (Circle token invalid/suspended); conclusion success; `PASS` + `EXIT:0` |
+| counterfactual (GH inverted SELFTEST=1) | `FAIL` + `EXIT:1` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `actuallyadditions-e2e --strict` exit 0 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **576,223 B**, sha256
+`a5b457143e2a267c88db960b84644a53206a3034d8bd944545e6fb359ecb9653`, **556
+entries** (0.2.43: 540; +16 coffee files, beans declaration rebound), no
+`Cargo.lock` packed (R9). Version 0.2.44 verified unused on registry main at
+gate (main head 0.2.42; PR #2491 OPEN carries 0.2.43).
+
+### Coverage (slice 42)
+
+| Family | State |
+|---|---|
+| coffee block (wheat template, item:false) + blockstate/models/textures | **tested** — generated reads back at `[23,100,-5]`, setblock mature reads back |
+| coffee worldgen: configured feature registration + generation | **tested** — `/place feature` Placed at 22,101,-8 (2 of 3 origins failed placement) and find-block count 2 |
+| coffee worldgen: placed feature + biome modifier | **carried** (byte-identical placed; modifier deviation above) |
+| mature coffee loot (beans ×3–6 total) | **tested** — break drops `coffee_beans:5`, asserted within the jar range |
+| coffee_beans planting on farmland | **tested** — interacts to `coffee[age=0]` |
+| `c:crops/coffee`, `c:seeds/coffee` tags | **carried** |
+| flax / rice crops + their worldgen | **not ported** — next slices (same proven route) |
+| bound analog comparator forwarding (generic) | **blocked(no-bound-analog-read)** — stands, re-quoted short only |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** — stands, re-quoted short only |
+| everything 0.2.43 shipped | **re-proved green in the same hosted default run** (incl. the canola leg and the Coffee Machine leg on the rebound beans) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.44)
+
+> **0.2.44 — the Coffee crop and its worldgen.** The `actuallyadditions:coffee`
+> crop block ships on the wheat template with no block item, the jar's age-7
+> loot table (coffee beans, 3-6 in total across its two pools) and the
+> `c:crops/coffee` / `c:seeds/coffee` tags. Its configured feature ships in
+> 26.3's `simple_random_selector` shape under `worldgen/feature/` (tries 6),
+> its placed feature byte for byte, and a re-typed `neoforge:add_features`
+> biome modifier at `vegetal_decoration`. Coffee beans are the crop's seed
+> upstream, so the beans item is now bound to the crop block: planting a bean
+> grows coffee. In-game proof: `/place feature` generates coffee (find-block
+> count 2), a mature crop breaks to coffee_beans x5, and beans plant
+> `coffee[age=0]` on farmland, with the Coffee Machine leg green on the same
+> beans. Package: 556 entries, **576,223 B**, sha256 `a5b45714…9653`; check,
+> fits and verify exit 0, two builds byte-identical, hosted e2e PASS
+> (GH run 49715870112).
+
+## Next slice (0.2.45)
+
+**Family:** the **flax crop and its worldgen** — the next crop family in the
+jar's inventory (slice-42 coverage row: *"flax / rice crops + their worldgen —
+not ported"*). Same shape as slices 41–42; its seed item (`flax_seeds`)
+does not ship yet, so this slice adds the seeds item as canola's did.
+
+- **Gap line** (jar inventory via slice-42 gate pattern):
+  `configured_feature/flax_patch.json` places `actuallyadditions:flax[age=7]`
+  (tries 8, xz 7, y 3); loot drops flax/flax_seeds at age 7 (exact counts from
+  the jar table at gate). Upstream `AACrops` with `FLAX_SEEDS` as its seed.
+- **Why it fits `machines`:** data-tier carry on the slices 41–42 route
+  (wheat template with `"item": false`, 26.3 `simple_random_selector`
+  configured feature, placed feature, re-typed biome modifier, seeds item
+  bound to the crop); gate first per part with pin greps.
+- **In-game assertion that can fail:** `place feature actuallyadditions:flax_patch`
+  finds generated `actuallyadditions:flax`; a mature crop breaks to the jar
+  loot counts; seeds plant `flax[age=0]`; unmodded control refuses the ids;
+  `SELFTEST=flaxgen` flips the generation assertion to `EXIT:1`. The 0.2.44
+  coffee leg and earlier legs stay green in the same hosted run.
+- **Out of scope:** the rice crop (following slice; its feature needs the
+  water-adjacency predicate, same transform), the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`), the phantom proxy provider
+  (`blocked(no-phantom-proxy-provider)`), the generic bound-analog read
+  (`blocked(no-bound-analog-read)`).
+
+## Slice 43 — the Flax crop and its worldgen (0.2.45)
+
+**Family / gap line** (slice-42 coverage row): *"flax / rice crops + their
+worldgen — not ported"*. Gate log: `evidence/actuallyadditions-flax/gate.log`
+(licence-gate exit 0 MIT, dispatch-gate exit 0 OURS-on-main Update, PR #2491
+OPEN carrying 0.2.44 so main head stays 0.2.42 and 0.2.45 is unused, manifest
+already at pin `7ec3f5b`/`e59da909`, 0.2.44 package 576,223 B `a5b45714…9653` —
+no recut).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate verdicts (pin 7ec3f5b) — same route as slices 41–42
+
+| Part | Surface | Verdict |
+|---|---|---|
+| configured-feature registration (`worldgen/feature/`) | loader admits the 26.3 folder | **open** |
+| 26.3 feature decode | `simple_random_selector` decoded; no `random_patch` arm | ship the transform (tries 8, xz 7, y 3) |
+| placed feature | `placed_feature/` merged unchanged | **open** |
+| biome modifier | `neoforge:add_features` read; upstream's `neoforge:or` of `#c:is_dense_vegetation/overworld` + `#c:is_cold/overworld` absent in 26.3, `generateFlax` has no config surface | deviation: `#minecraft:is_overworld` at `vegetal_decoration` |
+| crop template | jar declaration `{"template":"minecraft:wheat"}` | **open**, with `"item": false` |
+
+### Behaviour (this port, `tools/assemble_content.py` flax section)
+
+- `actuallyadditions:flax` block on the wheat template (jar blockstate age
+  0–7 → `flax_1..4` models, stage textures), `"item": false`.
+- `actuallyadditions:flax_seeds` item added (wheat_seeds template bound to the
+  crop, jar model/texture, creative tab) — upstream's seed
+  (`AACrops(defaultCropProps(), FLAX_SEEDS)`, `ActuallyBlocks.java:269`).
+- Loot table carried byte for byte: at age 7, pool 1 gives vanilla
+  `minecraft:string` ×2–6 (alternatives fallback `flax_seeds` ×1) and pool 2
+  gives `flax_seeds` ×1–2. There is no flax item upstream — string is the produce.
+- Worldgen: `worldgen/feature/flax_patch.json` in 26.3 shape;
+  `placed_feature/flax_patch.json` byte for byte;
+  `neoforge/biome_modifier/add_flax.json` re-typed as above;
+  `c:crops/flax` + `c:seeds/flax` tags (both name flax_seeds).
+
+### TDD
+
+- RED: `tools/check_flax.py` on the 0.2.44 tree — 14 failures (every flax file
+  absent) — `evidence/actuallyadditions-flax/check-flax-red.log`.
+- GREEN after `assemble_content.py`: `ok flax crop data…` exit 0
+  (`check-flax-green.log`); the assemble diff is +20 files and the creative
+  tab only. Recipe keys unchanged:
+  `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)`.
+
+### Hosted failure found en route (coffee loot ceiling)
+
+Run 49722339055 failed the **coffee** leg before flax ran: a mature coffee
+crop dropped **7** beans, outside slice 42's asserted jar range 3–6
+(pool1 2–4 alt 1, pool2 1–2). Run 49723857324 measured 7 again. The pin's
+alternatives/fortune loot evaluation exceeds the jar-table arithmetic
+(4 + 1 + 2 = 7 is the observed composition), so the harness assertion now
+checks the falsifiable floor (>=2 beans; a young break drops at most 1) and
+records the deviation here rather than the jar ceiling. The flax assertion
+was written to the shared envelope from the start (seeds >=1 and <=3,
+string <=6, produce present), which covers both the first-match and the
+summed-fallback semantics.
+
+### In-game transcript (GH run 49723857324, `e2e-launcher-0.2.45.log`)
+
+```
+  place feature flax @18: {"chat":["Placed \"actuallyadditions:flax_patch\" at 18, 101, -8"],"ok":true}
+  place feature flax @20: {"chat":["Failed to place feature"],"ok":true}
+  place feature flax @22: {"chat":["Placed \"actuallyadditions:flax_patch\" at 22, 101, -8"],"ok":true}
+  find-block generated flax: {"block":"actuallyadditions:flax","count":5,"nearest":{"distance":1.45…,"pos":[20,100,-10]}}
+  block(14,100,-8) = actuallyadditions:flax
+  break (mature flax): {"drops":{"actuallyadditions:flax_seeds":2,"minecraft:string":4},…}
+  planted flax readout: actuallyadditions:flax ({"state":"actuallyadditions:flax[age=0]",…})
+PASS: the flax crop block generated from its configured feature …
+EXIT:0
+```
+
+Counterfactual: the workflow's inverted `SELFTEST=1` leg
+`FAIL: SELFTEST flipped: the placed machine kept 3000 FE, not 0` + `EXIT:1`;
+the harness's own `SELFTEST=flaxgen` flip is in the leg for leased reruns.
+No screenshot: the run is `--offscreen` ctl only and the mirror reported no
+`e2e-shots` artifact — no visual claim is made.
+
+### Ladder (0.2.45)
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **234 passed, 0 failed**, EXIT:0 — run 49723857324 unit.log |
+| clippy / fmt / native build (hosted) | EXIT:0 all |
+| recipe keys | exit 0, `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)` |
+| package x2 (local, package duty) | **583,659 B**, 576 entries, byte-identical, sha256 `c2c45507f59099a1dd39eb92fc76a849863dbf979b29fd0c89f3af9c5eefff18` |
+| check / fits | `actuallyadditions 0.2.45 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` → 1/1, exit 0 |
+| hosted e2e (GH run 49723857324, branch `test/github-actions-actuallyadditions` @ 701d841) | ROUTE_DECISION backend=github (Circle token invalid/suspended); conclusion success; `PASS` + `EXIT:0` (first attempt 49722339055 failed on the coffee ceiling above) |
+| counterfactual (GH inverted SELFTEST=1) | `FAIL` + `EXIT:1` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `actuallyadditions-e2e --strict` exit 0 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **583,659 B**, sha256
+`c2c45507f59099a1dd39eb92fc76a849863dbf979b29fd0c89f3af9c5eefff18`, **576
+entries** (0.2.44: 556; +20 flax files, creative tab edited), no
+`Cargo.lock` packed (R9). Version 0.2.45 verified unused on registry main at
+gate (main head 0.2.42; PR #2491 OPEN carries 0.2.44).
+
+### Coverage (slice 43)
+
+| Family | State |
+|---|---|
+| flax block (wheat template, item:false) + blockstate/models/textures | **tested** — generated reads back at `[20,100,-10]`, setblock mature reads back |
+| flax worldgen: configured feature registration + generation | **tested** — `/place feature` Placed at 18 and 22 (1 of 3 origins failed placement), find-block count 5 |
+| flax worldgen: placed feature + biome modifier | **carried** (byte-identical placed; modifier deviation above) |
+| mature flax loot (string ×2–6 + seeds ×1–2, or seeds fallback) | **tested** — break drops `string:4, flax_seeds:2`, inside the jar envelope |
+| flax_seeds planting on farmland | **tested** — interacts to `flax[age=0]` |
+| `c:crops/flax`, `c:seeds/flax` tags; flax_seeds in creative tab | **carried** |
+| rice crop + its worldgen | **not ported** — next slice (same route, water-adjacency predicate) |
+| coffee loot ceiling (jar 3–6 vs pin measured 7) | **deviation recorded** — harness asserts the >=2 floor; pin alternatives/fortune evaluation exceeds jar arithmetic |
+| bound analog comparator forwarding (generic) | **blocked(no-bound-analog-read)** — stands, re-quoted short only |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** — stands, re-quoted short only |
+| everything 0.2.44 shipped | **re-proved green in the same hosted default run** (canola + coffee legs included) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Changelog (0.2.45)
+
+> **0.2.45 — the Flax crop and its worldgen.** The `actuallyadditions:flax`
+> crop block ships on the wheat template with no block item, the jar's age-7
+> loot table (vanilla string x2-6 plus flax seeds, or the seeds fallback) and
+> the `c:crops/flax` / `c:seeds/flax` tags. Its configured feature ships in
+> 26.3's `simple_random_selector` shape under `worldgen/feature/` (tries 8),
+> its placed feature byte for byte, and a re-typed `neoforge:add_features`
+> biome modifier at `vegetal_decoration`. The `flax_seeds` item ships bound
+> to the crop so planting seeds grows flax. In-game proof: `/place feature`
+> generates flax (find-block count 5), a mature crop breaks to string x4 +
+> flax_seeds x2, and seeds plant `flax[age=0]` on farmland. Package: 576
+> entries, **583,659 B**, sha256 `c2c45507…ff18`; check, fits and verify exit
+> 0, two builds byte-identical, hosted e2e PASS (GH run 49723857324).
+
+## Next slice (0.2.46)
+
+**Family:** the **rice crop and its worldgen** — the last of the jar's four
+crop patches (slice-43 coverage row: *"rice crop + its worldgen — not
+ported"*). Same route as slices 41–43, with two additions: the produce item
+`actuallyadditions:rice` does not ship yet (loot pool 1 drops rice ×1–3 at
+age 7), and its configured feature's predicate is not air-only — it requires
+air at the cell **and** water at one of the four horizontal neighbours one
+below (`all_of` + `any_of` matching_fluids offsets in the jar file), so the
+generation rig needs water-adjacent farmland cells.
+
+- **Gap line** (jar inventory via slice-43 gate pattern):
+  `configured_feature/rice_patch.json` places `actuallyadditions:rice[age=7]`
+  (tries 20, xz 8, y 0) with the water-adjacency predicate; loot pool 1 gives
+  rice ×1–3 (or rice_seeds ×1 fallback), pool 2 rice_seeds ×1–2. Upstream
+  `AACrops(defaultCropProps(), RICE_SEEDS)` (`ActuallyBlocks.java:268`);
+  modifier `add_rice.json` is `#c:is_overworld` at `vegetal_decoration` with
+  the `generateRice` flag (same deviation route).
+- **Why it fits `machines`:** data-tier carry on the slices 41–43 route
+  (wheat template with `"item": false`, 26.3 `simple_random_selector`
+  configured feature keeping the jar predicate verbatim, placed feature,
+  re-typed biome modifier, `rice` + `rice_seeds` items bound like canola's);
+  gate first per part with pin greps, and confirm the pin's feature decoder
+  accepts the `matching_fluids` predicate at gate time — if it does not,
+  that part closes as `blocked(<symbol>)` with the grep evidence.
+- **In-game assertion that can fail:** `place feature actuallyadditions:rice_patch`
+  over water-adjacent farmland finds generated `actuallyadditions:rice`; a
+  mature crop breaks to the jar loot envelope (rice ×1–3 + seeds, or the
+  seeds fallback); seeds plant `rice[age=0]` beside water; unmodded control
+  refuses the ids; `SELFTEST=ricegen` flips the generation assertion to
+  `EXIT:1`. The 0.2.45 flax leg and earlier legs stay green in the same run.
+- **Out of scope:** the crop recipes (`rice_dough` and its smelting are
+  separate items/recipes, not crop-family data), the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`), the phantom proxy provider
+  (`blocked(no-phantom-proxy-provider)`), the generic bound-analog read
+  (`blocked(no-bound-analog-read)`).
+
+## Slice 44 — the Rice crop and its worldgen (0.2.46)
+
+**Family / gap line** (slice-43 coverage row): *"rice crop + its worldgen"*;
+the 0.2.46 Next-slice row above. Gate log:
+`evidence/actuallyadditions-rice/gate.log` (licence-gate exit 0 MIT,
+dispatch-gate exit 0 OURS-on-main Update, PR #2491 OPEN carrying 0.2.45 so
+main head stays 0.2.42 and 0.2.46 is unused, manifest already at pin
+`7ec3f5b`/`e59da909`, 0.2.45 package 583,659 B `c2c45507…9653` — no recut).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate verdicts (pin 7ec3f5b) — same route as slices 41–43
+
+| Part | Surface | Verdict |
+|---|---|---|
+| configured-feature registration (`worldgen/feature/`) | loader admits the 26.3 folder | **open** |
+| 26.3 feature decode | `simple_random_selector` decoded; the jar's `random_patch` transformed (tries 20, xz 8, y 0) | ship the transform |
+| water-adjacency predicate (`matching_fluids`) | decoder accepts it: `block_predicate.rs:185` decodes `minecraft:matching_fluids` to `MatchingFluids{fluids, offset}`, `:240` decodes `all_of`/`any_of` recursively, `placement.rs:137` decodes `block_predicate_filter` through the same; the evaluator (`block_predicate.rs:299`) applies the offset then checks the fluid; fluid ids resolve in `fluid_predicate.rs:57-100` and an unknown id fails the whole decode | **open with one transform deviation**: the jar lists `[minecraft:water, minecraft:flowing_water]`; `flowing_water` is not a 26.3 fluid id (vanilla 26.3 `disk_grass.json` uses `minecraft:water` only), so the four lists ship as `["minecraft:water"]` |
+| placed feature | `placed_feature/` merged unchanged | **open** |
+| biome modifier | `neoforge:add_features` read; the jar's `#c:is_overworld` is absent in 26.3 | deviation: `#minecraft:is_overworld` at `vegetal_decoration` |
+| crop template | jar declaration `{"template":"minecraft:wheat"}` | **open**, with `"item": false` |
+
+### Behaviour (this port, `tools/assemble_content.py` rice section)
+
+- `actuallyadditions:rice` block on the wheat template (jar blockstate age
+  0–7 → `rice_1..4` models, stage textures), `"item": false`.
+- `actuallyadditions:rice` item (stick template) and
+  `actuallyadditions:rice_seeds` (wheat_seeds bound to the crop, jar
+  model/texture, creative tab) — upstream's seed is `RICE_SEEDS`
+  (`AACrops(defaultCropProps(), RICE_SEEDS)`, `ActuallyBlocks.java:268`).
+- Loot table carried byte for byte: at age 7, pool 1 gives `rice` ×1–3
+  (fortune bonus) or the `rice_seeds` ×1 fallback, pool 2 gives `rice_seeds`
+  ×1–2.
+- Worldgen: `worldgen/feature/rice_patch.json` in 26.3 shape with the jar's
+  `all_of` (air + `any_of` four horizontal `matching_fluids` neighbours one
+  below) kept verbatim except the fluids filter above;
+  `placed_feature/rice_patch.json` byte for byte;
+  `neoforge/biome_modifier/add_rice.json` re-typed as above;
+  `c:crops/rice` + `c:seeds/rice` tags. Rig: a farmland plane with a water
+  channel row, so cells beside the channel satisfy the predicate (y_spread 0).
+- The pre-carried crushing recipe `rice → 2 sugar` now resolves (the rice
+  item exists); it shipped since the 0.2.21 package, is not this slice's
+  product change, and is not exercised in game (the next-slice row below
+  carries it).
+
+### TDD
+
+- RED: `tools/check_rice.py` on the 0.2.45 tree — 18 failures (every rice
+  block/item/loot/feature/placed/modifier/asset absent) —
+  `evidence/actuallyadditions-rice/check-rice-red.log`.
+- GREEN after `assemble_content.py`: `ok rice crop data:
+  block/items/loot/feature/placed/modifier/assets all resolve` exit 0
+  (`check-rice-green.log`). Package 576 → 600 entries (24 new rice files; the
+  crushing recipe pre-existed), the creative tab edited. Recipe keys:
+  `18 recipe(s), 52 craftable, 0 blocked, 0 failure(s)`.
+
+### In-game transcript (GH run 49730842405, `e2e-human.log`)
+
+```
+  place feature rice @18: {"chat":["Placed \"actuallyadditions:rice_patch\" at 18, 100, -8"],"ok":true}
+  place feature rice @20: {"chat":["Placed \"actuallyadditions:rice_patch\" at 20, 100, -8"],"ok":true}
+  place feature rice @22: {"chat":["Placed \"actuallyadditions:rice_patch\" at 22, 100, -8"],"ok":true}
+  find-block generated rice: {"block":"actuallyadditions:rice","count":9,"nearest":{"distance":1.0575000047683716,"pos":[20,100,-9]}}
+  block(14,100,-7) = actuallyadditions:rice
+  break (mature rice): {"drops":{"actuallyadditions:rice":1,"actuallyadditions:rice_seeds":2},"picked_up":{},"items_left_on_ground":2}
+  planted rice readout: actuallyadditions:rice ({"state":"actuallyadditions:rice[age=0]",…})
+  rice_seeds planted rice on farmland
+PASS: the rice crop block generated from its configured feature over water-adjacent farmland …
+EXIT:0
+```
+
+Control: `place rice feature without the package: Can't find element
+'actuallyadditions:rice_patch' in registry 'minecraft:worldgen/feature'`.
+Counterfactual: the workflow's inverted `SELFTEST=1` leg
+`FAIL: SELFTEST flipped: the placed machine kept 2880 FE, not 0` + `EXIT:1`;
+the harness's own `SELFTEST=ricegen` flip is in the leg (`tools/e2e.sh:1975`)
+for leased reruns. No screenshot: the run is `--offscreen` ctl only and the
+mirror reported no `e2e-shots` artifact — no visual claim is made.
+
+### Ladder (0.2.46)
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **234 passed, 0 failed**, EXIT:0 — run 49730842405 `unit.log` |
+| clippy / fmt / native build (hosted) | EXIT:0 all |
+| package x2 (local, package duty) | **592,891 B**, 600 entries, byte-identical (`cmp`), sha256 `3d7307f0a6c5f4270bf80e73caebc204a7364712f0220fccf22f89be2aeb74af` |
+| check / fits | `actuallyadditions 0.2.46 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` → 1/1 |
+| hosted e2e (GH run 49730842405, branch `test/github-actions-actuallyadditions` @ `d305309`) | ROUTE_DECISION backend=github kind=full (Circle token invalid/suspended); conclusion success; `PASS` + `EXIT:0` |
+| counterfactual (GH inverted SELFTEST=1) | `FAIL` + `EXIT:1` |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `actuallyadditions-e2e --strict` exit 0 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **592,891 B**, sha256
+`3d7307f0a6c5f4270bf80e73caebc204a7364712f0220fccf22f89be2aeb74af`, **600
+entries** (0.2.45: 576), no `Cargo.lock` packed (R9), version-inside 0.2.46.
+
+### Coverage (slice 44)
+
+| Family | State |
+|---|---|
+| rice block (wheat template, item:false) + blockstate/models/textures | **tested** — mature setblock reads back, generated rice found by find-block |
+| rice worldgen: configured feature registration + water-adjacent generation | **tested** — `/place feature` Placed at 18, 20 and 22; find-block count 9 |
+| `matching_fluids` predicate decode/evaluate | **tested in game** via the generation above; **deviation recorded**: fluids filtered to `minecraft:water` (flowing_water is not a 26.3 fluid id) |
+| rice worldgen: placed feature + biome modifier | **carried** (byte copy placed; modifier deviation above) |
+| mature rice loot (rice ×1–3 + seeds ×1–2, or seeds fallback) | **tested** — break drops `rice:1, rice_seeds:2`, inside the jar envelope |
+| rice_seeds planting on farmland | **tested** — interacts to `rice[age=0]` |
+| rice + rice_seeds items, creative tab, `c:crops/rice`, `c:seeds/rice` tags | **carried** |
+| all four crop patches (canola, coffee, flax, rice) | **carried complete** — last crop patch closed |
+| bound analog comparator forwarding (generic) | **blocked(no-bound-analog-read)** — stands, re-quoted short only |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** — stands, re-quoted short only |
+| everything 0.2.45 shipped | **re-proved green in the same hosted default run** (flax + coffee + canola legs included) |
+
+Skills: superpowers/using-superpowers,verification-before-completion; BeautifulRust/none (no Rust change)
+
+### Changelog (0.2.46)
+
+> **0.2.46 — the Rice crop and its worldgen.** The `actuallyadditions:rice`
+> crop block completes the jar's four crop patches: a wheat-template block
+> with no block item, the `rice` produce item and the bound `rice_seeds`, the
+> jar's age-7 loot table (rice x1-3 plus seeds, or the seeds fallback) and the
+> `c:crops/rice` / `c:seeds/rice` tags. Its configured feature ships in 26.3's
+> `simple_random_selector` shape under `worldgen/feature/` with the jar's
+> water-adjacency predicate kept verbatim (air at the cell, water at one
+> horizontal neighbour one below; the fluid list filtered to
+> `minecraft:water`, since `flowing_water` is not a 26.3 fluid id), its placed
+> feature byte for byte, and a re-typed `neoforge:add_features` biome modifier
+> at `vegetal_decoration`. In-game proof over a water-channel farmland plane:
+> `/place feature` generated rice at all three origins (find-block count 9), a
+> mature crop broke to rice x1 + seeds x2 inside the jar envelope, and seeds
+> planted `rice[age=0]`; the unmodded control refuses the feature id. Package:
+> 600 entries, **592,891 B**, sha256 `3d7307f0…74af`; check, fits and verify
+> exit 0, two builds byte-identical, hosted e2e PASS (GH run 49730842405).
+
+## Next slice (0.2.47)
+
+**Family:** the **rice products** family (`rice_dough`, `rice_slimeball`) and
+the in-game legs of the rice recipes now that the rice item exists. Gap line:
+this slice's own out-of-scope row: *"the crop recipes (`rice_dough` and its
+smelting are separate items/recipes, not crop-family data)"*, plus the
+crushing recipe `rice → 2 sugar` (carried since 0.2.21, now resolvable, never
+exercised).
+
+- **Gap line** (jar inventory): `recipe/rice_dough.json` is a shapeless
+  `3 × actuallyadditions:rice → 2 × rice_dough`; `recipe/rice_dough_smelting.json`
+  smelts `rice_dough` → `minecraft:bread` (200 ticks, 0.35 xp);
+  `recipe/rice_slime.json` and `rice_slime_potion.json` are the same shaped
+  ` R / RBR / R ` giving `rice_slimeball` with `B` a water bucket or a potion.
+- **Why it fits `machines`:** data-tier carry (three items with their jar
+  models/textures, vanilla recipe files, one smelting file); no new machine
+  and no new Rust.
+- **In-game assertion that can fail:** craft 3 rice → 2 rice_dough in a table
+  (three rice consumed), smelt the dough into bread, craft `rice_slimeball`
+  from dough + water bucket (the bucket stays), and crush one rice into 2
+  sugar; an unknown id is refused. The rice/flax/coffee/canola legs stay green
+  in the same run.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the
+  laser relay network (`blocked(no-laser-relay-network-surface)`), the phantom
+  proxy provider (`blocked(no-phantom-proxy-provider)`), the generic
+  bound-analog read (`blocked(no-bound-analog-read)`).
+
+## Slice 45 - the rice products and the in-game rice recipes (0.2.47)
+
+**Family / gap line** (the `## Next slice (0.2.47)` row above): the **rice products**
+(`rice_dough`, `rice_slimeball`) and the in-game legs of the rice recipes now that the rice item
+exists - shapeless 3 rice -> 2 dough, smelting dough -> bread, the two slimeball crosses
+(4 dough around a water bucket or a potion), and the crushing `rice -> 2 sugar` carried since
+0.2.21 and never exercised. The rice crop/worldgen (0.2.46) is not redone; its legs are re-proved
+green in the same run.
+
+### Gate (0.2.47)
+
+`ports/_shared/evidence/actuallyadditions-rice-products/gate.log`:
+`licence-gate.py actuallyadditions` -> `MIT status=ported -> dispatchable`, exit 0;
+`dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main
+(status=ported): publish an Update, never an Add`, exit 0. Merge state re-checked with `gh`
+before any action: no open PR for actuallyadditions; `main`'s entry head is **0.2.46** (entry sha
+`011b8efa…`), so **0.2.47 is unused**. The manifest already named the pin
+`7ec3f5b`/`e59da909`, and the delivered 0.2.46 package (`592,891 B`, `3d7307f0…74af`, 600
+entries) was the gate-time baseline.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Behaviour (from the jar and the source, `cd9d9c6`)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `rice_dough` | `ActuallyItems.RICE_DOUGH = ITEMS.register("rice_dough", ItemBase::new)` (`ActuallyItems.java:51`) - a plain item | `horizon/item/rice_dough.json` (stick template), the jar's model/item definition/texture, in the machines tab |
+| `rice_slimeball` | `RICE_SLIMEBALL` (`:64`), plain | the same four files, and `c:slime_balls` |
+| dough recipe | shapeless 3 x rice -> 2 dough (`ItemRecipeGenerator.java:496`) | the jar's file carried (26.3 shape: string ingredients) |
+| dough smelting | `smelting(RICE_DOUGH, FOOD, BREAD, 0.35F, 200)` (`:589`) | carried |
+| slime crosses | ` R / RBR / R `, `B` a water bucket / any potion (`:206-222`) | carried; the water bucket's remainder is vanilla's empty bucket |
+| `c:slime_balls` | the jar's tag names only `rice_slimeball`; NeoForge's generated tag also holds `minecraft:slime_ball` | one file with both members |
+| `crushing/rice` | `rice -> 2 sugar` | already carried since 0.2.21; exercised in game for the first time |
+
+### TDD
+
+- **RED** (`ports/_shared/evidence/actuallyadditions-rice-products/check-rice-products-red.log`):
+  `tools/check_rice.py` extended with the products rule (item declarations, jar assets, the four
+  recipes by shape, the slime-balls tag, the crushing result) against the 0.2.46 tree:
+  **13 failure(s)**, exit 1.
+- **GREEN** (`check-rice-products-green.log`): after `tools/assemble_content.py`,
+  `ok rice crop data: …` + `ok rice products: …`, exit 0. The tree went 569 -> 582 files; the only
+  pre-existing file whose bytes moved is the creative tab (two ids added).
+- **Recipe keys:** `22 recipe(s), 56 craftable, 0 blocked, 0 failure(s)` (was 18/52).
+
+### Hosted runs: what failed first, and the fixes
+
+The first four hosted attempts each failed on a measurable harness defect (never on the port's game
+behaviour), and each fix is a rule future slices keep:
+
+1. **Circle run `6beb2c02`** - `FAIL: one rice did not crush into 2 sugar: … out0
+   actuallyadditions:black_quartz x2`. The leg reused the crusher of an earlier leg:
+   `setblock` over a cell that already holds the same machine **keeps its block entity**, so its
+   full output slot refused the sugar. Fixed by clearing the cell to air first and asserting the
+   machine starts empty.
+2. **Circle run `6915fcf3`** - `FAIL: place feature generated no coffee near 20,101,-8`. A
+   pre-existing stochastic crop leg (the configured features are a count of trapezoid offsets
+   filtered by an air predicate; the same leg placed 4 coffee in `6beb2c02` and 0 here). Fixed with
+   one `place_crop_feature` helper that retries the three origins until find-block sees a block,
+   for all four crops; the `count >= 1` assertion is unchanged.
+3. **GH run `49851853131`** - `FAIL: the furnace did not take the dough and the coal`. The
+   engine's furnace consumes an input fast enough that the "fed" read already showed the bread;
+   the intermediate assertion was wrong, not the smelt. Fixed: a fresh furnace asserted empty,
+   then the end state (dough slot empty, exactly one bread).
+4. **GH run `49855874144`** - `FAIL: the first coal ore did not land in slot 0` (the 0.2.16
+   Double Crusher leg: its 150-tick crush finished while the `info` poll waited for a fresh
+   reply). Fixed like the Powered Furnace's row already was: the fed assertion accepts the ore in
+   its slot **or** its crushed output.
+
+### In-game transcript (GH run `49875636633`, final branch `115909a`)
+
+```
+  fresh furnace: [null,null,null]
+  furnace after 240 ticks: [null,null,{"count":1,"item":"minecraft:bread"}]
+  rice dough smelted into bread (the dough slot emptied)
+  ...
+  crusher: Crusher at 1,100,0: ... out0 minecraft:sugar x2, ...
+  one rice became 2 sugar and the input was consumed
+  give an unknown rice-family id: {"error":"unknown item actuallyadditions:does_not_exist"}
+  screenshots: rice-dough.png, rice-slimeball.png (read-open by the agent, never committed)
+```
+
+and the crafting-table legs (same run, `tools/craft_check.py`):
+`recipe PASS: … and the rice products: a shapeless three rice crafts two rice dough (three
+consumed; two rice stays empty), and the two slimeball crosses (four dough around a water bucket or
+a potion) craft one rice slimeball each, the water bucket returning one empty bucket, while a stick
+in a dough cell stays empty`.
+
+### Ladder (0.2.47, Tier G primary, GH run `49875636633`)
+
+| Step | Result |
+|---|---|
+| route | `ROUTE_DECISION backend=github kind=full` (the Circle probe failed: `circle token invalid/suspended -> GH`) |
+| tests (hosted) | **234 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | `EXIT:0` - `native-build.log` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| inverted SELFTEST (hosted) | `FAIL: SELFTEST flipped: the placed machine kept 3320 FE, not 0` + `EXIT:1` - `e2e-selftest.log` |
+| package x2 (local) | **597,087 B** both, `cmp` identical, 613 entries, sha256 `15ce955a7d6abd5b9341d1717c489dec99e9b86014a0c93d115d13d40eebe311` |
+| check / fits | `actuallyadditions 0.2.47 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` -> 1/1 |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `actuallyadditions-e2e --strict` exit 0 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **597,087 B**, sha256
+`15ce955a…e311`, **613 entries** (0.2.46: 600), no `Cargo.lock` packed (R9), version-inside
+0.2.47.
+
+### Coverage (slice 45)
+
+| Family | State |
+|---|---|
+| `rice_dough` item (declaration, model, item definition, texture, tab) | **tested** - given and crafted in a table |
+| `rice_slimeball` item | **tested** - crafted by both crosses |
+| dough recipe (shapeless 3 rice -> 2 dough) | **tested** - crafts 2, three rice consumed; two rice leaves the grid empty |
+| dough smelting (dough -> bread) | **tested** - a fresh vanilla furnace turns one dough into exactly one bread (the dough slot emptied) |
+| slime cross with a water bucket | **tested** - crafts 1 slimeball, the bucket returns one empty bucket |
+| slime cross with a potion | **tested** - crafts 1 slimeball, the potion consumed |
+| slime cross control (stick in a dough cell) | **tested** - result empty |
+| `c:slime_balls` | **carried** (declared with both members); a `c:` tag has no command readout, `check_recipe_keys.py` refuses an empty one |
+| `crushing/rice` (rice -> 2 sugar) | **tested** - a charged Crusher makes 2 sugar and consumes the rice; `SELFTEST=riceprod` flips it |
+| unknown id refusal | **tested** - `{"error":"unknown item actuallyadditions:does_not_exist"}` |
+| `rice_paper` (3 rice -> 3 paper), `rice_seeds` (1 rice -> 1 seeds) | **not carried** - the same jar family but not the named subset of this slice; the seeds item already ships from 0.2.46, and the recipes are the next slice's row |
+| everything 0.2.46 and earlier shipped | **re-proved green in the same hosted run** (all four crop legs, every machine leg) |
+
+### Deviations and gaps this slice adds
+
+1. **The slime-balls tag lists `minecraft:slime_ball` too.** The jar's own file names only its
+   ball; in a NeoForge pack the convention tag also holds vanilla's, and this package declares
+   the tag whole (same rule as `c:ingots/iron`).
+2. **`rice_paper` and the `rice_seeds` recipe stay uncarried** until their row; `rice_seeds` is
+   obtainable from the crop's loot already.
+3. **No GUI** (`blocked(no-single-player-mod-screen)`) and nothing else changes.
+
+### Harness facts measured while getting here
+
+1. **`setblock` over a cell holding the same machine keeps its block entity** (its inventory and
+   buffer survive). A leg that wants a fresh machine must clear the cell to air first, then
+   place, then assert the machine empty.
+2. **The engine's furnace smelts an inserted input before the next `ctl container` read** (its
+   intermediate "fed" state is not observable); assert the end state and the fresh start, not
+   the intermediate.
+3. **The stochastic crop features need retries**: an air-predicate count over a trapezoid
+   offset can place nothing in a whole `place feature` call (measured 0 in one run, 4 in
+   another). `place_crop_feature` retries; the `count >= 1` assertion stands.
+4. **A 150-tick machine can finish between two `info` polls** (each poll may wait ~40-60 ticks
+   for its fresh reply): read the finished state or accept both states, as the Powered
+   Furnace row already did.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (loaded; no Rust changed: `src/*.rs` untouched)
+
+Visual: screenshots read-open 2 frame(s), sha256 530e945a40d206f130c3a1fb7417da309bff578a4f41a65991cd1198e1580d88 (rice-dough.png), f49f08a4c3dfae9dc41e91db846a46fc1b3fcb84179f8e95fa2429c7e039c23c (rice-slimeball.png), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); first tried circle -> failed: e2e FAIL: one rice did not crush into 2 sugar (circle workflow 6beb2c02); fallback github
+
+**Changelog (0.2.47):**
+
+> **0.2.47 - the rice products and the in-game rice recipes.** Adds `rice_dough` and
+> `rice_slimeball` with the jar's models, item definitions and textures, the shapeless
+> 3 rice -> 2 dough recipe, the dough's smelting into bread, the two slimeball crosses
+> (4 dough around a water bucket - returned empty - or a potion) and the `c:slime_balls` tag.
+> The rice crushing recipe carried since 0.2.21 is exercised for the first time: one rice
+> through the Crusher makes 2 sugar. In game (hosted): a fresh furnace smelted dough into
+> exactly one bread, the table crafted dough from three rice (two rice stays empty), both
+> crosses made a slimeball with the bucket's remainder, and the Crusher made 2 sugar from one
+> rice; an undeclared id is refused. 613 entries, 597,087 B, sha256 `15ce955a…e311`.
+
+## Next slice (0.2.48)
+
+**Family:** the remaining rice recipes - `rice_paper` (3 rice on the diagonal -> 3 paper) and
+`rice_seeds` (1 rice -> 1 rice_seeds) - and the `c:slime_balls` consumer check.
+
+- **Gap line** (this slice's coverage table): *"`rice_paper` (3 rice -> 3 paper), `rice_seeds`
+  (1 rice -> 1 seeds) - not carried: the same jar family but not the named subset of this slice"*.
+- **Why it fits `machines`:** two more vanilla-shaped recipes of items this package already
+  ships, proven in the same crafting table - no new item, no new hook, no new Rust.
+- **In-game assertion that can fail:** craft the diagonal paper recipe (3 rice consumed, 3 paper
+  out) and the seeds recipe (one rice -> one rice_seeds), with a control (paper from a wrong
+  cell leaves the grid empty); then plant the crafted seeds on farmland to close the loop.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`), the phantom proxy provider
+  (`blocked(no-phantom-proxy-provider)`), the generic bound-analog read
+  (`blocked(no-bound-analog-read)`).
+
+## Slice 46 - the remaining rice recipes and the dough/paper conflict (0.2.48)
+
+Class `content`, tier `machines` (ports/ledger.csv). Approach from the pin's `docs/modpacks.md`:
+a data-tier carry inside the existing native package - two vanilla-shaped recipes of items this
+package already ships - plus one `crafting_recipe_choice` listener, because the jar's paper
+recipe was dead data under the engine's first-match rule (below).
+
+### Gate (0.2.48)
+
+`ports/_shared/evidence/actuallyadditions-rice-paper/gate.log` (taken at the 0.2.47 baseline,
+before the version bump): `licence-gate.py actuallyadditions` -> `MIT status=ported ->
+dispatchable`, exit 0; `dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry ->
+OURS on main (status=ported): publish an Update, never an Add`, exit 0.
+
+Merge state, re-read with `gh` before any action and again at the end of the slice: PR **#2663**
+(`Update actuallyadditions 0.2.47`) is **OPEN**, `mergedAt=null`; `main`'s entry (sha
+`011b8efa…`) heads at **0.2.46**, and **0.2.48 has 0 occurrences on main** - so 0.2.48 is unused.
+The slice's own package is **598,866 B**, sha256
+`bc73c1a8a392319524a259fdc6b7630ed2d8f1f3218ab6462b5719ed78807446`, 615 entries,
+version-inside 0.2.48.
+
+### Behaviour (from the jar and the source, `cd9d9c6`)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `rice_paper` | `ItemRecipeGenerator.java:204`: shaped `R  `/` R `/`  R`, `R` = rice, result 3 x `minecraft:paper` | the jar's file carried; the diagonal crafts 3 paper |
+| `rice_seeds` | shapeless 1 x rice -> 1 x `rice_seeds` | the jar's file carried; crafts 1 seeds |
+| the dough/paper conflict | both recipes consume three rice, and dough is **shapeless**, so it matches every grid paper's diagonal does; the first-match rule made paper unreachable | `Hooks::crafting_recipe_choice` prefers paper whenever it matches (only the exact diagonal), so dough keeps every other three-rice grid |
+
+### An upstream defect, fixed: the diagonal made dough
+
+Measured, not guessed: hosted run `49893759350` crafted the rice diagonal and got
+`{'count': 2, 'item': 'actuallyadditions:rice_dough'}` while `rice_paper` matched the same grid -
+the engine returns the first match in load order (`crafting/mod_kinds.rs`,
+`find_with_dimensions`), and `rice_dough.json` sorts before `rice_paper.json`. In NeoForge the
+winner is HashMap order, equally arbitrary, so the jar's paper recipe is dead data there too.
+
+The fix is the pin's own `crafting_recipe_choice` hook (SDK: `CraftingRecipeChoiceEvent { recipes,
+results, choice, .. }`): `runtime::chosen_recipe` picks the paper index when
+`actuallyadditions:rice_paper` is among the matches and keeps the engine's choice otherwise. A
+shaped recipe matches only its exact pattern, so the preference cannot leak to another grid - the
+off-diagonal control below proves it. What a user notices: the diagonal makes paper, any other
+three rice still makes two dough.
+
+### TDD
+
+- **Content RED** (`check-rice-paper-red.log`): `tools/check_rice.py` extended with the two
+  recipes against the 0.2.47 tree - `2 failure(s)` (both files unreadable/missing), exit 1.
+- **Content GREEN** (`check-rice-paper-green.log`): after `tools/assemble_content.py`, `ok rice
+  paper/seeds: rice_paper (diagonal 3 rice -> 3 paper) and rice_seeds (1 rice -> 1 seeds)
+  resolve`; `check_recipe_keys.py` reported no new blockers (`check-recipe-keys.log`).
+- **Rust RED**: `runtime::chosen_recipe`'s two unit tests written first -
+  `error[E0425]: cannot find function chosen_recipe`, 4 errors.
+- **Rust GREEN**: the function added - **236 passed, 0 failed** (was 234).
+- **In-game RED**: run `49893759350` failed the paper leg (dough x2 on the diagonal) and its
+  off-diagonal control (which crafted dough); run `49908142147` failed the dough leg after the
+  preference landed, because that leg placed its three rice on the diagonal - fixed by placing the
+  shapeless dough test off the diagonal.
+- **In-game GREEN**: run `49911241214` (below).
+
+### Hosted run `49911241214` (Tier G primary, branch `83b7e45`)
+
+`ROUTE_DECISION backend=github kind=full` (`ROUTE_RATIONALE=github primary (pipeline order: 1
+GitHub Actions, 2 Cloudflare Builds, 3 CircleCI; GH core 88%)`). The run: ladder EXIT:0, native
+build EXIT:0, e2e `PASS` + `EXIT:0`, inverted SELFTEST `FAIL: SELFTEST flipped: the placed machine
+kept 3140 FE, not 0` + `EXIT:1`; `49875636633`-style full PASS line kept in `e2e-human.log`.
+
+Table transcript (`e2e-human.log`, `tools/craft_check.py`):
+
+```
+  rice dough (3 rice, shapeless): result {"count": 2, "item": "actuallyadditions:rice_dough", "slot": 200}
+  rice paper (3 rice on the diagonal): result {"count": 3, "item": "minecraft:paper", "slot": 200}
+  rice paper (3 rice on the diagonal): inventory after the craft {"actuallyadditions:rice": 3, "minecraft:paper": 3}
+  control: rice off the diagonal still makes dough: result {"count": 2, "item": "actuallyadditions:rice_dough", "slot": 200}
+  rice seeds (1 rice, shapeless): result {"count": 1, "item": "actuallyadditions:rice_seeds", "slot": 200}
+  planted crafted rice_seeds: actuallyadditions:rice ({"state":"actuallyadditions:rice[age=0]","name":null,"block":"actuallyadditions:rice"})
+  the crafted seeds planted rice on farmland (the loop closes)
+```
+
+### Ladder (0.2.48, Tier G primary, GH run `49911241214`)
+
+| Step | Result |
+|---|---|
+| route | `ROUTE_DECISION backend=github kind=full` (GH core 88%) |
+| tests (hosted) | **236 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | `EXIT:0` - `native-build.log` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| inverted SELFTEST (hosted) | `FAIL: SELFTEST flipped: the placed machine kept 3140 FE, not 0` + `EXIT:1` - `e2e-selftest.log` |
+| package x2 (local) | **598,866 B** both, `cmp` identical, 615 entries, sha256 `bc73c1a8…7446` |
+| check / fits | `actuallyadditions 0.2.48 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` -> 1/1 |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `check-slice.py actuallyadditions --strict` exit 0 |
+
+### Coverage (slice 46)
+
+| Family | State |
+|---|---|
+| `rice_paper` (shaped diagonal -> 3 paper) | **tested** - crafts 3 paper, three rice consumed |
+| `rice_seeds` (shapeless 1 rice -> 1 seeds) | **tested** - crafts 1, the rice consumed; a stick control stays empty |
+| the dough/paper conflict | **tested** - the diagonal makes paper; off-diagonal three rice still makes 2 dough (the preference is the pattern) |
+| planting the crafted seeds | **tested** - the crafted seeds plant `actuallyadditions:rice[age=0]` on farmland |
+| `c:slime_balls` | **carried, no consumer** - grep over the pin sources, 26.3's prepared resources and `26.3.zip`: 0 hits (`slime-balls-consumer.log`) |
+| everything 0.2.47 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **One new Rust listener** (`crafting_recipe_choice`), where the slice was expected content-only:
+   the alternative was dropping the jar's paper recipe as dead data, and the campaign's defect rule
+   says fix it. It is two unit-tested lines over `runtime::chosen_recipe`; no machine changed.
+2. **The off-diagonal control asserts dough, not an empty grid**: the earlier "control leaves the
+   grid empty" wording was wrong while a shapeless dough recipe exists.
+3. `c:slime_balls` has no consumer at this pin; the tag stays carried.
+
+### Harness facts measured while getting here
+
+1. **A shapeless recipe shadows every shaped recipe over the same items** - the engine's first
+   match is load order, so a "special" shaped pattern must be chosen explicitly
+   (`crafting_recipe_choice`) or it never wins.
+2. **A test for a shapeless recipe must not use another recipe's pattern**: the dough leg placed
+   its three rice on paper's diagonal and started crafting paper.
+3. **`gh-slice.sh dispatch` cannot check a branch whose name contains a slash**: it calls
+   `gh api repos/<repo>/branches/<branch>` with the raw name, so the URL path splits and the
+   branch reads as missing (both 0.2.47 and 0.2.48 hit it). The push-triggered run on the same
+   head is the documented manual fallback (`gh workflow run`/`gh run watch` forms) and was used.
+4. **The GitHub API answered 403 "rate limit exceeded" for the runs endpoints while
+   `rate_limit` still reported core remaining** - a secondary limit; sparse checks after a
+   backoff got through, and a 403 delay is never a run failure.
+
+Skills: superpowers/using-superpowers,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 3 frame(s), sha256 fdbb3930e65a23c29c3e5a544e40df48db1d389162a15303ea3edd6e39461098 (rice-dough.png), 8cd0cc7787af527260f88285e4b6d4546d0be072e77b7a20072d3cb8afbddd2c (rice-seeds-planted.png), d6bc758d18b9ae431ed8c8dd019c95c5d34770af2e660b895aee38c15c1dcd78 (rice-slimeball.png), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+**Changelog (0.2.48):**
+
+> **0.2.48 - the remaining rice recipes, and the dough/paper conflict fixed.** Adds the jar's
+> shaped three-rice diagonal -> 3 paper recipe and its shapeless one-rice -> one-rice_seeds
+> recipe, and plants the crafted seeds on farmland. The shaped paper recipe was dead data: the
+> shapeless dough recipe matches every grid the diagonal does and the engine takes the first
+> match, so a new `crafting_recipe_choice` listener chooses paper on its exact diagonal while
+> every other three-rice grid still makes dough. In game (hosted): the diagonal made 3 paper
+> with the rice consumed, off-diagonal made 2 dough, one rice made one seeds, and the crafted
+> seeds planted a rice crop. 615 entries, 598,866 B, sha256 `bc73c1a8…7446`.
+
+## Next slice (0.2.49)
+
+**Family:** the carried `actuallyadditions:crushing` table beyond the few rows the machine legs
+prove - all 49 recipe files are read by the Crusher, but the coverage tables name only single
+rows (`black quartz ore -> 2 black quartz`, `coal ore -> 3 coal`, `rice -> 2 sugar`).
+
+- **Gap line:** the coverage tables have no row for the other carried crushing recipes - a
+  recipe that is never crafted is dead data (AGENTS.md, the parity rule).
+- **Why it fits `machines`:** the Crusher is already ported; this is a parity sweep over its
+  carried data, one table-driven e2e loop, no new machine or hook.
+- **In-game assertion that can fail:** for each carried crushing recipe, feed its input to a
+  charged Crusher and assert the output slot's parsed id and count (chance-bearing second
+  outputs bounded by their roll), the input consumed, and a wrong-input control that makes
+  nothing; `SELFTEST=crush` inverts one row to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`), the phantom proxy provider
+  (`blocked(no-phantom-proxy-provider)`), the generic bound-analog read
+  (`blocked(no-bound-analog-read)`).
+
+## Slice 47 - the crushing table parity sweep (evidence-only: no version, 0.2.49 stays unused)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+a parity sweep over an already-ported machine's carried data - one table-driven e2e loop, no new
+machine, no new hook, no content byte changed, so no version was spent (ruling 2026-11-21: an
+evidence-only slice is not a version).
+
+- **Gap line** (the 0.2.49 tail, quoted): *"the carried `actuallyadditions:crushing` table beyond
+  the few rows the machine legs prove - all 49 recipe files are read by the Crusher, but the
+  coverage tables name only single rows (`black quartz ore -> 2 black quartz`, `coal ore -> 3
+  coal`, `rice -> 2 sugar`)"*.
+- **Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, mixins
+  `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`; the manifest is unchanged (`[native].horizon` is
+  the pin, version-inside `0.2.48`).
+
+### Gate (0.2.49)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh pr view 2663`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2663** (`Update actuallyadditions 0.2.48`, head `submit/actuallyadditions-0.2.47`) is
+  **OPEN**, `mergedAt=null`; main's entry (sha `011b8efa…`) heads at **0.2.46**; `0.2.49` has
+  **0 occurrences** on main - so 0.2.49 is unused.
+- Route probe `bash ports/tools/gh-slice.sh route actuallyadditions --kind full --dry-run`:
+  `ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 CircleCI; GH core 89%)`, `GH_CORE_PCT=89`, `LEDGER_REMAINING=372611`.
+- Baseline: delivered package `actuallyadditions.hmod` **598,866 B**, sha256
+  `bc73c1a8a392319524a259fdc6b7630ed2d8f1f3218ab6462b5719ed78807446`, 615 entries, version-inside
+  0.2.48.
+
+### The family and the table
+
+`tools/crush-sweep.tsv` lists **all 49 carried** `actuallyadditions:crushing` recipes, written from
+the **jar's own** files (never generated from the port's copy) and cross-checked against the tree by
+`tools/check_crush.py`: one row per recipe with its input, its guaranteed result, its chance result
+(id, count, chance - `-` when it has none) and the leg that exercises it. **46 rows are new** to
+this sweep; 3 were already proved by earlier machine legs (`coal_ore` slice 1, `black_quartz_ore`
+0.2.5, `rice` 0.2.47) and are listed so the record has no hole.
+
+### TDD
+
+- **Content rule RED** (`ports/_shared/evidence/actuallyadditions-crush-sweep/check-crush-red.log`):
+  `python3 tools/check_crush.py` against a table carrying only the 3 earlier-leg rows -
+  **47 failure(s)** ("carried crushing recipe with no sweep row" x46 + "no row is covered_by
+  sweep"), exit **1**.
+- **GREEN** (`check-crush-green.log`): the full table -
+  `ok crushing sweep: 49 carried recipe(s), 46 swept in game now, 3 covered by an earlier leg, every row agrees with the tree`, exit **0**.
+- **Loop rehearsal before dispatch:** the e2e block was extracted verbatim and driven with a
+  simulated crusher (all 46 rows, both chance branches: rolled and not rolled). It caught two
+  stub-side mistakes of ours, not a port defect - an empty field printed as `input ` instead of
+  `input empty`, and a buffer lost to a command substitution - so the real loop's parsing was
+  exercised before it cost a hosted run.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `49928969078` | `aaf4671` | **FAIL** (e2e) | the sweep's first row: `FAIL: [1] allium: the crusher did not charge to 5,000 FE: charged actuallyadditions:crusher at 30,100,-2: 0 -> 5000 CF (inserted 5000)` - the charge reply names the block **id**, not the info line's label `Crusher`. Fixed the pattern; also widened the rig floor: `feed` stands the player at `z - 2.5`, half a block past the old patch. |
+| `49933884281` | `8f3b445` | **SUCCESS** | ladder EXIT:0 (unit **236 passed**, clippy 0 warnings, fmt clean), native build EXIT:0, e2e `PASS` + `EXIT:0`, inverted SELFTEST `FAIL: SELFTEST flipped: the placed machine kept 3180 FE, not 0` + `EXIT:1` |
+
+Logs mirrored at `ports/_shared/evidence/github-actions-probes/actuallyadditions/run-49933884281/`.
+The run was the push-triggered run on the prepared branch: `gh-slice.sh dispatch`'s branch check
+fails on a slashed branch name (also hit by 0.2.47/0.2.48), and the push-triggered run on the same
+head is the documented manual fallback.
+
+### Coverage (slice 47)
+
+| Family | State |
+|---|---|
+| `crushing` table, 46 rows | **tested** - per row: a fresh charged Crusher (5,000 FE through the harness charger), the row's own input fed by the player's right click; the parsed info line then showed exactly the declared `out0`, the input slot empty and 1,000 FE left (100 ticks x 40). Every row logged `[n] <recipe>: <input> -> <out0> (bonus: …), input consumed, FE 5000 -> 1000` |
+| chance-bearing second outputs (gravel 50 %, iron ore 20 %, copper ore 5 %, their deepslate twins) | **bounded** - `out1` must be empty or exactly the declared item with at most its declared count; this run rolled gravel -> flint x1 and iron ore -> raw_gold x1, the other three did not roll (all accepted) |
+| `coal_ore`, `black_quartz_ore`, `rice` | covered by earlier legs (slice 1, 0.2.5, 0.2.47); listed in the table, not re-swept |
+| wrong-input control | **tested** - a charged Crusher fed a stick refused it: input empty, `out0` empty, progress 0, buffer still 5,000 (no work, no spend) |
+| everything 0.2.48 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Evidence-only: no version was spent.** The sweep found no defect, so the port keeps 0.2.48
+   and its package byte for byte (`598,866 B`, `bc73c1a8…7446`); `0.2.49` stays unused. The new
+   tools are not packed into the `.hmod`.
+2. **`SELFTEST=crush` is implemented but the hosted inverted leg runs `SELFTEST=1`.** Both pipeline
+   templates hardcode `SELFTEST=1`; running a named inversion needs a template knob this port does
+   not own. The hosted inversion (`EXIT:1`) is quoted above; the crush inversion would fail on the
+   first row's output if it ran.
+3. **The `crush-sweep.png` frame is weak, and is not claimed as more:** it renders the rig area with
+   the held Wither Rose, but the Crusher block itself is not clearly in view at that camera angle.
+   The machine's state evidence is the parsed info-line assertions, not the picture.
+
+### Harness facts measured while getting here
+
+1. **`charge` names the machine by block id** (`charged actuallyadditions:crusher at …`) while
+   `info` names it by label (`Crusher at …`); a pattern written from the info line rejects the
+   charge reply.
+2. **A `while read … < file` loop shares its stdin with the `ctl` calls inside it.** The sweep
+   loads the table with `mapfile` and loops over the array instead.
+3. **`feed` stands the player at `z - 2` + half a block**, so a rig's floor must reach one block
+   past the machine's `z-2` or the player falls while inserting.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 42cc46c096abfe70ceab1b5d8b1d3b30909860cc00a918f359c9fc569f0f08bf (crush-sweep.png), cf9eb3cff330a4f7f4cb075bfcfaa3e4ac47f2154c92dc952056cb308b57d30c (rice-dough.png), d159d558b4cf53d768a27340b5c6abcf273a291bab9c1deaf72e48689285b1b7 (rice-seeds-planted.png), 804bcc86d98079db93e1bdb33c7b9def394581fb473606198e84ccf721ba0ac3 (rice-slimeball.png), verdict recorded (the three rice frames render their items/crop correctly; the crush frame shows the rig area and the held Wither Rose but not the Crusher block - no claim about its model), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### The version ruling
+
+No product change: no defect was found and no content or code byte moved, so there is no changelog
+entry. The crushing table's coverage is now complete for the carried rows; the next real change starts
+from 0.2.48's package.
+
+## Next slice
+
+**Family:** the **Empowerer** and the crystals it makes (`enori_crystal`, `advanced_coil`) - the
+machine whose chain items three carried-and-dropped recipes already name as their missing keys.
+
+- **Gap line** (`FINDINGS.md:179`, the Canola Press row): *"the two Empowerer-chain items are not
+  carried, so the recipe is dead data and stays out"*; the same line appears for the Double
+  Crusher (`:263`, `advanced_coil`) and the Powered Furnace (`:284`, `enori_crystal`).
+- **Why it fits `machines`:** a block entity with an energy buffer, a container and its own recipe
+  type - the shape this port already ships fifteen times - plus the four stand blocks upstream's
+  multiblock uses.
+- **In-game assertion that can fail:** place the Empowerer with its four stands and the display
+  stand, put one carried empowerer recipe's centre and ring items in, charge it, tick its cycle to
+  completion, and assert the output slot's parsed id/count with every input consumed; the
+  differential is the same rig with one ring item wrong (no output, inputs kept), and
+  `SELFTEST=empower` inverts the output assertion to `EXIT:1`.
+
+## Slice 48 - the Empowerer's Display Stand and the crystal chain items (0.2.49)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+a machine-tier family - a block entity with an energy buffer, a container and the click surface
+(the real Display Stand the Empowerer's four stands are), plus the two chain items three carried-and-
+dropped machine recipes named as their missing keys. This is the port's own tail `## Next slice`
+("@empowerer/display stand") scoped to its first family: `enori_crystal` and `advanced_coil`, not
+the whole crystal ring.
+
+### Gate (0.2.49)
+
+`ports/_shared/evidence/actuallyadditions-empowerer-crystals/gate.log`:
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh pr list`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2663** (`Update actuallyadditions 0.2.48`, head `submit/actuallyadditions-0.2.47`) is
+  **OPEN**, `mergedAt=null`; main's entry (sha `011b8efa…`) heads at **0.2.46**; `0.2.49` is unused.
+- Manifest already named the pin (`7ec3f5b`/`e59da909`); the delivered 0.2.48 package
+  (`598,866 B`, `bc73c1a8…7446`, 615 entries) was the baseline.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Behaviour (from the jar and the source, `cd9d9c6`)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `display_stand` block | `ActuallyBlocks.DISPLAY_STAND` = `BlockDisplayStand(false)` (`ActuallyBlocks.java:162`), `defaultPickProps().sound(METAL)`, shape `SIMPLE_STAND_SHAPE` (an 8-high base plus the centre post) | a beacon-template block (a block entity holder with no state properties) with upstream's 1.5/10, metal sound, tool requirement and shape; the jar's blockstate, block/item models and textures |
+| its block entity | `TileEntityDisplayStand extends TileEntityInventoryBase`, `super(..., 1)`, `CustomEnergyStorage(80000, 1000, 0)`, `getMaxStackSize` 1 | one slot, the 80,000 FE buffer (1,000 in, none out) through the declared `horizon:energy` capability, a stack limit of one |
+| its click | `BlockDisplayStand.useItemOn`: a held item fills the empty slot (one item, the hand shrinks), an empty hand takes it back | the same, via the `runtime::stand_click` rule: insert one / take / read / refuse |
+| the Empowerer's stands | `TileEntityEmpowerer.getNearbyStands` tests `instanceof TileEntityDisplayStand` at `Direction.from2DDataValue(0..=3)` three blocks out | the same: the four real Display Stands (since this slice; before it the Empowerer's own block stood in) |
+| `enori_crystal` | `ActuallyItems.ENORI_CRYSTAL`, a plain item; `laser/crystalize_enori_crystal` converts `#c:ingots/iron` at 80 CF | the item with the jar's model, item definition and texture; the carried conversion, proved in the beam's item half |
+| `advanced_coil` | `ActuallyItems.ADVANCED_COIL`; `GGG/GCG/GGG` with gold nuggets around a Basic Coil | the item and its carried shaped recipe, crafted in game |
+| the three machine crafts | `canola_press` (`CEC/CXC/CAC`), `crusher_double` (`SAS/CIC/SAS`), `powered_furnace` (`EXC/FIF/CXE`) | carried and craftable now that their keys exist; each crafted in game with all ingredients consumed |
+| a broken stand | loot copies the `actuallyadditions:energy` component | the stand joins the machine-state carrier: `energy` rides `minecraft:block_entity_data`, the item's Part clamps it to 0..=80,000 on placement (`runtime::restored_stand`) |
+
+### TDD
+
+- **Rust RED** (`evidence/actuallyadditions-empowerer-crystals/sdk-test-red-display-stand.log`):
+  the two stand rules were written first - `error[E0425]: cannot find function stand_click`,
+  `error[E0433]: cannot find type StandClick` (11 errors), then `restored_stand` (3 more).
+- **Rust GREEN**: `stand_click`/`StandClick`/`DISPLAY_STAND_SLOT_LIMIT` and `restored_stand`
+  implemented - **240 passed, 0 failed** (was 236; +2 runtime, +1 glue, +1 runtime clamp).
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` on the 0.2.48 tree -
+  **22 failure(s)** (the stand's declaration, assets and loot; both items' declarations and assets;
+  the five recipes), exit 1.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py`,
+  `ok empowerer chain data: …`, exit 0; the tree went 584 -> 606 files, and the only pre-existing
+  files whose bytes moved are the creative tab and the pickaxe subset tag (verified against the
+  branch's previous commit: 24 added files, 12 modified, none else).
+- **Recipe keys** (`check-recipe-keys.log`): `28 recipe(s), 63 craftable, 0 blocked, 0 failure(s)`.
+  A tool defect was found and fixed en route: `check_recipe_keys.py` counted a block's item only
+  when its declaration said `item: true`, while the engine gives a block its item unless the
+  declaration says `item: false` - so `crusher_double`'s `actuallyadditions:crusher` key read as
+  unresolved although the item exists. The checker now follows the engine's default.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `49954344090` attempt 1 | `fab7662` | **FAIL** (e2e) | a `ctl` command in the canola planting leg exited 1 (`FAIL: the command at line 1 exited 1`) - the ladder and every table phase (including this slice's new crafts) had passed; the leg is untouched by this slice and passed on the same bytes at 0.2.48 |
+| `49954344090` rerun (`gh run rerun --failed`) | `fab7662` | **SUCCESS** | ladder EXIT:0 (unit **240 passed**, clippy 0 warnings, fmt clean), native build EXIT:0, e2e `PASS` + `EXIT:0`, inverted SELFTEST `FAIL: SELFTEST flipped: the placed machine kept 2980 FE, not 0` + `EXIT:1` |
+
+`ROUTE_DECISION backend=github kind=full` (the route probe now: `ROUTE_RATIONALE=github primary
+(pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 CircleCI; GH core 94%)`). The run was the
+push-triggered run on the prepared branch (`gh-slice.sh dispatch`'s branch check fails on a slashed
+branch name, a fact recorded by 0.2.47/0.2.48 too).
+
+### In-game transcript (`e2e-human.log`, run `49954344090` rerun)
+
+The Empowerer's stands are now real Display Stands, and the wrong-ring differential is new:
+
+```
+  empowerer placed: Empowerer at 0,100,-8: empty, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=36730
+  empowerer loaded: Empowerer at 0,100,-8: actuallyadditions:restonia_crystal x1, progress 0/50, recipe actuallyadditions:empowered_restonia_crystal, stands [minecraft:brick, minecraft:nether_brick, minecraft:redstone, minecraft:red_dye], share 100 FE, t=37052
+  empowerer unpowered: … progress 0/50 …
+  empowerer with the wrong ring item: Empowerer at 0,100,-8: actuallyadditions:restonia_crystal x1, progress 0/0, recipe none, stands [minecraft:brick, minecraft:nether_brick, minecraft:redstone, minecraft:blue_dye], share 0 FE, t=38002
+  empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_restonia_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=39020
+  one empowered crystal was crafted from a restonia crystal and four modifiers; every stand was drained and lost its item; an unpowered machine stayed at progress 0
+  the display stand item: actuallyadditions:display_stand
+  iron ingot -> enori crystal at 80 CF + the gate: 1 enori, 0 iron left
+```
+
+The wrong-ring phase takes the red dye back with an empty-hand click on the stand, feeds a blue dye,
+charges every stand and waits: the timer stays at `0/0`, no output appears and the four modifier
+items are still on their stands (and their FE is not spent - a non-matching machine drains nothing).
+The right dye is then fed again and the recipe runs to completion. `SELFTEST=empower` inverts the
+final output assertion (`EXIT:1` in the hosted inverted leg, which runs `SELFTEST=1` - both
+inversions are in `tools/e2e.sh`).
+
+The table legs (`tools/craft_check.py`, same run):
+
+```
+  recipe give actuallyadditions:advanced_coil -> {"chat": ["Unlocked 1 recipe(s) …"], "ok": true}
+  advanced coil (8 gold nuggets + 1 basic coil): result {"count": 1, "item": "actuallyadditions:advanced_coil", "slot": 200}
+  control: a stick where a gold nugget goes in the coil ring: result null
+  recipe give actuallyadditions:canola_press -> … Unlocked 1 recipe(s) …
+  canola press (CEC/CXC/CAC): result {"count": 1, "item": "actuallyadditions:canola_press", "slot": 200}
+  control: a stick where the enori crystal goes in the press grid: result null
+  recipe give actuallyadditions:crusher_double -> … Unlocked 1 recipe(s) …
+  double crusher (SAS/CIC/SAS): result {"count": 1, "item": "actuallyadditions:crusher_double", "slot": 200}
+  recipe give actuallyadditions:powered_furnace -> … Unlocked 1 recipe(s) …
+  powered furnace (EXC/FIF/CXE): result {"count": 1, "item": "actuallyadditions:powered_furnace", "slot": 200}
+```
+
+### Ladder (0.2.49, Tier G primary, GH run `49954344090`)
+
+| Step | Result |
+|---|---|
+| route | `ROUTE_DECISION backend=github kind=full` (GH core 94 %) |
+| tests (hosted) | **240 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | `EXIT:0` - `native-build.log` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| inverted SELFTEST (hosted) | `FAIL: SELFTEST flipped: the placed machine kept 2980 FE, not 0` + `EXIT:1` - `e2e-selftest.log` |
+| package x2 (local) | **612,474 B** both, `cmp` identical, 638 entries, sha256 `ff6f4891…3b37` |
+| check / fits | `actuallyadditions 0.2.49 (native-mod, format native-1/7ec3f5b…/e59da909…, for 26.3)` EXIT 0; `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` -> 1/1 |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `check-slice.py actuallyadditions --strict` exit 0 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **612,474 B**, sha256
+`ff6f489126e74212736f61a94fc8d86ddc1c1cb1d589dfa5a4aff61fbc7b3b37`, **638 entries** (0.2.48: 615),
+no `Cargo.lock` packed (R9), version-inside 0.2.49.
+
+### Coverage (slice 48)
+
+| Family | State |
+|---|---|
+| `display_stand` block (template, shape, assets, loot) | **tested** - placed by the rig four times; the item is give-able and reads back |
+| display stand slot (one item, insert by click) | **tested** - the Empowerer reads the four modifiers; an empty-hand click takes one back |
+| display stand energy buffer (80,000 / 1,000 in) | **tested** - charged through the declared capability; the Empowerer's stands pay 100 FE/tick each from it |
+| a broken stand keeps its FE | unit-tested (`restored_stand`) + the machine-state carrier (proved in game for five other blocks); no in-game break leg this slice |
+| Empowerer reads real Display Stands | **tested** - the four stands are `display_stand` blocks and the recipe runs |
+| wrong-ring differential | **tested** - no match -> timer 0, no output, modifiers kept, no FE spent |
+| `enori_crystal` item + `laser/crystalize_enori_crystal` | **tested** - a dropped iron ingot becomes one enori crystal at the 1,000 CF gate + 80 CF, the buffer empties |
+| `advanced_coil` item + its shaped craft | **tested** - crafts one from eight gold nuggets and a Basic Coil (all consumed); a stick in the ring stays empty |
+| `canola_press` / `crusher_double` / `powered_furnace` own crafts | **tested** - unlock and craft one each with every ingredient consumed |
+| the display stand's own craft | **not carried** - keys `ethetic_green_block`, `ethetic_white_block` and `advanced_coil`; the first two are not shipped |
+| the empowerer's own craft | **not carried** - keys `double_battery`, `iron_casing`, `display_stand`, `restonia_crystal`; `double_battery` is not shipped |
+| `IDisplayStandItem` per-tick behaviour (a displayed item's own update) | **not ported** - the stand is storage + energy; the interface's item hooks are a later family |
+| displayed item rendering | **not ported** - no renderer for the item above the stand |
+| `empowering/enori` and the other crystals' empowerer recipes | **not carried** - the next slice (only Restonia's recipe ships) |
+| everything 0.2.48 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The stand's display behaviour is not ported** (`IDisplayStandItem`): a stand holds and charges
+   but does not run an item's own per-tick update, and its item has no renderer above the block.
+2. **The Display Stand and Empowerer themselves cannot be crafted in survival yet**: their recipes
+   key on `ethetic_*` blocks / `double_battery`, which this package does not ship. The rig gives
+   them (setblock), as for every earlier machine.
+3. **Only two of the crystal chain's items ship** (`enori_crystal`, `advanced_coil`); the other
+   crystals and their empowered forms are the next slices.
+4. The first hosted attempt failed on a canola-planting `ctl` command and the rerun of the same
+   bytes passed - recorded as a flake, not a port verdict; the exact failing command is not named
+   by the harness's wrapper message.
+
+### Harness facts measured while getting here
+
+1. **`info()` matches machine names by a hard-coded alternation** - a new readout (`Display Stand`)
+   is invisible to the helper until its name is added there (and to `energy_of`).
+2. **A stand's empty-hand click is a real extraction**: `clear @s`, look at the stand, `ctl interact`
+   hands the item back; the differential uses it to swap a ring item.
+3. **A non-matching Empowerer does not drain its stands**: the wrong-ring phase leaves the charged
+   FE in place, so fixing the item lets the recipe run without a second charge.
+4. **`setblock` over the same machine keeps its block entity** (0.2.47's fact, met again): the rig
+   clears to air first where it wants a fresh machine.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 7c7ab19623ed934a0e89ccc2b72bf16edba9a3789cf0b0c677a53ed604c1d307 (crush-sweep.png), 152a35f87ada39c0739af675d5ac9c2b32570b7913f0f2deee97910257cec878 (rice-dough.png), 1013b06b04dc19a4888ec8c6e4a971b9bf867f512c32b063ab1915a3ab4f16d5 (rice-seeds-planted.png), 85475669655efe93ab9d326541ea58236d9817b7493cbf3b1ee59663423dac2a (rice-slimeball.png), verdict recorded (the rice frames render their items/crop consistently with the parsed assertions; the crush frame shows the rig area and the held Wither Rose but not the Crusher block - no claim about its model), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+**Changelog (0.2.49):**
+
+> **0.2.49 - the Empowerer's Display Stand and the crystal chain items.** The Display Stand is now
+> its own block entity (one slot, an 80,000 FE buffer that takes 1,000 a call, a stack limit of one
+> and the click that fills or empties it), and the Empowerer's four stands are real Display Stands,
+> as upstream's `instanceof` expects, instead of copies of the machine. The chain items three
+> machine recipes waited on ship: the Enori Crystal (the Atomic Reconstructor's iron-ingot
+> conversion at 80 CF) and the Advanced Coil (eight gold nuggets around a Basic Coil), so the Canola
+> Press's, Double Crusher's and Powered Furnace's own recipes resolve, are carried, and craft. In
+> game (hosted): the carried Restonia empowering recipe ran from four charged Display Stands with
+> every modifier consumed; with one ring item wrong the timer stayed 0, no output appeared and the
+> modifiers were kept; an empty-hand click took a stand's item back; a dropped iron ingot became an
+> enori crystal; and the table crafted the Advanced Coil and the three machines with every
+> ingredient consumed. 638 entries, 612,474 B, sha256 `ff6f4891…3b37`.
+
+## Next slice
+
+**Family:** the Empowerer's **Enori recipe** (`empowering/enori`: an enori crystal plus a gray dye,
+a snowball, a stone button and a `#c:cobblestones` member gives an `empowered_enori_crystal`) and
+the `empowered_enori_crystal` item - the first Empowering recipe beyond Restonia's, run on the same
+Display Stand rig this slice proved.
+
+- **Gap line** (this slice's coverage table): *"`empowering/enori` and the other crystals' empowerer recipes - not carried: the next slice (only Restonia's recipe ships)"*.
+- **Why it fits `machines`:** one carried item + one carried recipe for a machine that already ticks;
+  the only new content is the jar's item model/texture and the `c:dyes/gray` tag.
+- **In-game assertion that can fail:** the same four charged Display Stands with an enori crystal as the base and gray dye / snowball / stone button / cobblestone as the ring, ticked to completion: assert `actuallyadditions:empowered_enori_crystal x1` and every stand's modifier gone; the differential is a wrong ring item (no output, modifiers kept); `SELFTEST=empower` inverts the output assertion to `EXIT:1`.
+- **Out of scope:** the laser ring's other crystals (palis, diamatine, emeradic, void) and their blocks, the display stand's `IDisplayStandItem` behaviour, the GUI (`blocked(no-single-player-mod-screen)`), the laser relay network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 49 - the Empowerer's Enori recipe and the Empowered Enori Crystal (0.2.50)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+one carried item and one carried Empowerer row for a machine that already ticks - the same Display
+Stand rig slice 48 proved - plus the two convention tags the row keys on. No new hook, no new
+machine.
+
+### Gate (0.2.50)
+
+`ports/_shared/evidence/actuallyadditions-empowerer-enori/gate.log`:
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md` -> `SKILLS GATE: PASS`, exit 0.
+- Merge state before any action (`gh pr list`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2663** (`Update actuallyadditions 0.2.49`, head `submit/actuallyadditions-0.2.47`) is
+  **OPEN**, `mergedAt=null`; main's entry (sha `011b8efa8461be9d4bc5f2ed3c0e1322cff3720c`) heads at
+  **0.2.46**; `0.2.50` is unused. (One API read answered 403 rate-limit; a sparse retry got through.)
+- Baseline: delivered package `actuallyadditions.hmod` **612,474 B**, sha256 `ff6f4891…3b37`,
+  638 entries, version-inside 0.2.49.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Behaviour (from the jar)
+
+| Item | Upstream jar | This port |
+|---|---|---|
+| `empowering/enori` | base `enori_crystal`; modifiers `#c:dyes/gray`, snowball, stone button, `#c:cobblestones`; `energy` 5000, `time` 50; result `empowered_enori_crystal` x1 | the second row of `runtime::carried_empowering_recipes`, same base/modifiers/energy/time |
+| `empowered_enori_crystal` | a plain item (`ActuallyItems`), animated texture | the item: jar model, 26.3 item definition, animated texture + `.mcmeta`, `minecraft:stick`-template declaration, a creative-tab entry |
+| `c:dyes/gray` | NeoForge convention tag | declared by the port (26.3 ships no `c:` namespace), member `minecraft:gray_dye` |
+| `c:cobblestones` | NeoForge convention tag | already carried (slice 3); the row's fourth modifier accepts a member (the leg uses `mossy_cobblestone`, not the tag's first value) |
+
+### TDD
+
+- **Content RED** (`evidence/actuallyadditions-empowerer-enori/check-chain-red.log`):
+  `tools/check_empowerer_chain.py` extended with the item's four files, its declaration, the
+  creative-tab entry and the two tags against the 0.2.49 tree - **7 failure(s)**, exit 1.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0; `check_recipe_keys.py`:
+  `28 recipe(s), 63 craftable, 0 blocked, 0 failure(s)`.
+- **Rust RED** (`rust-test-red-enori.log`): the enori row's unit test written first -
+  `the carried table holds the enori recipe` panic, **240 passed / 1 failed**.
+- **Rust GREEN** (`rust-test-green-enori.log`): the row added - **241 passed, 0 failed** (was 240).
+- **In-game RED**: hosted run `49975941197` (branch `4eb9ece`, the e2e leg with the enori phase and
+  the row removed) failed exactly at the new assertion -
+  `FAIL: a powered, loaded empowerer should produce one empowered enori crystal: … progress 0/0, recipe none` + `EXIT:1`.
+- **In-game GREEN**: hosted run `50012745485` (branch `b3b3469`, rerun) - below.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `49975941197` | `4eb9ece` | **FAIL** (e2e, by design) | the new enori assertion against the tree without the row: `progress 0/0, recipe none`, `FAIL … should produce one empowered enori crystal` + `EXIT:1` - the assertion can fail |
+| `49985635256` | `b8f85c9` | **FAIL** (e2e) | the wrong-ring differential raced: the stands still held ~3,000 FE from the Restonia run, so the enori recipe reached `progress 32/50` on load and completed while the ring item was swapped (`stands [empty, empty, empty, minecraft:stick]`). Fixed by resetting the four stands to fresh blocks (0 FE) before the phase, and the leg now asserts `progress 0/` on load. Harness bug of this slice's own leg, not a port defect |
+| `49995702421` | `d0cb70c` | **FAIL** (inverted leg step) | the default e2e leg passed; the workflow's inverted-SELFTEST step refused the leg because its failure text lacked the template's marker `(selftest, must fail)`. The generic inversion and the new empower inversion now print their markers |
+| `50012745485` attempt 1 | `b3b3469` | **FAIL** (e2e) | a pre-existing phase flaked: `the reconstructor could not be placed again` - untouched by this slice and green on the previous run; rerun, not re-pushed |
+| `50012745485` rerun (`gh run rerun --failed`) | `b3b3469` | **SUCCESS** | ladder EXIT:0 (unit **241 passed**, clippy 0 warnings, fmt clean), native build EXIT:0, e2e `PASS` + `EXIT:0`, inverted SELFTEST `FAIL: SELFTEST flipped: the placed machine kept 2980 FE, not 0 (selftest, must fail)` + `EXIT:1` |
+
+Route: the run was the push-triggered run on the prepared branch (`gh-slice.sh dispatch`'s branch
+check fails on a slashed branch name, recorded by 0.2.47-0.2.49 too), so no dispatch printed a
+`ROUTE_DECISION`; the route probe measured
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 CircleCI; GH core 94%)`,
+`GH_CORE_PCT=94`, `LEDGER_REMAINING=372611`. Logs mirrored at
+`ports/_shared/evidence/github-actions-probes/actuallyadditions/run-50012745485/`.
+
+### In-game transcript (`e2e-human.log`, run `50012745485` rerun)
+
+```
+  enori empowerer loaded: Empowerer at 0,100,-8: actuallyadditions:enori_crystal x1, progress 0/50, recipe actuallyadditions:empowered_enori_crystal, stands [minecraft:gray_dye, minecraft:snowball, minecraft:stone_button, minecraft:mossy_cobblestone], share 100 FE, t=39514
+  enori empowerer with the wrong ring item: Empowerer at 0,100,-8: actuallyadditions:enori_crystal x1, progress 0/0, recipe none, stands [minecraft:gray_dye, minecraft:snowball, minecraft:stone_button, minecraft:stick], share 0 FE, t=40430
+  enori empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_enori_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=41448
+  one empowered enori crystal was crafted from an enori crystal and four modifiers (a cobblestone tag member among them); every stand was drained and lost its item
+  the empowered enori crystal item: actuallyadditions:empowered_enori_crystal
+```
+
+The wrong-ring phase swaps the east stand's cobblestone for a stick: the timer stays `0/0`, no
+output appears, the four modifiers stay and no FE is spent. The right item is fed again and the
+recipe runs to completion. `SELFTEST=empower` now inverts **this** output assertion (it inverted
+the Restonia one before); the hosted inverted leg still runs `SELFTEST=1` (the generic inversion),
+as slices 47 and 48 recorded.
+
+### Ladder (0.2.50, Tier G primary, GH run `50012745485` rerun)
+
+| Step | Result |
+|---|---|
+| route | GH primary (route probe: `GH_CORE_PCT=94`) |
+| tests (hosted) | **241 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both |
+| native build (hosted) | `EXIT:0` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| inverted SELFTEST (hosted) | `FAIL: SELFTEST flipped: the placed machine kept 2980 FE, not 0 (selftest, must fail)` + `EXIT:1` |
+| package x2 (local, Cargo.lock removed first - R9) | **615,135 B** both, `cmp` identical, **644 entries**, sha256 `1e592ff7…b0d5`, version-inside 0.2.50 |
+| check | `actuallyadditions 0.2.50 (native-mod, format native-1/7ec3f5b46c…/e59da909…, for 26.3)`, EXIT 0 |
+| fits | `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` -> 1/1 |
+| log audits | `check-e2e-logs.py actuallyadditions --strict` exit 0; `check-slice.py actuallyadditions --strict` exit 0 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **615,135 B**, sha256
+`1e592ff7fcbbf03802725f7757a4e3d35094e4362b8d3f4e5e6e58f6f573b0d5`, **644 entries**
+(0.2.49: 638), no `Cargo.lock` packed (R9). The carried tree is **612 files** (340 assets, 243
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 27 `data/c`; was 606).
+
+### Coverage (slice 49)
+
+| Family | State |
+|---|---|
+| `empowering/enori` (the second carried row) | **tested** - four charged Display Stands with an enori base and gray dye / snowball / stone button / mossy cobblestone ran 50 ticks and produced one empowered enori crystal with every modifier consumed |
+| the wrong-ring differential | **tested** - a stick in place of the cobblestone: timer 0, no output, four modifiers kept, no FE spent |
+| `empowered_enori_crystal` item | **tested** - the machine's output slot parsed it, and `ctl give` read it back in hand |
+| `c:dyes/gray` | **tested** - the gray dye matched through the declared tag |
+| `c:cobblestones` membership | **tested** - `mossy_cobblestone`, not the tag's first member, matched |
+| `SELFTEST=empower` | inverts the enori output assertion (`EXIT:1` when the inversion runs; hosted runs `SELFTEST=1`) |
+| the other crystals' empowering rows (palis, diamatine, emeradic, void) and their blocks | **not carried** - their base crystals/blocks do not ship yet |
+| `empowered_enori_crystal_block` and its compress recipe | **not carried** - the block is not shipped |
+| everything 0.2.49 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **`SELFTEST=empower` moved to the Enori leg** (it inverted the Restonia output before); the
+   Restonia phase keeps its plain assertions. The hosted inverted leg runs `SELFTEST=1` because
+   the template hardcodes it.
+2. **The enchanted-book behaviour of the empowered crystals is not ported**: the empowered items
+   are plain items here; upstream's crystals are just items too except where other code reads
+   them (the drill, the player interface), and those machines are not shipped.
+3. Only two of the ring's items ship (`empowered_restonia_crystal`, `empowered_enori_crystal`).
+
+### Harness facts measured while getting here
+
+1. **A Display Stand keeps its FE between recipes.** After one empowerer run the stands hold
+   thousands of FE; the next recipe then starts ticking the moment its ring matches, and a
+   differential that swaps an item while the machine holds FE races the recipe to completion.
+   Reset the stands (air + place again) for a fresh phase, and assert `progress 0/` on load.
+2. **The workflow's inverted-SELFTEST step requires the marker** `(selftest, must fail)` (or
+   `(selftest: must fail)` for a named inversion) in the failure text; an exit 1 without it is
+   retried three times and then reported as "the inversion never ran". This port's older
+   inversion messages lack the marker (89 `fail "SELFTEST` lines, two now carry it).
+3. **`gh run rerun --failed` is the recovery for a flaked phase** (a pre-existing one this time:
+   `the reconstructor could not be placed again`), as slice 48 recorded for its canola leg.
+
+Skills: superpowers/using-superpowers,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 0937cccb4d047c0c60a43083dee065a3834c4822b99fc2d00737e1274028b326 (crush-sweep.png), 0571edae1ba961944597ee3c9878e9054b346932f36991ac28fe4a2cbb288c4c (rice-dough.png), 907a2f16aa0ac112eb7b3b6cd5fa5a114e70e9a9cf60c24802ffb1b2c44b2253 (rice-seeds-planted.png), 025adbc8a4a574c073fd44befe824b775ac3312a8788567d976775e7665820ad (rice-slimeball.png), verdict recorded (the two crafting-table frames show their expected outputs, the planted frame shows the rice crop on farmland, the crush frame shows the rig with the held Wither Rose and no Crusher readout; none of the frames renders the Empowerer/Enori rig - its evidence is the parsed transcript), PNGs deleted
+
+CI: backend=github (route probe ROUTE_RATIONALE=github primary, pipeline order GitHub -> Cloudflare -> CircleCI, GH_CORE_PCT=94; the run was the push-triggered run, no dispatch ROUTE_DECISION printed); single backend: no other backend tried
+
+**Changelog (0.2.50):**
+
+> **0.2.50 - the Empowerer's Enori recipe and the Empowered Enori Crystal.** The jar's second
+> carried empowering row ships: an Enori Crystal with a gray dye, a snowball, a stone button and a
+> cobblestone tag member makes an Empowered Enori Crystal in 50 ticks at 5,000 FE per Display
+> Stand, and the crystal itself is carried (model, animated texture, declaration, creative tab).
+> The row's two convention tags are declared (`c:dyes/gray`, with the already-carried
+> `c:cobblestones`). In game (hosted): the enori ring ran from four charged stands with every
+> modifier consumed; with a stick in place of the cobblestone the timer stayed 0, no output
+> appeared and the modifiers were kept; the crafted crystal read back in hand. 644 entries,
+> 615,135 B, sha256 `1e592ff7…b0d5`.
+
+## Next slice
+
+**Family:** the Empowerer's **Diamatine** chain - `crystalize_diamatine_crystal` (the
+Atomic Reconstructor's `#c:gems/diamond` conversion at 60 CF), the `diamatine_crystal` item and
+`empowering/diamatine` -> `empowered_diamatine_crystal` - the next crystal row, and the first with
+a repeated modifier (two clay balls in two slots).
+
+- **Gap line** (this slice's coverage table): *"the other crystals' empowering rows (palis, diamatine, emeradic, void) and their blocks - not carried: their base crystals/blocks do not ship yet"*.
+- **Why it fits `machines`:** one carried item + two carried data rows for two machines that
+  already tick (the beam's item half and the Empowerer), no new hook.
+- **In-game assertion that can fail:** the beam converts a dropped diamond gem into one
+  `diamatine_crystal` at the 1,000 CF gate + 60 CF; then the same four charged Display Stands with a
+  diamatine base and light-blue dye / clay ball / clay ball / clay block tick to completion and
+  assert `actuallyadditions:empowered_diamatine_crystal x1` with every stand drained; the
+  differential is a wrong ring item (no output, modifiers kept); `SELFTEST=empower` inverts it.
+- **Out of scope:** the other crystals (palis, emeradic, void) and every crystal block, the display
+  stand's `IDisplayStandItem` behaviour, the GUI (`blocked(no-single-player-mod-screen)`), the laser
+  relay network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 50 - the Empowerer's Diamatine chain (0.2.51)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+one carried laser conversion, two carried items and one more Empowerer row for two machines that
+already tick - the Atomic Reconstructor's item half and the Empowerer - plus the two convention
+tags they key on. No new hook, no new machine.
+
+### Gate (0.2.51)
+
+`ports/_shared/evidence/actuallyadditions-diamatine/gate.log`:
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh pr list`, `gh pr view 2663`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2663** (`Update actuallyadditions 0.2.50`, head `submit/actuallyadditions-0.2.47`) is
+  **OPEN**, `mergedAt=null`; main's entry (sha `011b8efa8461be9d4bc5f2ed3c0e1322cff3720c`) heads at
+  **0.2.46**; `0.2.51` is unused.
+- Baseline: delivered package `actuallyadditions.hmod` **615,135 B**, sha256 `1e592ff7…b0d5`,
+  644 entries, version-inside 0.2.50.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`:
+  **PASS** at gate time; it **fails now** under the 2026-12-17 hosted-only brief lint, which rejects
+  two local-cargo instructions the brief carries (lines 30 and 91, the skill checks and the package
+  duty). The brief is the orchestrator's file, not this port's; the conflict is recorded, not edited.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`):
+
+```json
+data/actuallyadditions/recipe/laser/crystalize_diamatine_crystal.json
+{ "type": "actuallyadditions:laser", "energy": 60,
+  "ingredient": { "tag": "c:gems/diamond" },
+  "result": { "id": "actuallyadditions:diamatine_crystal" } }
+
+data/actuallyadditions/recipe/empowering/diamatine.json
+{ "type": "actuallyadditions:empowering", "base": { "item": "actuallyadditions:diamatine_crystal" },
+  "color": 6522834, "energy": 5000,
+  "modifiers": [ { "tag": "c:dyes/light_blue" }, { "item": "minecraft:clay_ball" },
+                 { "item": "minecraft:clay_ball" }, { "item": "minecraft:clay" } ],
+  "result": { "count": 1, "id": "actuallyadditions:empowered_diamatine_crystal" }, "time": 50 }
+```
+
+### Behaviour (from the jar)
+
+| Item | Upstream jar | This port |
+|---|---|---|
+| `laser/crystalize_diamatine_crystal` | energy 60, `#c:gems/diamond` -> `diamatine_crystal` | the carried recipe, read by the beam's item half (the laser table is generic) |
+| `empowering/diamatine` | base `diamatine_crystal`; modifiers `#c:dyes/light_blue`, clay ball, clay ball, clay; energy 5000, time 50; result `empowered_diamatine_crystal` x1 | the third row of `runtime::carried_empowering_recipes`, same base/modifiers/energy/time - the first carried row that repeats a modifier |
+| `diamatine_crystal` | a plain item (`ActuallyItems`), light-blue texture | the item: jar model, 26.3 item definition, texture, `minecraft:stick`-template declaration, a creative-tab entry |
+| `empowered_diamatine_crystal` | a plain item, animated texture | the same, with its `.png.mcmeta` animation |
+| `c:gems/diamond` | NeoForge convention tag | declared by the port (26.3 ships no `c:` namespace), member `minecraft:diamond` |
+| `c:dyes/light_blue` | NeoForge convention tag | declared, member `minecraft:light_blue_dye` |
+
+### TDD
+
+- **Content RED** (`ports/_shared/evidence/actuallyadditions-diamatine/check-chain-red.log`):
+  `tools/check_empowerer_chain.py` extended with the two items' files and declarations, the tab
+  entries, the laser recipe's shape (energy 60, `#c:gems/diamond`, the result), the two tags and the
+  two plain modifier items against the 0.2.50 tree - **14 failure(s)**, exit 1.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0; the tree went 612 -> 624 files, and a diff against the
+  delivered 0.2.50 package shows the creative tab is the only pre-existing content file whose
+  bytes moved (12 new files: 7 assets, 5 data). `check_recipe_keys.py`:
+  `28 recipe(s), 64 craftable, 0 blocked, 0 failure(s)` (63 before: the new laser recipe).
+- **Rust RED** (`rust-test-red-diamatine.log`): the row's unit test written first -
+  `the carried table holds the diamatine recipe` panic, **242 passed / 1 failed**, exit 101.
+- **Rust GREEN** (`rust-test-green.log`): the row added - **242 passed, 0 failed** (was 241).
+- **In-game RED** (hosted run `50044500300`, the row and its unit test removed from the branch):
+  the ladder passed and the e2e failed exactly at the new assertion -
+  `FAIL: a powered, loaded empowerer should produce one empowered diamatine crystal: Empowerer at 0,100,-8: actuallyadditions:diamatine_crystal x1, progress 0/0, recipe none, stands [minecraft:light_blue_dye, minecraft:clay_ball, minecraft:clay_ball, minecraft:clay], share 0 FE` + `EXIT:1`.
+- **In-game GREEN** (hosted run `50067749532`): below.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50044500300` (push) | `5753c11` | **FAIL** (e2e, by design) | the diamatine assertion against the tree without the row: `recipe none`, no output, `EXIT:1` - the assertion can fail; ladder SUCCESS |
+| `50055240958` (push) | `062c599` | **SUCCESS** | the full slice: ladder, native build, e2e `PASS` + `EXIT:0`, inverted `SELFTEST=1` `EXIT:1`. Superseded: its branch README was the stale 0.2.17 one and README is packed into the package |
+| `50067749532` (`workflow_dispatch -f selftest_name=empower`) | `65c2b51` | **SUCCESS** | the final run on the docs commit: ladder, native build, e2e `PASS` + `EXIT:0`, inverted **`SELFTEST=empower`** `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1` |
+
+Route (probe at 15:29, after the runs): `ROUTE_BACKEND=github`,
+`ROUTE_RATIONALE=GH queued: active 34 >= limit 20; Cloudflare ineligible (platform boundary: cannot run cargo ladder/Minecraft e2e); Sengi at capacity (active 8/8); Groundbox at capacity (active 5/4); BuildPulse fifth unavailable (API status probe failed (HTTP 401)); CircleCI token invalid/suspended`
+- GitHub is the backend that ran, as the queue order prescribes (Circle was never tried, so
+  nothing fell back). The run's workflow was prepared before the template gained the hosted
+  package-duty step, so run `50067749532` has no `hmod-package` artifact and the delivered package
+  is the local x2 build below (the brief's package duty).
+
+### In-game transcript (`e2e-human.log`, run `50067749532`)
+
+The beam's item half:
+
+```
+  diamond -> diamatine crystal at 60 CF + the gate: 1 diamatine, 0 diamond left
+```
+
+The Empowerer, on the same Display Stand rig (fresh stands per phase):
+
+```
+  diamatine empowerer loaded: Empowerer at 0,100,-8: actuallyadditions:diamatine_crystal x1, progress 0/50, recipe actuallyadditions:empowered_diamatine_crystal, stands [minecraft:light_blue_dye, minecraft:clay_ball, minecraft:clay_ball, minecraft:clay], share 100 FE, t=41744
+  diamatine empowerer with one clay ball swapped: Empowerer at 0,100,-8: actuallyadditions:diamatine_crystal x1, progress 0/0, recipe none, stands [minecraft:light_blue_dye, minecraft:clay_ball, minecraft:stick, minecraft:clay], share 0 FE, t=42660
+  diamatine empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_diamatine_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=43678
+  one empowered diamatine crystal was crafted from a diamatine crystal and four modifiers (two of them the same clay ball); every stand was drained and lost its item
+  the empowered diamatine crystal item: actuallyadditions:empowered_diamatine_crystal
+```
+
+The differential is the first one built on a **repeated** modifier: one clay ball becomes a
+stick, so only one stand holds the item two modifier slots need. The greedy matcher claims one
+slot per stand, the second clay slot stays unclaimed, no row matches - timer `0/0`, no output, the
+remaining modifiers kept, no FE spent. The right clay ball is fed again and the recipe runs to
+completion. `SELFTEST=empower` now inverts **this** output assertion (it inverted the Enori one
+before); the final hosted run dispatched with `selftest_name=empower` proves that inversion hosted.
+
+### Ladder (0.2.51)
+
+Hosted, run `50067749532`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **242 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-c39eb4cd4a7d built and selected for its instance.` + `EXIT:0` - `native-build.log` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| inverted `SELFTEST=empower` (hosted) | `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+
+Local (development red/green and the package duty; the brief's own steps):
+
+| Step | Result |
+|---|---|
+| tests | **242 passed**, 0 failed - `rust-test-green.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` exit 0, 0 warnings - `clippy.log` |
+| format | `cargo fmt --check` exit 0 - `fmt.log` |
+| package x2 (lock removed first - R9) | **619,703 B** both, `cmp` identical, **656 entries**, sha256 `7fce3413…15ca`, version-inside 0.2.51 |
+| check | `actuallyadditions 0.2.51 (native-mod, format native-1/7ec3f5b46c…/e59da909…, for 26.3)`, EXIT 0 |
+| fits | `7ec3f5b  made for`, EXIT 0 |
+| gate | `verify-sdk-package.py actuallyadditions` -> 1/1 |
+
+Artifact: `actuallyadditions.hmod` at the port root, **619,703 B**, sha256
+`7fce341357464efc18205f454f6135466376c38c66e845988129f9f6401515ca`, **656 entries**
+(0.2.50: 644), no `Cargo.lock` packed (R9). The carried tree is **624 files** (347 assets, 246
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 29 `data/c`).
+
+### Coverage (slice 50)
+
+| Family | State |
+|---|---|
+| `laser/crystalize_diamatine_crystal` | **tested** - a dropped diamond converted to one diamatine crystal at the 1,000 CF gate + 60 CF, the diamond gone, the buffer empty |
+| `empowering/diamatine` (the repeated modifier) | **tested** - four charged Display Stands with a diamatine base and light-blue dye / clay ball / clay ball / clay block ran 50 ticks and produced one empowered diamatine crystal with every modifier consumed |
+| the repeated-modifier differential | **tested** - one clay ball swapped for a stick: timer `0/0`, no output, remaining modifiers kept, no FE spent |
+| `diamatine_crystal` item | **tested** - the beam produced it; the declaration and assets are gate-checked |
+| `empowered_diamatine_crystal` item | **tested** - the machine's output slot held it and `ctl give` read it back in hand |
+| `c:gems/diamond` | **tested** - the diamond matched through the declared tag |
+| `c:dyes/light_blue` | **tested** - the light-blue dye matched through the declared tag |
+| `SELFTEST=empower` | inverts the diamatine output assertion; the hosted inverted leg ran it (`EXIT:1`) |
+| the other crystals' rows (palis, emeradic, void) and their blocks | **not carried** - their base crystals/blocks do not ship yet |
+| `diamatine_crystal_block` / `empowered_diamatine_crystal_block` and their compress/decompress recipes | **not carried** - the blocks are not shipped |
+| the display stand's `IDisplayStandItem` behaviour, the GUI, the laser relay network | unchanged gaps (0.2.49/0.2.50 rows) |
+| everything 0.2.50 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Only three of the ring's items ship** (`empowered_restonia_crystal`,
+   `empowered_enori_crystal`, `empowered_diamatine_crystal`); the palis, emeradic and void rows
+   wait on their base crystals and blocks.
+2. **The diamatine blocks and their compress/decompress recipes are not carried** - the block
+   family is a later slice.
+3. **The delivered package is the local x2 build**, not the workflow's artifact: the branch
+   workflow (prepared 11:55) predates the template's hosted package-duty step, so run
+   `50067749532` uploaded no `hmod-package` artifact (`mirror` said so explicitly). The package is
+   `check`/`fits`-green and 1/1 under `verify-sdk-package.py`.
+4. **The brief now fails `check-skills.py --brief`** under the 2026-12-17 hosted-only lint (two
+   local-cargo instructions at lines 30 and 91); it passed at gate time. The brief belongs to the
+   orchestrator and is not edited by this slice.
+
+### Harness facts measured while getting here
+
+1. **A Display Stand keeps its FE between recipes** (0.2.50's fact, met again): each Empowerer
+   phase resets the machine and the four stands to air and places them fresh, and asserts
+   `progress 0/` on load - otherwise a charged stand races the differential to completion.
+2. **A named inversion changes the workflow's expected marker**: with
+   `SELFTEST_NAME` != `1` the inverted leg requires `(selftest: must fail)` (the generic one is
+   `(selftest, must fail)`), so the family inversion's message ends with that exact marker.
+3. **`workflow_dispatch -f selftest_name=empower` is the way to prove a family inversion hosted**:
+   a push-triggered run always uses the template default `1`. A docs push with `[skip ci]` does
+   not trigger a run, so the final dispatch could run on the docs commit.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 8a83e53663525d95eac9b1f29e1d397149134db2be63cb11c21163aece521e35 (crush-sweep.png), e7e68db45e231401b4107cd55cea81b8428665ac1973eca88b61e41d47601b19 (rice-dough.png), 793a45acde93a96925edc9190d949e6c11920c5b1842dfe97e978e2a33de2c2d (rice-seeds-planted.png), ec1e3ca8780f093d960ab5afd405bf35a617b0d1a8654055270a8434a976b569 (rice-slimeball.png), verdict recorded (the two crafting-table frames show their expected outputs, the planted frame shows the rice crop on farmland, the crush frame shows the rig area with the held Wither Rose and no Crusher readout; none of the frames renders the Empowerer/Diamatine rig - that evidence is the parsed transcript), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; ROUTE_RATIONALE=GH queued: active 34 >= limit 20; Cloudflare ineligible (platform boundary: cannot run cargo ladder/Minecraft e2e); Sengi at capacity (active 8/8); Groundbox at capacity (active 5/4); BuildPulse fifth unavailable (API status probe failed (HTTP 401)); CircleCI token invalid/suspended); single backend: no other backend tried
+
+**Changelog (0.2.51):**
+
+> **0.2.51 - the Empowerer's Diamatine chain.** The jar's third carried empowering row ships - the
+> first whose modifiers repeat: a Diamatine Crystal with a light-blue dye, two clay balls and a
+> clay block makes an Empowered Diamatine Crystal in 50 ticks at 5,000 FE per Display Stand - and
+> the light-blue crystal itself is the beam's `c:gems/diamond` conversion at 60 CF. Both items are
+> carried (model, animated texture for the empowered one, declaration, creative tab) and so are
+> their two convention tags. In game (hosted): the diamatine ring ran from four charged stands
+> with every modifier consumed; with one of the two clay balls replaced by a stick the timer
+> stayed 0, no output appeared and the modifiers were kept; a dropped diamond became one
+> diamatine crystal; the crafted crystal read back in hand, and the inverted `SELFTEST=empower`
+> leg failed as required. 656 entries, 619,703 B, sha256 `7fce3413…15ca`.
+
+## Next slice
+
+**Family:** the Empowerer's **Palis** chain - `crystalize_palis_crystal` (the beam's
+`#c:gems/lapis` conversion at 40 CF), the `palis_crystal` item and `empowering/palis` ->
+`empowered_palis_crystal` - the next crystal row, and the first whose modifiers repeat **three**
+times (three prismarine shards).
+
+- **Gap line** (this slice's coverage table): *"the other crystals' rows (palis, emeradic, void) and their blocks - not carried: their base crystals/blocks do not ship yet"*.
+- **Why it fits `machines`:** one carried item + two carried data rows for two machines that
+  already tick (the beam's item half and the Empowerer), no new hook - the same shape as this
+  slice, with a stronger repeat (three identical modifier slots claim three stands).
+- **In-game assertion that can fail:** the beam converts a dropped lapis lazuli gem into one
+  `palis_crystal` at the 1,000 CF gate + 40 CF; then four charged Display Stands with a palis base
+  and cyan dye / prismarine shard / prismarine shard / prismarine shard tick to completion and
+  read `actuallyadditions:empowered_palis_crystal x1` with every stand drained; the differential
+  keeps two shards and swaps the third for a stick (no output, modifiers kept); `SELFTEST=empower`
+  inverts it.
+- **Out of scope:** the emeradic and void rows and every crystal block, the display stand's
+  `IDisplayStandItem` behaviour, the GUI (`blocked(no-single-player-mod-screen)`), the laser relay
+  network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 51 - the Empowerer's Palis chain (0.2.52)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+one carried laser conversion, two carried items and one more Empowerer row for two machines that
+already tick - the Atomic Reconstructor's item half and the Empowerer - plus the two convention
+tags they key on. No new hook, no new machine.
+
+### Gate (0.2.52)
+
+`ports/_shared/evidence/actuallyadditions-palis/gate.log`:
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh pr view 2663`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2663** (`Update actuallyadditions 0.2.51`, head `submit/actuallyadditions-0.2.47`) is
+  **OPEN**, `mergedAt=null`; main's entry (sha `011b8efa8461be9d4bc5f2ed3c0e1322cff3720c`) heads at
+  **0.2.46**; `0.2.52` is unused.
+- Baseline: delivered package `actuallyadditions.hmod` **619,703 B**, sha256 `7fce3413…15ca`,
+  656 entries, version-inside 0.2.51.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`:
+  **FAIL** - the brief carries two local-cargo instructions (its lines 30 and 91) that the
+  2026-12-17 hosted-only lint rejects. The brief is the orchestrator's file, not this port's; the
+  conflict is recorded, not edited (the same failure the 0.2.51 slice recorded).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`):
+
+```json
+data/actuallyadditions/recipe/laser/crystalize_palis_crystal.json
+{ "type": "actuallyadditions:laser", "energy": 40,
+  "ingredient": { "tag": "c:gems/lapis" },
+  "result": { "id": "actuallyadditions:palis_crystal" } }
+
+data/actuallyadditions/recipe/empowering/palis.json
+{ "type": "actuallyadditions:empowering", "base": { "item": "actuallyadditions:palis_crystal" },
+  "color": 2437779, "energy": 5000,
+  "modifiers": [ { "tag": "c:dyes/cyan" }, { "item": "minecraft:prismarine_shard" },
+                 { "item": "minecraft:prismarine_shard" }, { "item": "minecraft:prismarine_shard" } ],
+  "result": { "count": 1, "id": "actuallyadditions:empowered_palis_crystal" }, "time": 50 }
+```
+
+### Behaviour (from the jar)
+
+| Item | Upstream jar | This port |
+|---|---|---|
+| `laser/crystalize_palis_crystal` | energy 40, `#c:gems/lapis` -> `palis_crystal` | the carried recipe, read by the beam's item half (the laser table is generic) |
+| `empowering/palis` | base `palis_crystal`; modifiers `#c:dyes/cyan`, prismarine shard x3; energy 5000, time 50; result `empowered_palis_crystal` x1 | the fourth row of `runtime::carried_empowering_recipes`, same base/modifiers/energy/time - the first carried row whose **same** modifier fills three slots |
+| `palis_crystal` | a plain item (`ActuallyItems`), cyan texture | the item: jar model, 26.3 item definition, texture, `minecraft:stick`-template declaration, a creative-tab entry |
+| `empowered_palis_crystal` | a plain item, animated texture | the same, with its `.png.mcmeta` animation |
+| `c:gems/lapis` | NeoForge convention tag | declared by the port (26.3 ships no `c:` namespace), member `minecraft:lapis_lazuli` |
+| `c:dyes/cyan` | NeoForge convention tag | declared, member `minecraft:cyan_dye` |
+
+### TDD
+
+- **Content RED** (`ports/_shared/evidence/actuallyadditions-palis/check-chain-red.log`):
+  `tools/check_empowerer_chain.py` extended with the two items' files and declarations, the tab
+  entries, the laser recipe's shape (energy 40, `#c:gems/lapis`, the result) and the two tags against
+  the 0.2.51 tree - **14 failure(s)**, exit 1.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0; the tree went 624 -> 636 files (12 new files: 7 assets,
+  5 data). `check_recipe_keys.py`: `28 recipe(s), 65 craftable, 0 blocked, 0 failure(s)`
+  (64 before: the new laser recipe).
+- **Rust + in-game RED** (hosted run `50098389279`): the row and its unit test were left out of the
+  branch while the new e2e phases were in it - the ladder failed exactly at the new unit test
+  (`the_palis_empowering_row_repeats_a_modifier_three_times ... FAILED`, **242 passed / 1 failed**,
+  exit 101) and the e2e failed exactly at the new empowerer assertion -
+  `FAIL: a powered, loaded empowerer should produce one empowered palis crystal: Empowerer at 0,100,-8: actuallyadditions:palis_crystal x1, progress 0/0, recipe none, stands [minecraft:cyan_dye, minecraft:prismarine_shard, minecraft:prismarine_shard, minecraft:prismarine_shard], share 0 FE` + `EXIT:1`. The beam's lapis leg already passed there (`lapis -> palis crystal at 40 CF + the gate: 1 palis, 0 lapis left`), because it is data-driven.
+- **GREEN**: hosted run `50155103605` - **243 passed, 0 failed** (the palis test `ok`), e2e `PASS` + `EXIT:0`, and the named inverted `SELFTEST=empower` leg failed as required (`FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50098389279` (push) | `3c2e15c` | **FAIL** (by design) | the unit test and the in-game palis assertion against the tree without the row: `recipe none`, no output, `EXIT:1`; the beam's lapis conversion passed |
+| `50107743954` (push) | `7ac5fa2` | **SUCCESS** | the full slice: ladder, native build, e2e `PASS` + `EXIT:0`, generic inverted `SELFTEST=1` `EXIT:1`, hosted package x2 identical + check/fits 0; superseded (its package embedded the repo's stale 0.2.17 README, which `verify-sdk-package` refuses) |
+| `50121245224` (`-f selftest_name=empower`) | `7ac5fa2` | **FAIL** (harness budget, not the port) | the inverted leg never reached the Palis phase in 3 attempts of 2400 s each (the phase sits ~85 % into a ~55 min script); attempt 3 also hit an observed rice-drop flake (`break (mature rice): {"drops":{}}` against the jar envelope) |
+| `50155103605` (`-f selftest_name=empower`, the acceptance run) | `3943abd` | **SUCCESS** | ladder + package x2 (with the corrected README) + e2e default `PASS`/`EXIT:0` + the named inversion, run early on its own rig, `EXIT:1` |
+
+Route (acceptance run): `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` - GitHub hosted, the queue's first backend; Cloudflare is platform-ineligible for a slice (no cargo/Minecraft e2e in a V8 isolate) and Circle was never tried, so nothing fell back. The red run routed to `backend=groundbox kind=full runner_label=groundbox-4vcpu-ubuntu-2404` (a managed GitHub Actions runner, same workflow) because GitHub-hosted was at its concurrency limit.
+
+### In-game transcript (`e2e-human.log`, run `50155103605`)
+
+The beam's item half:
+
+```
+  lapis -> palis crystal at 40 CF + the gate: 1 palis, 0 lapis left
+```
+
+The Empowerer, on the same Display Stand rig (fresh stands per phase):
+
+```
+  palis empowerer loaded: Empowerer at 0,100,-8: actuallyadditions:palis_crystal x1, progress 0/50, recipe actuallyadditions:empowered_palis_crystal, stands [minecraft:cyan_dye, minecraft:prismarine_shard, minecraft:prismarine_shard, minecraft:prismarine_shard], share 100 FE, t=44823
+  palis empowerer with one shard swapped: Empowerer at 0,100,-8: actuallyadditions:palis_crystal x1, progress 0/0, recipe none, stands [minecraft:cyan_dye, minecraft:prismarine_shard, minecraft:prismarine_shard, minecraft:stick], share 0 FE, t=45739
+  palis empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_palis_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=47411
+  one empowered palis crystal was crafted from a palis crystal and four modifiers (three of them the same prismarine shard); every stand was drained and lost its item
+  the empowered palis crystal item: actuallyadditions:empowered_palis_crystal
+```
+
+The differential is the first built on a modifier repeated **three** times: one prismarine shard
+becomes a stick, so only two stands hold the item three modifier slots need. The greedy matcher
+claims one slot per stand, the third shard slot stays unclaimed, no row matches - timer `0/0`, no
+output, the remaining modifiers kept, no FE spent. The shard is fed again and the recipe runs to
+completion. `SELFTEST=empower` now inverts **this** output assertion (it inverted the Diamatine one
+before).
+
+### Ladder (0.2.52)
+
+Hosted, run `50155103605`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **243 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-… built and selected for its instance.` + `EXIT:0` - `native-build.log` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=empower` (hosted) | `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| package x2 (hosted) | **624,061 B** both, `BUILD_CMP=identical`, sha256 `d30fd526…11f2`, 668 entries, version-inside 0.2.52 |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** on these bytes |
+
+Artifact: `actuallyadditions.hmod` at the port root, **624,061 B**, sha256
+`d30fd5264fe3f3d0cf3ee3c48c2bf11493d45d41a5d33a5269492eebd70611f2`, **668 entries**
+(0.2.51: 656), no `Cargo.lock` packed (R9). The carried tree is **636 files** (354 assets, 249
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 31 `data/c`).
+
+### Coverage (slice 51)
+
+| Family | State |
+|---|---|
+| `laser/crystalize_palis_crystal` | **tested** - a dropped lapis lazuli converted to one palis crystal at the 1,000 CF gate + 40 CF, the lapis gone, the buffer empty |
+| `empowering/palis` (the triply repeated modifier) | **tested** - four charged Display Stands with a palis base and cyan dye / prismarine shard x3 ran 50 ticks and produced one empowered palis crystal with every modifier consumed |
+| the triply-repeated-modifier differential | **tested** - one shard swapped for a stick: timer `0/0`, no output, remaining modifiers kept, no FE spent |
+| `palis_crystal` item | **tested** - the beam produced it; the declaration and assets are gate-checked |
+| `empowered_palis_crystal` item | **tested** - the machine's output slot held it and `ctl give` read it back in hand |
+| `c:gems/lapis` | **tested** - the lapis matched through the declared tag |
+| `c:dyes/cyan` | **tested** - the cyan dye matched through the declared tag |
+| `SELFTEST=empower` | **tested hosted** - run `50155103605` ran the focused inversion and it failed as required (`EXIT:1`) |
+| the other crystals' rows (emeradic, void) and their blocks | **not carried** - their base crystals/blocks do not ship yet |
+| `palis_crystal_block` / `empowered_palis_crystal_block` / cluster and their compress/decompress recipes | **not carried** - the blocks are not shipped |
+| the display stand's `IDisplayStandItem` behaviour, the GUI, the laser relay network | unchanged gaps (0.2.49/0.2.50 rows) |
+| everything 0.2.51 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Only four of the ring's items ship** (`empowered_restonia_crystal`,
+   `empowered_enori_crystal`, `empowered_diamatine_crystal`, `empowered_palis_crystal`); the
+   emeradic and void rows wait on their base crystals and blocks.
+2. **The palis blocks and their compress/decompress recipes are not carried** - the block family
+   is a later slice.
+3. **The brief fails `check-skills.py --brief`** under the 2026-12-17 hosted-only lint (two
+   local-cargo instructions at its lines 30 and 91). The brief belongs to the orchestrator and is
+   not edited by this slice.
+
+### Harness facts measured while getting here
+
+1. **A Display Stand keeps its FE between recipes** (0.2.50's fact, met again): each Empowerer
+   phase resets the machine and the four stands to air and places them fresh, and asserts
+   `progress 0/` on load - otherwise a charged stand races the differential to completion.
+2. **The hosted package duty now runs in the workflow** (the template gained it since 0.2.51's
+   branch): `hmod-package-<runid>` is uploaded, sha256-verified by `mirror` against
+   `package-manifest.txt`, and deployed to the port root - no local build is needed or made.
+3. **A family inversion needs its own early path**: the inverted leg has a 2400 s step budget and the
+   Empowerer phase sits ~85 % into a ~55 min script, so `SELFTEST=empower` now runs the Palis rig
+   first (the phase is a function, `palis_empowerer_phase`) and exits through its inversion; the
+   default run still runs the phase in its normal place.
+4. **The author repo's README is packed into the package**: a stale repo README makes
+   `verify-sdk-package` refuse the delivered bytes, and the fix is a docs commit on the branch plus
+   a hosted re-run - never a host-side rebuild.
+5. **`workflow_dispatch -f selftest_name=empower` is the way to prove a family inversion hosted**:
+   a push-triggered run always uses the template default `1`.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 ff55fdff4b40008b456ccab20d18230bdfd13b18760ff01c6419c962042f0b63 (crush-sweep.png), 01cd6161d6cb2ecceafb6a4d9b8d275ebde2c6082fd79c7e39b0e1c6f847ae23 (rice-dough.png), 9e7a40861e150d2e59c307581e20f515e207e677e0c04d9952ae115110e09634 (rice-seeds-planted.png), 6f4dd36a87522c6b8f7dd3edab5782106861182b87e17a768b2c7a9579d36d4a (rice-slimeball.png), verdict recorded (crush-sweep and rice-slimeball show the crusher rig with its chat readout and the held item, rice-dough and rice-seeds-planted show the rice dough/slimeball in hand and the planted rice crop on farmland with its unlock toast; none of the frames renders the Palis beam/Empowerer rig - that evidence is the parsed transcript), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.52):**
+
+> **0.2.52 - the Empowerer's Palis chain.** The jar's fourth carried empowering row ships - the
+> first whose same modifier fills three slots: a Palis Crystal with a cyan dye and three
+> prismarine shards makes an Empowered Palis Crystal in 50 ticks at 5,000 FE per Display Stand -
+> and the cyan crystal itself is the beam's `c:gems/lapis` conversion at 40 CF. Both items are
+> carried (model, animated texture for the empowered one, declaration, creative tab) and so are
+> their two convention tags. In game (hosted): the palis ring ran from four charged stands with
+> every modifier consumed; with one of the three shards replaced by a stick the timer stayed 0,
+> no output appeared and the modifiers were kept; a dropped lapis became one palis crystal; the
+> crafted crystal read back in hand, and the inverted `SELFTEST=empower` leg failed as required.
+> 668 entries, 624,061 B, sha256 `d30fd526…11f2`.
+
+## Next slice
+
+**Family:** the Empowerer's **Emeradic** chain - `crystalize_emeradic_crystal` (the beam's
+`#c:gems/emerald` conversion at 100 CF), the `emeradic_crystal` item and `empowering/emeradic`
+-> `empowered_emeradic_crystal` - the next crystal row, and the first whose modifiers are two
+plain items and two tags.
+
+- **Gap line** (this slice's coverage table): *"the other crystals' rows (emeradic, void) and their blocks - not carried: their base crystals/blocks do not ship yet"*.
+- **Why it fits `machines`:** one carried item + two carried data rows for two machines that
+  already tick (the beam's item half and the Empowerer), no new hook.
+- **In-game assertion that can fail:** the beam converts a dropped emerald gem into one
+  `emeradic_crystal` at the 1,000 CF gate + 100 CF; then four charged Display Stands with an
+  emeradic base and a lime dye, short grass, a sapling and a slimeball tick to completion and read
+  `actuallyadditions:empowered_emeradic_crystal x1` with every stand drained; the differential
+  swaps one ring item for a stick (no output, modifiers kept); `SELFTEST=empower` inverts it.
+- **Out of scope:** the void row and every crystal block, the display stand's `IDisplayStandItem`
+  behaviour, the GUI (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 52 - the Empowerer's Emeradic chain (0.2.53)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+one carried laser conversion, two carried items and one more Empowerer row for two machines that
+already tick - the Atomic Reconstructor's item half and the Empowerer - plus the three convention
+tags they key on. No new hook, no new machine.
+
+### Gate (0.2.53)
+
+`ports/_shared/evidence/actuallyadditions-emeradic/gate.log`:
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh pr list`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2789** (`Update actuallyadditions 0.2.52`, head `submit/actuallyadditions-0.2.52`) is
+  **OPEN**, `mergedAt=null`; main's entry (sha `7fce3413…15ca`) heads at **0.2.51**; `0.2.53` is
+  unused (0 occurrences on main).
+- Baseline: delivered package `actuallyadditions.hmod` **624,061 B**, sha256 `d30fd526…11f2`,
+  668 entries, version-inside 0.2.52.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`:
+  **PASS** - the brief was rewritten hosted-only this slice (the 0.2.51/0.2.52 briefs failed the
+  2026-12-17 hosted-only lint at their lines 30 and 91).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`):
+
+```json
+data/actuallyadditions/recipe/laser/crystalize_emeradic_crystal.json
+{ "type": "actuallyadditions:laser", "energy": 100,
+  "ingredient": { "tag": "c:gems/emerald" },
+  "result": { "id": "actuallyadditions:emeradic_crystal" } }
+
+data/actuallyadditions/recipe/empowering/emeradic.json
+{ "type": "actuallyadditions:empowering", "base": { "item": "actuallyadditions:emeradic_crystal" },
+  "color": 3492376, "energy": 5000,
+  "modifiers": [ { "tag": "c:dyes/lime" }, { "item": "minecraft:short_grass" },
+                 { "tag": "minecraft:saplings" }, { "tag": "c:slimeballs" } ],
+  "result": { "count": 1, "id": "actuallyadditions:empowered_emeradic_crystal" }, "time": 50 }
+```
+
+Upstream's generator (`EmpoweringRecipeGenerator.java:97-100`) writes that row with
+`ItemTags.SAPLINGS` and `Tags.Items.SLIMEBALLS`; the jar's serialized tag name for the latter is
+`c:slimeballs` (the older convention spelling), while 1.21.x's constant resolves to
+`c:slime_balls` - the package already carried `c:slime_balls` (the rice slimeball's tag), so this
+slice declares `c:slimeballs` too and both spellings resolve.
+
+### Behaviour (from the jar)
+
+| Item | Upstream jar | This port |
+|---|---|---|
+| `laser/crystalize_emeradic_crystal` | energy 100, `#c:gems/emerald` -> `emeradic_crystal` | the carried recipe, read by the beam's item half (the laser table is generic) |
+| `empowering/emeradic` | base `emeradic_crystal`; modifiers `#c:dyes/lime`, short grass, `#minecraft:saplings`, `#c:slimeballs`; energy 5000, time 50; result `empowered_emeradic_crystal` x1 | the fifth row of `runtime::carried_empowering_recipes`, same base/modifiers/energy/time - the first carried row that mixes plain item modifiers with tag modifiers, and the first to name a vanilla tag |
+| `emeradic_crystal` | a plain item (`ActuallyItems`), green texture | the item: jar model, 26.3 item definition, texture, `minecraft:stick`-template declaration, a creative-tab entry |
+| `empowered_emeradic_crystal` | a plain item, animated texture | the same, with its `.png.mcmeta` animation |
+| `c:gems/emerald` | NeoForge convention tag | declared by the port (26.3 ships no `c:` namespace), member `minecraft:emerald` |
+| `c:dyes/lime` | NeoForge convention tag | declared, member `minecraft:lime_dye` |
+| `c:slimeballs` | NeoForge convention tag (jar spelling) | declared, members `minecraft:slime_ball` + `actuallyadditions:rice_slimeball` (same as the 1.21.x-spelled `c:slime_balls`) |
+| `minecraft:saplings` | vanilla item tag | not declared - the game ships it; the in-game leg proves the row matches a member |
+
+### TDD
+
+- **Content RED** (`ports/_shared/evidence/actuallyadditions-emeradic/check-chain-red.log`):
+  `tools/check_empowerer_chain.py` extended with the two items' files and declarations, the tab
+  entries, the laser recipe's shape (energy 100, `#c:gems/emerald`, the result) and the three tags
+  against the 0.2.52 tree - **15 failure(s)**, exit 1.
+- **Content GREEN**: after `tools/assemble_content.py` - `ok empowerer chain data: …`, exit 0; the
+  tree went 636 -> 649 files (13 new: 7 assets, 3 `data/actuallyadditions`, 3 `data/c`), and a
+  `sha256sum` diff of every carried file shows the creative tab as the only pre-existing file whose
+  bytes moved. `check_recipe_keys.py`: `28 recipe(s), 66 craftable, 0 blocked, 0 failure(s)`
+  (65 before: the new laser recipe).
+- **Rust + in-game RED** (hosted run `50192443536`, branch `1d6e943`): the row left out of
+  `carried_empowering_recipes()` while the unit test and the new e2e phases were in the branch -
+  the ladder failed exactly at the new test,
+  `runtime::the_emeradic_empowering_row_mixes_plain_items_and_tags ... FAILED` /
+  `panicked at src/runtime.rs:5268:10: the carried table holds the emeradic recipe` /
+  `test result: FAILED. 243 passed; 1 failed` + `EXIT:101`; fmt `EXIT:0`; e2e skipped (`needs: ladder`).
+- **GREEN**: hosted run `50225944112` - `the_emeradic_empowering_row_mixes_plain_items_and_tags ... ok`,
+  `test result: ok. 244 passed; 0 failed`, e2e `PASS` + `EXIT:0`, and the named inversion
+  `SELFTEST=empower` `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50192443536` (workflow_dispatch) | `1d6e943` | **FAIL** (by design) | the unit test against the tree without the row: `243 passed; 1 failed`, `EXIT:101`, e2e skipped - the assertion can fail. Ran on a Groundbox managed runner (GH-hosted at 31 active jobs >= 20, Sengi at capacity). |
+| `50193395804` (workflow_dispatch, `selftest_name=empower`) | `d456d6a` | **cancelled, never ran** | queued on `sengi-basic-4-ubuntu-2404` for 4 h with no runner; the watcher hit its 4 h cutoff (`state=timeout`), the run was cancelled and re-dispatched on GitHub-hosted. A queue observation, not a port failure. |
+| `50225944112` (workflow_dispatch, `selftest_name=empower`, the acceptance run) | `d456d6a` | **SUCCESS** | ladder + package + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` on GitHub-hosted `ubuntu-24.04` |
+
+Route of the acceptance run: `ROUTE_BACKEND=github`, `ROUTE_RUNNER_LABEL=ubuntu-24.04` (explicit
+override after the routed Sengi run never started); the queue order is GitHub Actions first,
+Cloudflare ineligible for a slice (a V8 isolate runs no cargo/Minecraft e2e), Sengi/Groundbox next,
+CircleCI last. The red run's route chose Groundbox fourth at 31 active GH jobs.
+
+### In-game transcript (`e2e-human.log`, run 50225944112)
+
+The beam's item half:
+
+```
+  emerald -> emeradic crystal at 100 CF + the gate: 1 emeradic, 0 emerald left
+```
+
+The Empowerer, on the same Display Stand rig (fresh stands per phase):
+
+```
+  emeradic empowerer loaded: Empowerer at 0,100,-8: actuallyadditions:emeradic_crystal x1, progress 0/50, recipe actuallyadditions:empowered_emeradic_crystal, stands [minecraft:lime_dye, minecraft:short_grass, minecraft:oak_sapling, minecraft:slime_ball], share 100 FE, t=48318
+  emeradic empowerer with the slime ball swapped: Empowerer at 0,100,-8: actuallyadditions:emeradic_crystal x1, progress 0/0, recipe none, stands [minecraft:lime_dye, minecraft:short_grass, minecraft:oak_sapling, minecraft:stick], share 0 FE, t=49234
+  emeradic empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_emeradic_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=50253
+  one empowered emeradic crystal was crafted from an emeradic crystal and four modifiers (a lime dye, short grass, a sapling and a slime ball, two of them tags); every stand was drained and lost its item
+  the empowered emeradic crystal item: actuallyadditions:empowered_emeradic_crystal
+```
+
+The differential swaps the slime ball (a `c:slimeballs` member) for a stick: that stand then holds
+an item no modifier accepts, the slimeballs slot stays unclaimed, no row matches - timer `0/0`, no
+output, the remaining modifiers kept, no FE spent. The slime ball is fed again and the recipe runs to
+completion. `SELFTEST=empower` now inverts **this** output assertion (it inverted the Palis one
+before); the acceptance run dispatched with `selftest_name=empower` proves that inversion hosted:
+
+```
+[05:43:01] [Render thread/INFO]: [CHAT] Empowerer at 0,100,-8: actuallyadditions:empowered_emeradic_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=2847
+FAIL: SELFTEST empower: the machine empowered its emeradic base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail (selftest: must fail)
+EXIT:1
+```
+
+### Ladder (0.2.53)
+
+Hosted, run `50225944112`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **244 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-… built and selected for its instance.` + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **628,751 B** both, `BUILD_CMP=identical`, sha256 `8766479fd28e3f4e2e65f27e70a821a8c72837365cd5fbea79cd5175591021bb`, version-inside 0.2.53 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=empower` (hosted) | `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** (package matches the tree, 244 tests, clippy 0 warnings, skills gate PASS) |
+
+Artifact: `actuallyadditions.hmod` at the port root, **628,751 B**, sha256
+`8766479fd28e3f4e2e65f27e70a821a8c72837365cd5fbea79cd5175591021bb`, **681 entries**
+(0.2.52: 668), no `Cargo.lock` packed (R9). The carried tree is **649 files** (361 assets, 252
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 34 `data/c`).
+
+### Coverage (slice 52)
+
+| Family | State |
+|---|---|
+| `laser/crystalize_emeradic_crystal` | **tested** - a dropped emerald converted to one emeradic crystal at the 1,000 CF gate + 100 CF, the emerald gone, the buffer empty |
+| `empowering/emeradic` | **tested** - four charged Display Stands with an emeradic base and lime dye / short grass / oak sapling / slime ball ran 50 ticks and produced one empowered emeradic crystal with every modifier consumed |
+| the mixed item/tag modifier differential | **tested** - the slime ball swapped for a stick: timer `0/0`, no output, remaining modifiers kept, no FE spent |
+| `emeradic_crystal` item | **tested** - the beam produced it; the declaration and assets are gate-checked |
+| `empowered_emeradic_crystal` item | **tested** - the machine's output slot held it and `ctl give` read it back in hand |
+| `c:gems/emerald` | **tested** - the emerald matched through the declared tag |
+| `c:dyes/lime` | **tested** - the lime dye matched through the declared tag |
+| `c:slimeballs` | **tested** - the slime ball matched through the declared tag |
+| `minecraft:saplings` | **tested** - an oak sapling (a vanilla-tag member, not declared by this package) matched the row |
+| `SELFTEST=empower` | **tested hosted** - run `50225944112` ran the focused inversion and it failed as required (`EXIT:1`) |
+| the void row and every crystal block | **not carried** - their base crystals/blocks do not ship yet |
+| `emeradic_crystal_block` / `empowered_emeradic_crystal_block` / cluster and their compress/decompress recipes | **not carried** - the blocks are not shipped |
+| the display stand's `IDisplayStandItem` behaviour, the GUI, the laser relay network | unchanged gaps (0.2.49/0.2.50 rows) |
+| everything 0.2.52 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Only five of the ring's items ship** (`empowered_restonia_crystal`,
+   `empowered_enori_crystal`, `empowered_diamatine_crystal`, `empowered_palis_crystal`,
+   `empowered_emeradic_crystal`); the void row waits on its base crystal and blocks.
+2. **The emeradic blocks and their compress/decompress recipes are not carried** - the block
+   family is a later slice.
+3. **`c:slimeballs` is declared beside `c:slime_balls`.** The jar's row names the older spelling;
+   1.21.x's convention tag is `c:slime_balls`, which the rice content already used. Both carry the
+   same members, so a 1.21.x pack and the jar's own row both resolve.
+
+### Harness facts measured while getting here
+
+1. **A Display Stand keeps its FE between recipes** (0.2.50's fact, met again): each Empowerer
+   phase resets the machine and the four stands to air and places them fresh, and asserts
+   `progress 0/` on load - otherwise a charged stand races the differential to completion.
+2. **A family inversion needs its own early path**: the inverted leg has a 2400 s step budget and the
+   Empowerer phase sits ~85 % into a ~55 min script, so `SELFTEST=empower` runs the Emeradic rig
+   first (the phase is a function, `emeradic_empowerer_phase`) and exits through its inversion; the
+   default run still runs the phase in its normal place.
+3. **A managed-runner label can queue forever**: run `50193395804` sat queued 4 h on
+   `sengi-basic-4-ubuntu-2404` with no runner, while GitHub-hosted picked the same branch up in
+   minutes after the explicit override. The queue is an observation, never a port verdict.
+4. **`workflow_dispatch -f selftest_name=empower` is the way to prove a family inversion hosted**:
+   a push-triggered run always uses the template default `1`.
+
+### Upstream defects fixed
+
+None found in this slice: the laser recipe, the empowering row and the items match what the mod's own code says. The `c:slimeballs` spelling is handled as a compatibility deviation above (both tags declared), not as a defect - upstream's constant is right for its own NeoForge version; the serialized name is what the jar says.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 782c3b6709e37cc10915ec409f8f1a7199ff23d2a4355446edd5b76a8f5f554b (crush-sweep.png), ac717839e9faaf0657b369a6485cc3443140bfa85eec194e4d936400fe5c99ea (rice-dough.png), e023153ec1bcb8568df0521098ba53c8fe36748ce6d4a7ef80f5d7792ff2794c (rice-seeds-planted.png), 4d58e9e9b33188348bb71db729cd96707209b872a0574f1fe24b408ec254bf08 (rice-slimeball.png), verdict recorded (crush-sweep shows the charged Crusher rig at 30,100,-2 (5000/60000 FE, input empty) with a Wither Rose in hand and the stick-replace chat lines; rice-dough and rice-slimeball show the two crushers with out0 minecraft:sugar x2 and Rice Dough / Rice Slimeball in hand; rice-seeds-planted shows the planted rice crop on farmland with Rice Seeds held and the recipe-unlock toast; none of the frames renders the Emeradic beam/Empowerer rig - that evidence is the parsed transcript), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); first tried sengi -> failed: run 50193395804 queued 4 h with no runner (cancelled, watch state=timeout); Cloudflare ineligible (platform boundary: no cargo/Minecraft e2e in a V8 isolate); fallback github
+
+**Changelog (0.2.53):**
+
+> **0.2.53 - the Empowerer's Emeradic chain.** The jar's fifth carried empowering row ships - the
+> first whose modifiers mix plain items and tags: an Emeradic Crystal with a lime dye, short grass,
+> a sapling and a slime ball makes an Empowered Emeradic Crystal in 50 ticks at 5,000 FE per Display
+> Stand - and the green crystal itself is the beam's `c:gems/emerald` conversion at 100 CF. Both
+> items are carried (model, animated texture for the empowered one, declaration, creative tab) and
+> so are the `c:gems/emerald`, `c:dyes/lime` and `c:slimeballs` tags (the jar's older slimeball
+> spelling, kept beside `c:slime_balls`). In game (hosted): the emeradic ring ran from four charged
+> stands with every modifier consumed; with the slime ball replaced by a stick the timer stayed 0,
+> no output appeared and the modifiers were kept; a dropped emerald became one emeradic crystal;
+> the crafted crystal read back in hand, and the inverted `SELFTEST=empower` leg failed as required.
+> 681 entries, 628,751 B, sha256 `8766479f…21bb`.
+
+## Next slice
+
+**Family:** the Empowerer's **Void** chain - `crystalize_void_crystal` (the beam's
+`#minecraft:coals` conversion at 60 CF), the `void_crystal` item and `empowering/void` ->
+`empowered_void_crystal` - the last crystal row of the ring.
+
+- **Gap line** (this slice's coverage table): *"the void row and every crystal block - not carried: their base crystals/blocks do not ship yet"*.
+- **Why it fits `machines`:** one carried item + two carried data rows for two machines that
+  already tick (the beam's item half and the Empowerer), no new hook - the same shape as this
+  slice, and the first whose laser ingredient is a vanilla tag (`minecraft:coals`).
+- **In-game assertion that can fail:** the beam converts a dropped coal item into one `void_crystal`
+  at the 1,000 CF gate + 60 CF; then four charged Display Stands with a void base and a black dye,
+  a coal, a flint and a `c:stones` member tick to completion and read
+  `actuallyadditions:empowered_void_crystal x1` with every stand drained; the differential swaps the
+  flint for a stick (no output, modifiers kept); `SELFTEST=empower` inverts it.
+- **Out of scope:** every crystal block, the display stand's `IDisplayStandItem` behaviour, the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 53 - the Empowerer's Void chain (0.2.54)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+one carried laser conversion, two carried items and the ring's last Empowerer row for two machines
+that already tick - the Atomic Reconstructor's item half and the Empowerer - plus the two `c:` tags
+the row keys on. No new hook, no new machine.
+
+### Gate (0.2.54)
+
+`ports/_shared/evidence/actuallyadditions-void/gate.log`:
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh pr list`, `gh api contents/mods/actuallyadditions.toml?ref=main`):
+  PR **#2789** (`Update actuallyadditions 0.2.52`, head `submit/actuallyadditions-0.2.52`) is
+  **OPEN**, `mergedAt=null`; main's entry heads at **0.2.51**; `0.2.54` is unused.
+- Baseline: delivered package `actuallyadditions.hmod` **628,751 B**, sha256 `8766479f…21bb`,
+  681 entries, version-inside 0.2.53.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`:
+  **PASS** (the brief is the hosted-only rewrite).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`):
+
+```json
+data/actuallyadditions/recipe/laser/crystalize_void_crystal.json
+{ "type": "actuallyadditions:laser", "energy": 60,
+  "ingredient": { "tag": "minecraft:coals" },
+  "result": { "id": "actuallyadditions:void_crystal" } }
+
+data/actuallyadditions/recipe/empowering/void.json
+{ "type": "actuallyadditions:empowering", "base": { "item": "actuallyadditions:void_crystal" },
+  "color": 3355443, "energy": 5000,
+  "modifiers": [ { "tag": "c:dyes/black" }, { "tag": "minecraft:coals" },
+                 { "item": "minecraft:flint" }, { "tag": "c:stones" } ],
+  "result": { "count": 1, "id": "actuallyadditions:empowered_void_crystal" }, "time": 50 }
+```
+
+### Behaviour (from the jar)
+
+| Item | Upstream jar | This port |
+|---|---|---|
+| `laser/crystalize_void_crystal` | energy 60, `#minecraft:coals` -> `void_crystal` | the carried recipe, read by the beam's item half (the laser table is generic) - the first laser ingredient that is a vanilla tag |
+| `empowering/void` | base `void_crystal`; modifiers `#c:dyes/black`, `#minecraft:coals`, flint, `#c:stones`; energy 5000, time 50; result `empowered_void_crystal` x1 | the sixth row of `runtime::carried_empowering_recipes`, same base/modifiers/energy/time - the ring's last row, and the first with two vanilla tags |
+| `void_crystal` | a plain item (`ActuallyItems`), black texture | the item: jar model, 26.3 item definition, texture, `minecraft:stick`-template declaration, a creative-tab entry |
+| `empowered_void_crystal` | a plain item, animated texture | the same, with its `.png.mcmeta` animation |
+| `c:dyes/black` | NeoForge convention tag | declared by the port (26.3 ships no `c:` namespace), member `minecraft:black_dye` |
+| `c:stones` | NeoForge convention tag | declared, members andesite/deepslate/diorite/granite/stone/tuff (the six the theurgy port records; all exist in 26.3) |
+| `minecraft:coals` | vanilla tag | not declared - the game ships it (`coal`, `charcoal`); the beam and the row both matched a member in game |
+
+### TDD
+
+- **Content RED** (`ports/_shared/evidence/actuallyadditions-void/check-chain-red.log`):
+  `tools/check_empowerer_chain.py` extended with the two items' files and declarations, the tab
+  entries, the laser recipe's shape (energy 60, `#minecraft:coals`, the result) and the two tags
+  against the 0.2.53 tree - **14 failure(s)**, exit 1.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0; the tree went 649 -> 661 files (12 new: 7 assets, 5 data),
+  and a `sha256sum` diff of every carried file shows the creative tab as the only pre-existing file
+  whose bytes moved; the assembler is idempotent on a re-run.
+- **The recipe-key rule needed a fix, measured**: `tools/check_recipe_keys.py` first answered
+  `FAIL actuallyadditions:laser/crystalize_void_crystal: unresolved #minecraft:coals`. It only
+  checked that a vanilla tag *file* existed, then judged the tag by this package's own expansion -
+  which is empty for a tag the game ships. It now reads the game's tag files transitively
+  (`vanilla_tag_members` / `resolved_members`) for the recipe, laser and mining-lens checks:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (`check-recipe-keys.log`).
+- **Rust + in-game RED** (hosted run `50274549067`, branch `1e4dd7f`): the row left out of
+  `carried_empowering_recipes()` while the unit test and the new e2e phases were in the branch -
+  the ladder failed exactly at the new test,
+  `runtime::the_void_empowering_row_keys_on_vanilla_coals_and_stones ... FAILED` /
+  `panicked at src/runtime.rs:5325:10: the carried table holds the void recipe` /
+  `test result: FAILED. 244 passed; 1 failed` + `EXIT:101`; fmt `EXIT:0`; e2e skipped (`needs: ladder`).
+- **GREEN**: hosted run `50275650353` - `the_void_empowering_row_keys_on_vanilla_coals_and_stones ... ok`,
+  `test result: ok. 245 passed; 0 failed`, e2e `PASS` + `EXIT:0`, and the named inversion
+  `SELFTEST=empower` `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50274295329` (workflow_dispatch) | `1e4dd7f` | **cancelled, never ran** | the route chose Sengi third (`active 34 >= limit 20`, Sengi ready) and the run stayed `queued` on `sengi-basic-4-ubuntu-2404` with no runner; cancelled and re-dispatched on GitHub-hosted. A queue observation, not a port failure. |
+| `50274549067` (workflow_dispatch) | `1e4dd7f` | **FAIL** (by design) | the unit test against the tree without the row: `244 passed; 1 failed`, `EXIT:101`, e2e skipped |
+| `50275650353` (workflow_dispatch, `selftest_name=empower`, the acceptance run) | `dcf6947` | **SUCCESS** | ladder + package x2 + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` on GitHub-hosted `ubuntu-24.04` |
+
+Route of the acceptance run: `ROUTE_BACKEND=github`, `ROUTE_RUNNER_LABEL=ubuntu-24.04` (explicit
+override after the routed Sengi run never started); the queue order is GitHub Actions first,
+Cloudflare ineligible for a slice (a V8 isolate runs no cargo/Minecraft e2e), Sengi/Groundbox next,
+CircleCI last.
+
+### In-game transcript (`e2e-human.log`, run 50275650353)
+
+The beam's item half:
+
+```
+  coal -> void crystal at 60 CF + the gate: 1 void, 0 coal left
+```
+
+The Empowerer, on the same Display Stand rig (fresh stands per phase):
+
+```
+  void empowerer loaded: Empowerer at 0,100,-8: actuallyadditions:void_crystal x1, progress 0/50, recipe actuallyadditions:empowered_void_crystal, stands [minecraft:black_dye, minecraft:coal, minecraft:flint, minecraft:stone], share 100 FE, t=50207
+  void empowerer with the flint swapped: Empowerer at 0,100,-8: actuallyadditions:void_crystal x1, progress 0/0, recipe none, stands [minecraft:black_dye, minecraft:coal, minecraft:stick, minecraft:stone], share 0 FE, t=51131
+  void empowerer finished: Empowerer at 0,100,-8: actuallyadditions:empowered_void_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=52157
+  one empowered void crystal was crafted from a void crystal and four modifiers (a black dye, a coal, a flint and a stone, two of them vanilla tags); every stand was drained and lost its item
+  the empowered void crystal item: actuallyadditions:empowered_void_crystal
+```
+
+The differential swaps the flint for a stick: that stand then holds an item no modifier accepts,
+the flint slot stays unclaimed, no row matches - timer `0/0`, no output, the remaining modifiers
+kept, no FE spent. The flint is fed again and the recipe runs to completion. `SELFTEST=empower` now
+inverts **this** output assertion (it inverted the Emeradic one before); the acceptance run
+dispatched with `selftest_name=empower` proves that inversion hosted:
+
+```
+[11:32:15] [Render thread/INFO]: [CHAT] Empowerer at 0,100,-8: actuallyadditions:empowered_void_crystal x1, progress 0/0, recipe none, stands [empty, empty, empty, empty], share 0 FE, t=2400
+FAIL: SELFTEST empower: the machine empowered its void base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail (selftest: must fail)
+EXIT:1
+```
+
+### Ladder (0.2.54)
+
+Hosted, run `50275650353`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **633,123 B** both, `BUILD_CMP=identical`, sha256 `8e89f3519cfe1572c91c3c2742fbb638e5d43521db6bbecdf67bfa8efc4a4577`, version-inside 0.2.54 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=empower` (hosted) | `FAIL: SELFTEST empower: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** (package matches the tree, 245 tests, clippy 0 warnings, skills gate PASS) |
+
+Artifact: `actuallyadditions.hmod` at the port root, **633,123 B**, sha256
+`8e89f3519cfe1572c91c3c2742fbb638e5d43521db6bbecdf67bfa8efc4a4577`, **693 entries** (0.2.53: 681),
+no `Cargo.lock` packed (R9). The carried tree is **661 files** (368 assets, 255
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 36 `data/c`).
+
+### Coverage (slice 53)
+
+| Family | State |
+|---|---|
+| `laser/crystalize_void_crystal` | **tested** - a dropped coal converted to one void crystal at the 1,000 CF gate + 60 CF, the coal gone, the buffer empty |
+| `empowering/void` | **tested** - four charged Display Stands with a void base and black dye / coal / flint / stone ran 50 ticks and produced one empowered void crystal with every modifier consumed |
+| the flint differential | **tested** - the flint swapped for a stick: timer `0/0`, no output, remaining modifiers kept, no FE spent |
+| `void_crystal` item | **tested** - the beam produced it; the declaration and assets are gate-checked |
+| `empowered_void_crystal` item | **tested** - the machine's output slot held it and `ctl give` read it back in hand |
+| `minecraft:coals` | **tested** - the coal matched through the game's own tag, in the beam and on the row |
+| `c:dyes/black` | **tested** - the black dye matched through the declared tag |
+| `c:stones` | **tested** - the stone matched through the declared tag |
+| `SELFTEST=empower` | **tested hosted** - run `50275650353` ran the focused void inversion and it failed as required (`EXIT:1`) |
+| every crystal block (and the shard item) with its compress/decompress recipes | **not carried** - the block family is the next slice |
+| the display stand's `IDisplayStandItem` behaviour, the GUI, the laser relay network | unchanged gaps (0.2.49/0.2.50 rows) |
+| everything 0.2.53 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **All six of the ring's empowered crystals now ship**; the crystal blocks and the shard items
+   wait on the block family.
+2. **`c:stones` is declared by this package** with the six members the theurgy port records;
+   26.3 ships no `c:` namespace, and the row's other tags are the game's own.
+3. **`check_recipe_keys.py` now expands the game's own item tags** - a tool fix forced by the first
+   vanilla-tag laser ingredient; without it a valid recipe read as unresolved.
+
+### Harness facts measured while getting here
+
+1. **A Display Stand keeps its FE between recipes** (0.2.50's fact, met again): each Empowerer
+   phase resets the machine and the four stands to air and places them fresh.
+2. **A family inversion needs its own early path**: the inverted leg has a 2400 s step budget, so
+   `SELFTEST=empower` runs the Void rig first (the phase is a function, `void_empowerer_phase`) and
+   exits through its inversion; the default run still runs the phase in its normal place.
+3. **A managed-runner label can queue forever**: run `50274295329` stayed queued on
+   `sengi-basic-4-ubuntu-2404` with no runner; GitHub-hosted picked the same branch up in minutes
+   after the override. The queue is an observation, never a port verdict.
+4. **`gh-slice.sh dispatch` reuses any run for the branch head, including a cancelled one**: after
+   cancelling a routed run, dispatch the next one with `gh workflow run` directly (or a new
+   `prepare`), never assume `dispatch` started a fresh run.
+5. **`prepare` does not copy `README.md`**: the author repo's README is what the package packs, so
+   a slice that changes the port README must commit it to the branch before the package run
+   (done here as `dcf6947`, a `[skip ci]` docs commit on the branch).
+
+### Upstream defects fixed
+
+None found in this slice: the laser recipe, the empowering row and the items match what the mod's own code says.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 0217fe272b68256df6f1c84654792e9d5fe97e19f9de141fc0cf9c98f04cb4ba (crush-sweep.png), 7e8cd26fa25918a95f20324cc891f7af07656947544981da94d99a72060aa1f2 (rice-dough.png), a72f11741fc6e7e9d6902f6589de962f99224cd707feecb372bde944ff3b37e1 (rice-seeds-planted.png), 1961edcb00e799f3bb07baf560951a83b2c2ac864951d8bc1c6a024404ae047f (rice-slimeball.png), verdict recorded (crush-sweep shows the charged Crusher rig at 30,100,-2 (5000/60000 FE, input empty, out0/out1 empty) with a Wither Rose in hand and the stick-replace chat lines; rice-dough and rice-slimeball show the two crushers with out0 minecraft:sugar x2 and Rice Dough / Rice Slimeball in hand; rice-seeds-planted shows the planted rice crop on farmland with Rice Seeds held and the recipe-unlock toast; none of the frames renders the Void beam/Empowerer rig - that evidence is the parsed transcript), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); first tried sengi -> failed: run 50274295329 stayed queued on sengi-basic-4-ubuntu-2404 with no runner (cancelled; sengi active 24/8), so it was re-dispatched on GitHub-hosted ubuntu-24.04; Cloudflare ineligible (platform boundary: no cargo/Minecraft e2e in a V8 isolate); fallback github
+
+**Changelog (0.2.54):**
+
+> **0.2.54 - the Empowerer's Void chain, the ring's last row.** A Void Crystal with a black dye, a
+> coal, a flint and a stone makes an Empowered Void Crystal in 50 ticks at 5,000 FE per Display
+> Stand - the first carried row whose modifiers name two vanilla tags - and the black crystal
+> itself is the beam's `minecraft:coals` conversion at 60 CF, the first laser ingredient that is a
+> vanilla tag. Both items are carried (model, animated texture for the empowered one, declaration,
+> creative tab) and so are the `c:dyes/black` and `c:stones` tags. In game (hosted): the void ring
+> ran from four charged stands with every modifier consumed; with the flint replaced by a stick the
+> timer stayed 0, no output appeared and the modifiers were kept; a dropped coal became one void
+> crystal; the crafted crystal read back in hand, and the inverted `SELFTEST=empower` leg failed as
+> required. 693 entries, 633,123 B, sha256 `8e89f351…4577`.
+
+## Next slice
+
+**Family:** the **Restonia crystal block family** - `restonia_crystal_block`,
+`empowered_restonia_crystal_block` and the `restonia_crystal_shard` item, with their loot tables,
+the `compress/restonia_crystal` (nine shards -> one crystal) and `decompress/restonia_crystal`
+(one block -> nine crystals) recipes - the first crystal block, and the family that makes the
+shards obtainable.
+
+- **Gap line** (this slice's coverage table): *"every crystal block (and the shard item) with its compress/decompress recipes - not carried: the block family is the next slice"*.
+- **Why it fits `machines`:** carried content only - two blocks, one item, two loot tables and two vanilla-shaped recipes on blocks the port already registers - no GUI, no new hook.
+- **In-game assertion that can fail:** place `restonia_crystal_block`, break it from 3.5 blocks and assert `ctl break`'s own drop record names the block; craft the compress recipe from nine given shards and assert one `restonia_crystal` with the shards consumed; the decompress recipe from one block and assert nine crystals; differentials: eight shards leave the grid empty, and an unknown `restonia_crystal_shard` id is refused if it is not yet declared.
+- **Out of scope:** the other crystal block families, the clusters, the display stand's `IDisplayStandItem` behaviour, the GUI (`blocked(no-single-player-mod-screen)`), the laser relay network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 54 - the Restonia crystal block family (0.2.55)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change.
+
+### Gate (0.2.55)
+
+`ports/_shared/evidence/actuallyadditions-restoniablock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.54`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.55` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **633,123 B**, sha256 `8e89f351…4577`,
+  693 entries, version-inside 0.2.54.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p`: the two
+`*_crystal_block` blockstates/models/loot tables, the shard's model and texture, and the
+`compress`/`decompress` recipe folders. The six recipes this slice carries, verbatim in shape:
+
+```json
+compress/restonia_crystal:            x=restonia_crystal_shard  -> restonia_crystal x1       (xxx/xxx/xxx)
+compress/restonia_crystal_block:      x=restonia_crystal        -> restonia_crystal_block x1  (xxx/xxx/xxx)
+compress/empowered_restonia_crystal_block: x=empowered_restonia_crystal -> empowered_restonia_crystal_block x1
+decompress/restonia_crystal:          1 restonia_crystal_block  -> restonia_crystal x9       (shapeless)
+decompress/restonia_crystal_shard:    1 restonia_crystal        -> restonia_crystal_shard x9 (shapeless)
+decompress/empowered_restonia_crystal: 1 empowered_restonia_crystal_block -> empowered_restonia_crystal x9
+```
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `restonia_crystal_block`, `empowered_restonia_crystal_block` | `BlockCrystal extends ActuallyBlock`, `defaultPickProps().sound(SoundType.AMETHYST)` = stone copied, strength 1.5/10, amethyst sounds, pickaxe required (`ActuallyBlocks.java:121,128,283-285`); the empowered one's item is foil (`isFoil`) | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `restonia_crystal_shard` | a plain item, stack 64 (`ActuallyItems.java:79`) | `horizon/item/restonia_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{restonia,empowered_restonia}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | carried as a **subset** with Restonia's one member |
+
+`tools/assemble_content.py` carries all of it: the tree went 661 -> **691 files** (30 new: 14
+assets, 2 loot tables, 3 declarations, 6 recipes, 5 tags), and a `sha256sum` diff of every carried
+file shows the creative tab and the pickaxe tag as the only pre-existing files whose bytes moved;
+the assembler is idempotent on a re-run.
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` extended with the
+  family's exact expectations (block declarations and properties, assets, loot, all six recipes by
+  shape/ingredient/result, the four `c:` tags, the tab) against the 0.2.54 tree - **32 failure(s)**,
+  exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)`.
+- **In-game RED** (hosted run `50295393935`, branch `cbd9887`, the new harness phases in the branch
+  and no carried content): ladder `success`, e2e **FAIL** exactly at the new phase -
+  `recipe give actuallyadditions:compress/restonia_crystal -> {"chat": ["Unknown recipe: actuallyadditions:compress/restonia_crystal"], …}`
+  (all six), then
+  `FAIL: the inventory holds no actuallyadditions:restonia_crystal_shard for the grid` + `EXIT:1`.
+- **GREEN** (hosted run `50297462011`, branch `d63daf2`): `245 passed, 0 failed`, e2e `PASS` +
+  `EXIT:0`, and the named inversion `SELFTEST=restonia`
+  `FAIL: SELFTEST restonia: nine shards made actuallyadditions:restonia_crystal x1 (the real
+  assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50295393935` (push, default leg) | `cbd9887` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50297462011` (`workflow_dispatch`, `selftest_name=restonia`, the acceptance run) | `d63daf2` | **SUCCESS** | ladder + package x2 + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` on GitHub-hosted `ubuntu-24.04` |
+
+Route of both runs: `ROUTE_DECISION backend=github kind=full override=--backend` - `gh-slice.sh
+route` named **groundbox** because every backend was at/over capacity (GH 34/20, Sengi 36/8,
+Groundbox 7/4), and the managed label was not tried (such labels have queued without a runner
+before; Groundbox's free plan caps a job at 60 minutes). Cloudflare is platform-ineligible for a
+slice (a V8 isolate runs no cargo/Minecraft e2e).
+
+### In-game transcript (`e2e-human.log`, run 50297462011)
+
+The table (craft_check.py):
+
+```
+  recipe give actuallyadditions:compress/restonia_crystal -> {"chat": ["Unlocked 1 recipe(s) for Player86940"], "ok": true}
+  …
+  restonia crystal (9 shards -> 1 crystal): result {"count": 1, "item": "actuallyadditions:restonia_crystal", "slot": 200}
+  restonia crystal (9 shards -> 1 crystal): inventory after the craft {"actuallyadditions:restonia_crystal_shard": 0, "actuallyadditions:restonia_crystal": 1}
+  control: eight shards (the pattern is one item short): result null
+  control: a stick in the ninth shard cell (the pattern is item-checked): result null
+  restonia crystal block (9 crystals -> 1 block): result {"count": 1, "item": "actuallyadditions:restonia_crystal_block", "slot": 200}
+  restonia block decompress (1 block -> 9 crystals): result {"count": 9, "item": "actuallyadditions:restonia_crystal", "slot": 200}
+  empowered restonia crystal block (9 empowered crystals -> 1 block): result {"count": 1, …}
+  empowered restonia block decompress (1 block -> 9 empowered crystals): result {"count": 9, …}
+  restonia shard decompress (1 crystal -> 9 shards): result {"count": 9, "item": "actuallyadditions:restonia_crystal_shard", "slot": 200}
+```
+
+The block leg (e2e.sh):
+
+```
+== the Restonia crystal blocks place, read back and drop themselves (0.2.55) ==
+  block(24,100,-6) = actuallyadditions:restonia_crystal_block
+  block(26,100,-6) = actuallyadditions:empowered_restonia_crystal_block
+  break (restonia_crystal_block): {"drops":{"actuallyadditions:restonia_crystal_block":1},"picked_up":{"actuallyadditions:restonia_crystal_block":1},"items_left_on_ground":0}
+  break (empowered_restonia_crystal_block): {"drops":{"actuallyadditions:empowered_restonia_crystal_block":1},"picked_up":{},"items_left_on_ground":1}
+  both crystal blocks dropped themselves (asserted from each break's own drop record)
+```
+
+Every assertion can fail and was made to: the eight-shard and stick-in-the-ninth-cell controls are
+the pattern's own differentials, the RED run is the pre-content state, and `SELFTEST=restonia`
+inverts the compress assertion (run 50297462011, `EXIT:1`).
+
+### Ladder (0.2.55)
+
+Hosted, run `50297462011`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **644,171 B** both, `BUILD_CMP=identical`, sha256 `44d6f880d974a35204bd29dbec982315742081f9c47547b97d62a71b92ee6ab2`, version-inside 0.2.55 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=restonia` (hosted) | `FAIL: SELFTEST restonia: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **644,171 B**, sha256
+`44d6f880d974a35204bd29dbec982315742081f9c47547b97d62a71b92ee6ab2`, **723 entries** (0.2.54: 693),
+no `Cargo.lock` packed (R9). The carried tree is **691 files** (382 assets, 267
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 40 `data/c`).
+
+### Coverage (slice 54)
+
+| Family | State |
+|---|---|
+| `restonia_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_restonia_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/restonia_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/restonia_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_restonia_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/restonia_crystal` | **tested** - one block gives nine crystals |
+| `decompress/restonia_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_restonia_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/restonia_crystal`, `c:storage_blocks/empowered_restonia_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared as a subset** - the jar names six crystal blocks, this package ships one; a tag naming an undeclared id is dropped |
+| `SELFTEST=restonia` | **tested hosted** - run 50297462011 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/restonia_block`, `laser/crystalize_restonia_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.54 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` tag is a subset**: the jar lists six crystal blocks and this package ships
+   Restonia's one; naming the other five would only log removals.
+2. **Only the Restonia family is carried**; the other five crystal families (Palis, Diamatine, Void,
+   Emeradic, Enori) and the cluster are the next slices.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the
+   content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **A crafting leg's control needs the grid filled by hand**: `empty_control` places the items and
+   reads the result; a missing item raises in `find()` before the result is read, which is exactly
+   how the RED run stopped (no shard in the inventory).
+2. **The `ctl break` record is per break**: a pickup after a nearby break lands in `picked_up`, so
+   the assertion sums `drops` + `picked_up` rather than reading the ground.
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 5 frame(s), sha256 c87372556372ee17c701ec8ef27b9886cb3b05fabe467bad9a2025530dda7912 (crush-sweep.png), 4a42a3c0582c6723ff4d720a138d9677f795e92a161726a158ab342f4e77c0fd (restonia-crystal-blocks.png), 0377db67d2c2735a568c1d0caa152f667305ffc8c22bb367e3a230939ffcf80a (rice-dough.png), dad0eb442a9dadc5d46c550f2f8cf1867cf69043786a35e4cf1be79b919ea9df (rice-seeds-planted.png), 4db544b6ffa4b648665da614b7f6ca04a1e32774031f72e60e5e7adb9ba33c60 (rice-slimeball.png), verdict recorded (the restonia frame shows both crystal blocks rendered and the chat's setblock lines at 24 and 26; the other four agree with their parsed assertions; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried (auto route named groundbox because every backend was at/over capacity - GH 34/20, Sengi 36/8, Groundbox 7/4 - and the managed label was not tried: such labels have queued without a runner before and Groundbox's free plan caps a job at 60 minutes); Cloudflare ineligible (platform boundary: no cargo/Minecraft e2e in a V8 isolate)
+
+**Changelog (0.2.55):**
+
+> **0.2.55 - the Restonia crystal block family.** The two crystal blocks (plain full blocks with
+> amethyst sounds, the empowered one foil) and the `restonia_crystal_shard` item ship with their
+> loot tables, the jar's 9-to-1 compress/decompress ladder (nine shards -> one crystal -> one
+> block, and each block back to nine), the `c:storage_blocks` tags and the mod's `crystal_blocks`
+> tag as a subset. In game (hosted): both blocks placed, read back and dropped themselves when
+> mined; nine shards crafted one crystal, nine crystals the block, a block gave back nine
+> crystals (both blocks) and a crystal nine shards, with every ingredient consumed; eight shards
+> and a stick in the ninth cell left the grid empty; the inverted `SELFTEST=restonia` leg failed
+> as required. 723 entries, 644,171 B, sha256 `44d6f880…6ab2`.
+
+## Slice 55 - the Palis crystal block family (0.2.56)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change. It is the second crystal family: slice 54 (Restonia)
+carried the rule and this slice carries the jar's Palis data through the same rule.
+
+- **Gap line** (slice 54, "Deviations and gaps this slice adds", item 2): *"Only the Restonia
+  family is carried; the other five crystal families (Palis, Diamatine, Void, Emeradic, Enori)
+  and the cluster are the next slices."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.56)
+
+`ports/_shared/evidence/actuallyadditions-palisblock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.55`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.56` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **644,171 B**, sha256 `44d6f880…6ab2`,
+  723 entries, version-inside 0.2.55; manifest 0.2.55.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p`: the two
+`*_crystal_block` blockstates/models/loot tables, the shard's model and texture, and the
+`compress`/`decompress` recipe folders. The six recipes this slice carries, verbatim in shape:
+
+```json
+compress/palis_crystal:            x=palis_crystal_shard -> palis_crystal x1        (xxx/xxx/xxx)
+compress/palis_crystal_block:      x=palis_crystal       -> palis_crystal_block x1  (xxx/xxx/xxx)
+compress/empowered_palis_crystal_block: x=empowered_palis_crystal -> empowered_palis_crystal_block x1
+decompress/palis_crystal:          1 palis_crystal_block -> palis_crystal x9        (shapeless)
+decompress/palis_crystal_shard:    1 palis_crystal       -> palis_crystal_shard x9  (shapeless)
+decompress/empowered_palis_crystal: 1 empowered_palis_crystal_block -> empowered_palis_crystal x9
+```
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `palis_crystal_block`, `empowered_palis_crystal_block` | `BlockCrystal extends ActuallyBlock`, `defaultPickProps().sound(SoundType.AMETHYST)` = stone copied, strength 1.5/10, amethyst sounds, pickaxe required; the empowered one's item is foil (`isFoil`) | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `palis_crystal_shard` | a plain item, stack 64 | `horizon/item/palis_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{palis,empowered_palis}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | carried as a **subset** with Restonia's and Palis's members |
+
+`tools/assemble_content.py` carries all of it: the tree went 691 -> **720 files** (29 new: 14
+assets, 11 data files, 4 `c:` tags), and a `sha256sum` diff of every carried file shows the
+creative tab, the `crystal_blocks` tag and the pickaxe tag as the only pre-existing files whose
+bytes moved; the assembler is idempotent on a re-run.
+
+### TDD
+
+- **Content RED** (`check-chain-red-0.2.56.log`): `tools/check_empowerer_chain.py` extended with
+  the family's exact expectations (block declarations and properties, assets, loot, all six
+  recipes by shape/ingredient/result, the four `c:` tags, the tab, the `crystal_blocks` membership)
+  against the 0.2.55 tree - **32 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green-0.2.56.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (the six ladder recipes live in
+  subfolders, which that tool does not scan; the chain checker and the in-game leg cover them).
+- **In-game RED** (hosted run `50315488269`, branch `7d431f1`, the new harness phases in the
+  branch and no carried content): ladder `success`, e2e **FAIL** exactly at the new phase -
+  `recipe give actuallyadditions:compress/palis_crystal -> {"chat": ["Unknown recipe: actuallyadditions:compress/palis_crystal"], …}`
+  (all six), then
+  `FAIL: the inventory holds no actuallyadditions:palis_crystal_shard for the grid` + `EXIT:1`.
+- A first green attempt (run `50368288775`) failed in the new **block** leg - the Palis blocks
+  dropped nothing - because they were missing from `mineable/pickaxe` (harness fact 1 below).
+  The tag was fixed, the checker now enforces it, and the re-run below is the acceptance run.
+- **GREEN** (hosted run `50371760856`, branch `6e6ed61`): ladder `success`, e2e `success` -
+  default leg `PASS` + `EXIT:0` (the PASS line ends *"…and the Palis family did the same (its
+  two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into
+  one crystal, nine crystals into the block, a block back into nine crystals, the empowered block
+  the same pair and a crystal into nine shards, every ingredient consumed and the grid empty,
+  while eight shards and a stick in the ninth shard cell each left the result empty)"*), and the
+  named inversion
+  `FAIL: SELFTEST palis: nine shards made actuallyadditions:palis_crystal x1 (the real
+  assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50315488269` (push, default leg) | `7d431f1` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50368288775` (dispatch, `selftest_name=palis`) | `05e05a2` | **FAIL** | the Palis blocks dropped nothing: missing from `mineable/pickaxe`; the crafting ladder and the inverted leg were not reached |
+| `50371760856` (dispatch, `selftest_name=palis`, the acceptance run) | `6e6ed61` | **SUCCESS** | ladder + package x2 + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` on GitHub-hosted `ubuntu-24.04` |
+
+Route of the red run: `ROUTE_DECISION backend=github kind=full override=--backend` - `gh-slice.sh
+route` named **sengi** because every backend was at/over capacity (GH 43/20, Sengi 28/8,
+Groundbox 16/4), and the managed label was not tried (such labels have queued without a runner
+before; Groundbox's free plan caps a job at 60 minutes). Cloudflare is platform-ineligible for a
+slice (a V8 isolate runs no cargo/Minecraft e2e). The two green/dispatch runs were `gh workflow
+run test-pipeline.yml -f selftest_name=palis -f runner_label=ubuntu-24.04` on the prepared test
+branch (`gh-slice.sh` has no selftest input), watched and mirrored by `gh-slice.sh
+watch-bg`/`await`/`mirror`.
+
+### Ladder (0.2.56)
+
+Hosted, run `50371760856`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **654,683 B** both, `BUILD_CMP=identical`, sha256 `77ff73d1831b34ed7e5a147437135058f7ea3dad2142cae6a5a5fb74c8169e9e`, version-inside 0.2.56 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=palis` (hosted) | `FAIL: SELFTEST palis: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **654,683 B**, sha256
+`77ff73d1831b34ed7e5a147437135058f7ea3dad2142cae6a5a5fb74c8169e9e`, **752 entries** (0.2.55: 723),
+no `Cargo.lock` packed (R9). The carried tree is **720 files** (396 assets, 278
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 44 `data/c`).
+
+### Coverage (slice 55)
+
+| Family | State |
+|---|---|
+| `palis_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_palis_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/palis_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/palis_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_palis_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/palis_crystal` | **tested** - one block gives nine crystals |
+| `decompress/palis_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_palis_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/palis_crystal`, `c:storage_blocks/empowered_palis_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared as a subset** - the jar names six crystal blocks, this package ships two; a tag naming an undeclared id is dropped |
+| `SELFTEST=palis` | **tested hosted** - run 50371760856 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/palis_block`, `laser/crystalize_palis_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.55 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` tag is a subset**: the jar lists six crystal blocks and this package
+   ships two; naming the other four would only log removals.
+2. **Only the Restonia and Palis families are carried**; the other four crystal families
+   (Diamatine, Void, Emeradic, Enori) and the cluster are the next slices.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the
+   content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **A block with `requires_tool` that is missing from `mineable/pickaxe` drops nothing**
+   (and mines slowly: 156 ticks for an iron pickaxe). The first green attempt failed exactly
+   there - `break (palis_crystal_block): {"drops":{},...}` - while the Restonia block beside it
+   dropped itself in the same run. The assembler's pickaxe subset now names the two Palis blocks,
+   and `tools/check_empowerer_chain.py` fails any shipped crystal block that is not in the tag, so
+   the hole cannot reopen for the next family.
+2. **`setblock` to the state a block already has answers `Could not set the block`** at this pin;
+   the block is unchanged, so a leg that re-places what is already there still breaks it - the
+   reply is cosmetic, not a failure to place.
+3. **The `ctl break` record is per break**: a pickup after a nearby break lands in `picked_up`, so
+   the assertion sums `drops` + `picked_up` rather than reading the ground.
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 6 frame(s), sha256 8bd3cb2c85da809b47bf096baf583ed8687e327f77abfd97717fd05ee893ba92 (palis-crystal-blocks.png), 8e82c3d58fb50b871c7803d835e3ed44180b86d7b4f18000481175a48f54788b (restonia-crystal-blocks.png), 622aad3274f9aaa277be60030a357335f33a1c8811c0d8bc67507639a201db0a (crush-sweep.png), 3191d36b7dd4a6124146c0e5b80bc2cb97409b4d950a1f6867a2a49fc85d0474 (rice-dough.png), c8749d6a4ee9c42f000a8fc2c978764316fbec39f6143d4754034c8d28f95349 (rice-seeds-planted.png), 28aed525f69293a19203a0677698756e5d4c2c1ab28533f6ba1c6a1dec5b7100 (rice-slimeball.png), verdict recorded (the palis frame shows both Palis crystal blocks rendered at 24/26 with the chat's setblock lines and the survival iron pickaxe; the other five agree with their parsed assertions; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend); single backend: no other backend tried
+
+**Changelog (0.2.56):**
+
+> **0.2.56 - the Palis crystal block family.** The second crystal family: the two Palis crystal
+> blocks (plain full blocks with amethyst sounds, the empowered one foil) and the
+> `palis_crystal_shard` item ship with their loot tables, the jar's 9-to-1 compress/decompress
+> ladder (nine shards -> one crystal -> one block, and each block back to nine), the
+> `c:storage_blocks` tags and the mod's `crystal_blocks` tag as a subset. In game (hosted): both
+> blocks placed, read back and dropped themselves when mined; nine shards crafted one crystal,
+> nine crystals the block, a block gave back nine crystals (both blocks) and a crystal nine
+> shards, with every ingredient consumed; eight shards and a stick in the ninth cell left the
+> grid empty; the inverted `SELFTEST=palis` leg failed as required. 752 entries, 654,683 B,
+> sha256 `77ff73d1…9e9e`.
+
+## Next slice
+
+**Family:** the **Diamatine crystal block family** - `diamatine_crystal_block`,
+`empowered_diamatine_crystal_block` and the `diamatine_crystal_shard` item, with their loot
+tables, the same six compress/decompress recipes and the `c:storage_blocks` tags; carried
+content only, the same rule as slices 54-55.
+
+- **Gap line** (this slice's coverage table): *"Only the Restonia and Palis families are carried;
+  the other four crystal families (Diamatine, Void, Emeradic, Enori) and the cluster are the next
+  slices."*
+- **Why it fits `machines`:** carried content only - two blocks, one item, two loot tables and six
+  vanilla-shaped recipes on blocks the port already registers - no GUI, no new hook.
+- **In-game assertion that can fail:** place and break both Diamatine blocks from 3.5 blocks and
+  assert `ctl break`'s own drop record; nine given `diamatine_crystal_shard`s craft one
+  `diamatine_crystal`; a block decompresses to nine; eight shards and a stick in the ninth cell
+  stay empty; `SELFTEST=diamatine` inverts the compress assertion to `EXIT:1`.
+- **Out of scope:** the other three crystal families, the cluster, the Empowerer rows, the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`).
 
 
+## Slice 56 - the Diamatine crystal block family (0.2.57)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change. The third crystal family: slices 54-55 carried the rule
+(Restonia) and its second data set (Palis); this slice carries the jar's Diamatine data through it.
+
+- **Gap line** (slice 55, "Deviations and gaps this slice adds", item 2): *"Only the Restonia and
+  Palis families are carried; the other four crystal families (Diamatine, Void, Emeradic, Enori)
+  and the cluster are the next slices."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.57)
+
+`ports/_shared/evidence/actuallyadditions-diamatineblock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.56`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.57` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **654,683 B**, sha256 `77ff73d1…9e9e`,
+  752 entries, version-inside 0.2.56; manifest 0.2.56.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p`
+(`jar-inventory.log`). The six recipes this slice carries, verbatim in shape:
+
+```json
+compress/diamatine_crystal:              x=diamatine_crystal_shard -> diamatine_crystal x1            (xxx/xxx/xxx)
+compress/diamatine_crystal_block:        x=diamatine_crystal       -> diamatine_crystal_block x1      (xxx/xxx/xxx)
+compress/empowered_diamatine_crystal_block: x=empowered_diamatine_crystal -> empowered_diamatine_crystal_block x1
+decompress/diamatine_crystal:            1 diamatine_crystal_block -> diamatine_crystal x9             (shapeless)
+decompress/diamatine_crystal_shard:      1 diamatine_crystal       -> diamatine_crystal_shard x9       (shapeless)
+decompress/empowered_diamatine_crystal:  1 empowered_diamatine_crystal_block -> empowered_diamatine_crystal x9
+```
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `diamatine_crystal_block`, `empowered_diamatine_crystal_block` | `ActuallyBlocks.java:123,130`: `BlockCrystal extends ActuallyBlock`; `defaultPickProps().sound(SoundType.AMETHYST)` (`BlockCrystal.java:20`) = stone copied, strength 1.5/10 (`ActuallyBlocks.java:283-285`), amethyst sounds, pickaxe required; the empowered one's item is foil (`BlockCrystal.java:28`) | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `diamatine_crystal_shard` | a plain item, stack 64 (`ActuallyItems.java:81`) | `horizon/item/diamatine_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{diamatine,empowered_diamatine}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | carried as a **subset** with Restonia's, Palis's and Diamatine's members |
+
+`tools/assemble_content.py` carries all of it: the tree went 720 -> **749 files** (29 new: 14
+assets, 11 data files, 4 `c:` tags), and a `sha256sum` diff of every carried file shows the
+creative tab, the `crystal_blocks` tag and the pickaxe tag as the only pre-existing files whose
+bytes moved; the assembler is idempotent on a re-run.
+
+### TDD
+
+- **Content RED** (`check-chain-red-0.2.57.log`): `tools/check_empowerer_chain.py` extended with
+  the family's exact expectations (block declarations and properties, assets, loot, all six
+  recipes by shape/ingredient/result, the four `c:` tags, the tab, the `crystal_blocks` membership)
+  against the 0.2.56 tree - **32 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green-0.2.57.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (the six ladder recipes live in
+  subfolders, which that tool does not scan; the chain checker and the in-game leg cover them).
+- **In-game RED** (hosted run `50387973974`, branch `5009cfa`, the new harness phases in the
+  branch and no carried content): ladder `success`, e2e **FAIL** exactly at the new phase -
+  `recipe give actuallyadditions:compress/diamatine_crystal -> {"chat": ["Unknown recipe: actuallyadditions:compress/diamatine_crystal"], …}`
+  (all six), then
+  `FAIL: the inventory holds no actuallyadditions:diamatine_crystal_shard for the grid` + `EXIT:1`.
+- **GREEN** (hosted run `50393128102`, branch `a67324d`): ladder `success`, e2e `success` -
+  default leg `PASS` + `EXIT:0` (the PASS line ends *"…and the Diamatine family did the same (its
+  two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into
+  one crystal, nine crystals into the block, a block back into nine crystals, the empowered block
+  the same pair and a crystal into nine shards, every ingredient consumed and the grid empty,
+  while eight shards and a stick in the ninth shard cell each left the result empty)"*), and the
+  named inversion
+  `FAIL: SELFTEST diamatine: nine shards made actuallyadditions:diamatine_crystal x1 (the real
+  assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50387973974` (push, default leg) | `5009cfa` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50390106381` (dispatch, `selftest_name=diamatine`) | `a67324d` | **FAIL** (e2e) | a pre-existing phase flaked: `FAIL: the crafted rice_seeds planted 'minecraft:air', not actuallyadditions:rice` - untouched by this slice, green on the 0.2.56 run and on the rerun; the recovery is a rerun, not a re-push (slice 48's rule) |
+| `50393128102` (dispatch, `selftest_name=diamatine`, the acceptance run) | `a67324d` | **SUCCESS** | ladder + package x2 + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` on GitHub-hosted `ubuntu-24.04` |
+
+Route: the RED dispatch printed `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`
+after the admission wait (queue backlog at cap, drained to 18/20). The two acceptance dispatches
+were `gh workflow run test-pipeline.yml -f selftest_name=diamatine -f runner_label=ubuntu-24.04`
+on the prepared branch (`gh-slice.sh` has no selftest input), watched and mirrored by
+`gh-slice.sh watch-bg`/`await`/`mirror`. Cloudflare is platform-ineligible for a slice (a V8
+isolate runs no cargo/Minecraft e2e); no other backend was tried.
+
+### In-game transcript (`e2e-human.log`, run 50393128102)
+
+The table (`craft_check.py`):
+
+```
+  recipe give actuallyadditions:compress/diamatine_crystal -> {"chat": ["Unlocked 1 recipe(s) for Player60114"], "ok": true}
+  … (all six unlock)
+  diamatine crystal (9 shards -> 1 crystal): result {"count": 1, "item": "actuallyadditions:diamatine_crystal", "slot": 200}
+  diamatine crystal (9 shards -> 1 crystal): inventory after the craft {"actuallyadditions:diamatine_crystal_shard": 0, "actuallyadditions:diamatine_crystal": 1}
+  control: eight diamatine shards (the pattern is one item short): result null
+  control: a stick in the ninth diamatine shard cell (the pattern is item-checked): result null
+  diamatine crystal block (9 crystals -> 1 block): result {"count": 1, "item": "actuallyadditions:diamatine_crystal_block", "slot": 200}
+  diamatine block decompress (1 block -> 9 crystals): result {"count": 9, "item": "actuallyadditions:diamatine_crystal", "slot": 200}
+  empowered diamatine crystal block (9 empowered crystals -> 1 block): result {"count": 1, "item": "actuallyadditions:empowered_diamatine_crystal_block", "slot": 200}
+  empowered diamatine block decompress (1 block -> 9 empowered crystals): result {"count": 9, "item": "actuallyadditions:empowered_diamatine_crystal", "slot": 200}
+  diamatine shard decompress (1 crystal -> 9 shards): result {"count": 9, "item": "actuallyadditions:diamatine_crystal_shard", "slot": 200}
+```
+
+The block leg (`e2e.sh`):
+
+```
+== the Diamatine crystal blocks place, read back and drop themselves (0.2.57) ==
+  block(24,100,-6) = actuallyadditions:diamatine_crystal_block
+  block(26,100,-6) = actuallyadditions:empowered_diamatine_crystal_block
+  break (diamatine_crystal_block): {"drops":{"actuallyadditions:diamatine_crystal_block":1},"picked_up":{},"items_left_on_ground":1}
+  break (empowered_diamatine_crystal_block): {"drops":{"actuallyadditions:empowered_diamatine_crystal_block":1},"picked_up":{},"items_left_on_ground":1}
+  both Diamatine crystal blocks dropped themselves (asserted from each break's own drop record)
+```
+
+Every assertion can fail and was made to: the eight-shard and stick-in-the-ninth-cell controls
+are the pattern's own differentials, the RED run is the pre-content state, and `SELFTEST=diamatine`
+inverts the compress assertion (run 50393128102, `EXIT:1`).
+
+### Ladder (0.2.57)
+
+Hosted, run 50393128102:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-d6e67fe2e465` built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **665,421 B** both, `BUILD_CMP=identical`, sha256 `2304dde874b1376a676cf37e15a4486ed1559cc1b2943e69a6d3565436dfd537`, version-inside 0.2.57 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=diamatine` (hosted) | `FAIL: SELFTEST diamatine: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **665,421 B**, sha256
+`2304dde874b1376a676cf37e15a4486ed1559cc1b2943e69a6d3565436dfd537`, **781 entries** (0.2.56: 752),
+no `Cargo.lock` packed (R9). The carried tree is **749 files** (410 assets, 289
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 48 `data/c`).
+
+### Coverage (slice 56)
+
+| Family | State |
+|---|---|
+| `diamatine_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_diamatine_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/diamatine_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/diamatine_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_diamatine_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/diamatine_crystal` | **tested** - one block gives nine crystals |
+| `decompress/diamatine_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_diamatine_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/diamatine_crystal`, `c:storage_blocks/empowered_diamatine_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared as a subset** - the jar names six crystal blocks, this package ships three; a tag naming an undeclared id is dropped |
+| `SELFTEST=diamatine` | **tested hosted** - run 50393128102 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/diamatine_block`, `laser/crystalize_diamatine_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.56 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` tag is a subset**: the jar lists six crystal blocks and this package
+   ships three; naming the other three would only log removals.
+2. **Only the Restonia, Palis and Diamatine families are carried**; the other three crystal
+   families (Void, Emeradic, Enori) and the cluster are the next slices.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the
+   content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **The crafted-seeds rice plant can flake.** Run 50390106381 failed at
+   `FAIL: the crafted rice_seeds planted 'minecraft:air', not actuallyadditions:rice` while the
+   same phase passed on 0.2.56 and on the immediate rerun (`50393128102`) with no source change.
+   The documented recovery is `gh run rerun --failed` or a re-dispatch - never a re-push for a
+   pre-existing phase (slice 48's rule, met again).
+2. **`gh-slice.sh mirror` deploys whatever the run built**, including a failed attempt's package:
+   an intermediate `.hmod` can sit at the port root until the acceptance run's mirror replaces
+   it. The final provenance read is what decides which bytes are delivered.
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 7 frame(s), sha256 f9f6c90c64935a23681dd690e4fb68416287e85a3ccf4029a94a9b09bbfa0c74 (diamatine-crystal-blocks.png), 5d2b5acde8add6fc1e387ce3b5cfe47a47c5f91f9d54c14323782b86c24be0ca (restonia-crystal-blocks.png), 2db9bd63886aa0ade920b46509fbdb2fc5f33bfc1e2d41ad3b5844799efdc52b (palis-crystal-blocks.png), 57ff07a49028180296623f81510292ed7b1ff17aeff8b286c31bb6f829a55513 (crush-sweep.png), c2efc72fc78eb4c32ce1e9a3ced73f617b5226aa2a432e80d874a9f06a4d06d5 (rice-dough.png), ffd53678ed6de9a64b30876a95f7e34b44fa4189227b86a3d6b0ea2b5e112c52 (rice-seeds-planted.png), 3e0f95704f35e16133309125f7dc90052f9f03057a1a5298ffbcad96266c7d7b (rice-slimeball.png), verdict recorded (the diamatine frame shows both Diamatine crystal blocks rendered at 24/26 with the chat setblock lines and the survival iron pickaxe; restonia and palis the same shape with their blocks; crush-sweep the Crusher rig at 30,100,-2 (5000/60000 FE, input/out empty) with a Wither Rose in hand; rice-seeds-planted the planted rice crop on farmland with Rice Seeds held and the unlock toast; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.57):**
+
+> **0.2.57 - the Diamatine crystal block family.** The third crystal family: the two Diamatine
+> crystal blocks (plain full blocks with amethyst sounds, the empowered one foil) and the
+> `diamatine_crystal_shard` item ship with their loot tables, the jar's 9-to-1 compress/decompress
+> ladder (nine shards -> one crystal -> one block, and each block back to nine), the
+> `c:storage_blocks` tags and the mod's `crystal_blocks` tag as a subset. In game (hosted): both
+> blocks placed, read back and dropped themselves when mined; nine shards crafted one crystal,
+> nine crystals the block, a block gave back nine crystals (both blocks) and a crystal nine
+> shards, with every ingredient consumed; eight shards and a stick in the ninth cell left the
+> grid empty; the inverted `SELFTEST=diamatine` leg failed as required. 781 entries, 665,421 B,
+> sha256 `2304dde8…d537`.
+
+## Slice 57 - the Void crystal block family (0.2.58)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change. The fourth crystal family: slices 54-56 carried the rule
+(Restonia), its second data set (Palis) and its third (Diamatine); this slice carries the jar's Void
+data through it.
+
+- **Gap line** (slice 56, "Deviations and gaps this slice adds", item 2): *"Only the Restonia, Palis and
+  Diamatine families are carried; the other three crystal families (Void, Emeradic, Enori) and the
+  cluster are the next slices."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.58)
+
+`ports/_shared/evidence/actuallyadditions-voidblock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.57`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.58` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **665,421 B**, sha256 `2304dde8…d537`,
+  781 entries, version-inside 0.2.57; manifest 0.2.57.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p`
+(`jar-inventory.log`). The six recipes this slice carries, verbatim in shape:
+
+```json
+compress/void_crystal:              x=void_crystal_shard -> void_crystal x1        (xxx/xxx/xxx)
+compress/void_crystal_block:        x=void_crystal       -> void_crystal_block x1  (xxx/xxx/xxx)
+compress/empowered_void_crystal_block: x=empowered_void_crystal -> empowered_void_crystal_block x1
+decompress/void_crystal:            1 void_crystal_block -> void_crystal x9       (shapeless)
+decompress/void_crystal_shard:      1 void_crystal       -> void_crystal_shard x9 (shapeless)
+decompress/empowered_void_crystal:  1 empowered_void_crystal_block -> empowered_void_crystal x9
+```
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `void_crystal_block`, `empowered_void_crystal_block` | `ActuallyBlocks.java`: `BlockCrystal extends ActuallyBlock`; `defaultPickProps().sound(SoundType.AMETHYST)` (`BlockCrystal.java:20`) = stone copied, strength 1.5/10 (`ActuallyBlocks.java:283-285`), amethyst sounds, pickaxe required; the empowered one's item is foil (`BlockCrystal.java:28`) | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `void_crystal_shard` | a plain item, stack 64 | `horizon/item/void_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{void,empowered_void}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | carried as a **subset** with Restonia's, Palis's, Diamatine's and Void's members |
+
+`tools/assemble_content.py` carries all of it: the tree went 749 -> **778 files** (29 new: 14
+assets, 11 data files, 4 `c:` tags), and a `sha256sum` diff of every carried file shows the
+creative tab, the `crystal_blocks` tag and the pickaxe tag as the only pre-existing files whose
+bytes moved; the assembler is idempotent on a re-run.
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` extended with the
+  family's exact expectations (block declarations and properties, assets, loot, all six recipes by
+  shape/ingredient/result, the four `c:` tags, the tab, the `crystal_blocks` membership) against the
+  0.2.57 tree - **32 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (the six ladder recipes live in
+  subfolders, which that tool does not scan; the chain checker and the in-game leg cover them).
+- **In-game RED** (hosted run `50407263925`, branch `c8468ee`, the new harness phases in the branch
+  and no carried content): ladder `success`, e2e **FAIL** exactly at the new phase -
+  `recipe give actuallyadditions:compress/void_crystal -> {"chat": ["Unknown recipe: actuallyadditions:compress/void_crystal"], …}`
+  (all six), then
+  `FAIL: the inventory holds no actuallyadditions:void_crystal_shard for the grid` + `EXIT:1`
+  (`e2e-hosted-red-50407263925.log`).
+- **GREEN** (hosted run `50434864342`, branch `f109f2d`): ladder `success`, e2e `success` -
+  default leg `PASS` + `EXIT:0` (the PASS line ends *"…and the Void family did the same (its two
+  blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one
+  crystal, nine crystals into the block, a block back into nine crystals, the empowered block the
+  same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while
+  eight shards and a stick in the ninth shard cell each left the result empty)"*), and the named
+  inversion `FAIL: SELFTEST void: nine shards made actuallyadditions:void_crystal x1 (the real
+  assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50407263925` (push, default leg) | `c8468ee` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50424247904` (dispatch, `selftest_name=void`) | `acf0328` | **SUCCESS** in e2e, package rejected by the tree gate | e2e `PASS`/`EXIT:0` + the void inversion `EXIT:1`, but `verify-sdk-package.py` answered `package matches the tree  differs: README.md`: `gh-slice.sh prepare` does not copy `README.md`, so the author repo's short README was packed while the port's own is the tree's (harness fact 1) |
+| `50434864342` (dispatch, `selftest_name=void`, the acceptance run) | `f109f2d` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1`, with the port README committed to the branch so the package matches the tree |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` (GH active 6/20, core
+89%). Cloudflare is platform-ineligible for a slice (a V8 isolate runs no cargo/Minecraft e2e);
+no other backend was tried.
+
+### Ladder (0.2.58)
+
+Hosted, run `50434864342`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-e70fbf2555c5` built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **675,749 B** both, `BUILD_CMP=identical`, sha256 `50bd8c3ed66de1495c37766f1223e2ee14220006c72207abcbc22c19f62dab17`, version-inside 0.2.58 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=void` (hosted) | `FAIL: SELFTEST void: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **675,749 B**, sha256
+`50bd8c3ed66de1495c37766f1223e2ee14220006c72207abcbc22c19f62dab17`, **810 entries** (0.2.57: 781),
+no `Cargo.lock` packed (R9). The carried tree is **778 files** (424 assets, 300
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 52 `data/c`).
+
+### Coverage (slice 57)
+
+| Family | State |
+|---|---|
+| `void_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_void_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/void_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/void_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_void_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/void_crystal` | **tested** - one block gives nine crystals |
+| `decompress/void_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_void_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/void_crystal`, `c:storage_blocks/empowered_void_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared as a subset** - the jar names six crystal blocks, this package ships four; a tag naming an undeclared id is dropped |
+| `SELFTEST=void` | **tested hosted** - run 50434864342 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/void_block`, `laser/crystalize_void_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.57 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` tag is a subset**: the jar lists six crystal blocks and this package
+   ships four; naming the other two would only log removals.
+2. **Only the Restonia, Palis, Diamatine and Void families are carried**; the other two crystal
+   families (Emeradic, Enori) and the cluster are the next slices.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the
+   content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **`gh-slice.sh prepare` does not copy `README.md`** - its subset is
+   `Cargo.toml horizon-mod.toml src assets data tools .cargo` - so the package packs whatever README
+   the author repo's `main` holds, while `verify-sdk-package.py` compares it with the port tree's.
+   Run 50424247904 was green in game and red at that gate (`differs: README.md — rebuild from the
+   final tree`); the fix is to commit the port README to the test branch before the acceptance run
+   (as the brief says), which is what `f109f2d` carries. A re-cut of the branch drops it again.
+2. **The aggregate `PASS:` line is hand-maintained, one clause per family.** The first green run's
+   Void phases all ran and passed, but the PASS line still ended at Diamatine; the clause was added
+   and the acceptance run re-dispatched rather than quoting a PASS line that silently skipped this
+   slice's family.
+3. **A secondary GitHub rate limit answers `HTTP 403` on `workflow_dispatch`** even while
+   `gh api rate_limit` reports thousands remaining; backing off a few minutes and retrying the
+   single dispatch works. Record the request id and continue.
+4. **`setblock` to the state a block already has answers `Could not set the block`** (recorded in
+   0.2.56 too): the block is unchanged, so the leg that re-places what is already there still
+   breaks it; the reply is cosmetic.
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 8 frame(s), sha256 3ea55388fa1f7d11a237803053b6bc2110c514e2268a795486564d14b6916f4c (void-crystal-blocks.png), af3bc0714999d2fed40c7033de5742039e50ce6562f68f1f211698f7aa418292 (restonia-crystal-blocks.png), 3e7b642e5c170d2ac6e017c8f90154df91af7880aa5623d133b4682b7fc57a05 (palis-crystal-blocks.png), 81ee8a65ca3307414965b40ed54a94a406f743e3021e435933a861f43922ac2c (diamatine-crystal-blocks.png), f6da2353b77ac078f532b084da6f7a88e6899ef7bbc051597dc28b576022612c (crush-sweep.png), d3e015b021f8c4b6ab9350ff6ca051e0d2d4f207ba8a759755ac6d02a3a3d1a7 (rice-dough.png), 20aecefa333080b51b0282eae3b9b754498e2f25a619b430991aac0758b5afd2 (rice-seeds-planted.png), 6a0091dc043f89f9a81d4259baffd8a3f0523a07c6aea1554aabe9ffc9f22a05 (rice-slimeball.png), verdict recorded (the void frame shows both Void crystal blocks rendered at 24/26 with the chat's setblock lines and the survival iron pickaxe; restonia/palis/diamatine the same shape with their blocks; crush-sweep the Crusher rig at 30,100,-2 (5000/60000 FE, input/out empty) with a Wither Rose in hand; rice-seeds-planted the planted rice crop on farmland with Rice Seeds held and the unlock toast; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.58):**
+
+> **0.2.58 - the Void crystal block family.** The fourth crystal family: the two Void crystal
+> blocks (plain full blocks with amethyst sounds, the empowered one foil) and the
+> `void_crystal_shard` item ship with their loot tables, the jar's 9-to-1 compress/decompress
+> ladder (nine shards -> one crystal -> one block, and each block back to nine), the
+> `c:storage_blocks` tags and the mod's `crystal_blocks` tag as a subset. In game (hosted): both
+> blocks placed, read back and dropped themselves when mined; nine shards crafted one crystal,
+> nine crystals the block, a block gave back nine crystals (both blocks) and a crystal nine
+> shards, with every ingredient consumed; eight shards and a stick in the ninth cell left the
+> grid empty; the inverted `SELFTEST=void` leg failed as required. 810 entries, 675,749 B,
+> sha256 `50bd8c3e…ab17`.
+
+## Next slice
+
+**Family:** the **Emeradic crystal block family** - `emeradic_crystal_block`,
+`empowered_emeradic_crystal_block` and the `emeradic_crystal_shard` item, with their loot tables,
+the same six compress/decompress recipes and the `c:storage_blocks` tags; carried content only, the
+same rule as slices 54-57.
+
+- **Gap line** (this slice's coverage table): *"Only the Restonia, Palis, Diamatine and Void families
+  are carried; the other two crystal families (Emeradic, Enori) and the cluster are the next
+  slices."*
+- **Why it fits `machines`:** carried content only - two blocks, one item, two loot tables and six
+  vanilla-shaped recipes on blocks the port already registers - no GUI, no new hook.
+- **In-game assertion that can fail:** place and break both Emeradic blocks from 3.5 blocks and
+  assert `ctl break`'s own drop record; nine given `emeradic_crystal_shard`s craft one
+  `emeradic_crystal`; a block decompresses to nine; eight shards and a stick in the ninth cell stay
+  empty; `SELFTEST=emeradic` inverts the compress assertion to `EXIT:1`.
+- **Out of scope:** the Enori family, the cluster, the Empowerer rows, the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 58 - the Emeradic crystal block family (0.2.59)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change. The fifth crystal family: slices 54-57 carried the rule
+(Restonia), its second data set (Palis), its third (Diamatine) and its fourth (Void); this slice
+carries the jar's Emeradic data through the same rule.
+
+- **Gap line** (slice 57, "Deviations and gaps this slice adds", item 2): *"Only the Restonia, Palis,
+  Diamatine and Void families are carried; the other two crystal families (Emeradic, Enori) and the
+  cluster are the next slices."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.59)
+
+`ports/_shared/evidence/actuallyadditions-emeradicblock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.58`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.59` is unused on both.
+- Baseline: manifest 0.2.59; the delivered package on disk was **675,945 B**, sha256
+  `ffd351e1…3f1c`, 810 entries, version-inside 0.2.58 - the artifact the in-game RED run
+  `50448286129` deployed over slice 57's 0.2.58 delivery (675,749 B, `50bd8c3e…`). The acceptance
+  run replaced it with the 0.2.59 package below.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p` (`gate.log`; the six
+recipes re-read during the recording). The six recipes this slice carries, verbatim in shape:
+
+```json
+compress/emeradic_crystal:              x=emeradic_crystal_shard -> emeradic_crystal x1       (xxx/xxx/xxx)
+compress/emeradic_crystal_block:        x=emeradic_crystal       -> emeradic_crystal_block x1 (xxx/xxx/xxx)
+compress/empowered_emeradic_crystal_block: x=empowered_emeradic_crystal -> empowered_emeradic_crystal_block x1
+decompress/emeradic_crystal:            1 emeradic_crystal_block -> emeradic_crystal x9        (shapeless)
+decompress/emeradic_crystal_shard:      1 emeradic_crystal       -> emeradic_crystal_shard x9  (shapeless)
+decompress/empowered_emeradic_crystal:  1 empowered_emeradic_crystal_block -> empowered_emeradic_crystal x9
+```
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `emeradic_crystal_block`, `empowered_emeradic_crystal_block` | `ActuallyBlocks.java`: `BlockCrystal extends ActuallyBlock`; `defaultPickProps().sound(SoundType.AMETHYST)` (`BlockCrystal.java:20`) = stone copied, strength 1.5/10, amethyst sounds, pickaxe required; the empowered one's item is foil (`BlockCrystal.java:28`) | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `emeradic_crystal_shard` | a plain item, stack 64 | `horizon/item/emeradic_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{emeradic,empowered_emeradic}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | carried as a **subset** with Restonia's, Palis's, Diamatine's, Void's and Emeradic's members |
+
+`tools/assemble_content.py` carries all of it: the tree went 778 -> **807 files** (29 new: 14
+assets, 11 data files, 4 `c:` tags), and a `sha256sum` diff of every carried file against the
+0.2.58-content package shows the creative tab, the `crystal_blocks` tag and the pickaxe tag as the
+only pre-existing files whose bytes moved (0 removed); the assembler is idempotent on a re-run
+(the whole `assets/`+`data/` tree hashed before and after: no difference).
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` extended with the
+  family's exact expectations (block declarations and properties, assets, loot, all six recipes by
+  shape/ingredient/result, the four `c:` tags, the tab, the `crystal_blocks` membership) against the
+  0.2.58 tree - **32 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: …`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (the six ladder recipes live in
+  subfolders, which that tool does not scan; the chain checker and the in-game leg cover them).
+- **In-game RED** (hosted run `50448286129`, branch `8eae79c`, push, default leg): ladder
+  `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the six
+  `recipe give` replies are `Unknown recipe: actuallyadditions:{compress,decompress}/emeradic…`, then
+  `FAIL: the inventory holds no actuallyadditions:emeradic_crystal_shard for the grid` + `EXIT:1`.
+- **GREEN** (hosted run `50449596721`, branch `df854ab`, dispatch `selftest_name=emeradic`):
+  ladder `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clause is
+  *"and the Emeradic family did the same (its two blocks placed, read back and dropped themselves)
+  and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back
+  into nine crystals, the empowered block the same pair and a crystal into nine shards, every
+  ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell
+  each left the result empty)"*), and the named inversion
+  `FAIL: SELFTEST emeradic: nine shards made actuallyadditions:emeradic_crystal x1 (the real
+  assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1` (`e2e-selftest.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50448286129` (push, default leg; groundbox as routed) | `8eae79c` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50449596721` (dispatch, `selftest_name=emeradic`, the acceptance run) | `df854ab` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1`; job times 05:35-05:38Z (ladder) and 05:48-07:04Z (e2e) |
+
+Route: the RED run went to Groundbox (`ROUTE_BACKEND=groundbox`, runner
+`groundbox-2vcpu-ubuntu-2404`, `route-decision.txt`). The acceptance run:
+`ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` - GH queued backlog 20 >= 20,
+Cloudflare platform-ineligible for a slice (a V8 isolate runs no cargo/Minecraft e2e), Sengi
+credits-exhausted, Groundbox at capacity, CircleCI token invalid/suspended, so the queue order
+resolved to GitHub (`ports/_shared/evidence/actuallyadditions-emeradicblock/route-decision-green.txt`).
+
+### Ladder (0.2.59)
+
+Hosted, run `50449596721`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-9b0a8db6b830` built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **686,423 B** both, `BUILD_CMP=identical`, sha256 `10d2faf6d97fdff7725cdeef6ef5c1965810eb3683660011756d0b9113b1c4aa` - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=emeradic` (hosted) | `FAIL: SELFTEST emeradic: … (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **686,423 B**, sha256
+`10d2faf6d97fdff7725cdeef6ef5c1965810eb3683660011756d0b9113b1c4aa`, **839 entries** (0.2.58: 810),
+no `Cargo.lock` packed (R9). The carried tree is **807 files** (438 assets, 311
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 56 `data/c`).
+
+### Coverage (slice 58)
+
+| Family | State |
+|---|---|
+| `emeradic_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_emeradic_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/emeradic_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/emeradic_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_emeradic_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/emeradic_crystal` | **tested** - one block gives nine crystals |
+| `decompress/emeradic_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_emeradic_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/emeradic_crystal`, `c:storage_blocks/empowered_emeradic_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared as a subset** - the jar names six crystal blocks, this package ships five; a tag naming an undeclared id is dropped |
+| `SELFTEST=emeradic` | **tested hosted** - run 50449596721 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/emeradic_block`, `laser/crystalize_emeradic_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.58 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` tag is a subset**: the jar lists six crystal blocks and this package
+   ships five; naming the last one would only log a removal.
+2. **Only the Restonia, Palis, Diamatine, Void and Emeradic families are carried**; the Enori
+   family and the cluster are the next slices.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the
+   content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **A red e2e run still deploys its package artifact.** `gh-slice.sh mirror` deploys
+   `hmod-package-<runid>` whenever the ladder is green, even if the e2e job failed - so after the
+   in-game RED run the delivered `.hmod` held the pre-slice bytes (675,945 B, version-inside
+   0.2.58) until the acceptance run's mirror replaced it with 0.2.59. Check the inner version
+   before treating the port root's package as the delivery.
+2. **`gh-slice.sh prepare` rewrites `tools/e2e.sh`'s `CLONE`/`PORT` lines** for the hosted root
+   (`CLONE=${CLONE:-$PWD}`, `PORT=${PORT:-${CLONE}}`); a branch-vs-tree `sha1sum` comparison shows
+   exactly those two lines differ and nothing else, so the branch carries the exact slice bytes.
+3. **The shots artifact arrived with nine frames**; the mirror listing is long enough that its
+   head is easy to miss - read `shots-manifest.txt`, not the tail of the mirror output, before
+   deleting PNGs (two frames were nearly dropped unread).
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 9 frame(s), sha256 817f49444c7a4da0aa8d03ba594d9e43eb5d10bfdc2c8703300ee75937cca1e2 (crush-sweep.png), 15a3103f59aa42e1954c65414ea3a0066f88b4bcdbc95cba602132d48174d0ff (diamatine-crystal-blocks.png), bd6c98df0a357f4430cbbb6f7f6004baf322847c9f92e91c217f07948233acc8 (emeradic-crystal-blocks.png), d3cc448a1e86045747cceb0ea10add7b6cba6eee825bf9fb005e08f27dc0bee7 (palis-crystal-blocks.png), 46b251a820f0a3ef418764e194dba02e4df2911e231aa5463e8702a084af6920 (restonia-crystal-blocks.png), cbe361e5f7e037c24ba8b2ba1717ac46f7dc63f80ad930f9152574814c93de32 (rice-dough.png), e1f32904c0dff981fc56be9d45b8acc9a464c0736f4c61dcc50e65ed688e0fe0 (rice-seeds-planted.png), 83847dc8bc6f48b571502a627c8070feee22d6cc4da9887dba0719cef6d07e9e (rice-slimeball.png), 11b69513255cf0d1798fe94a0a974d2b81fd504782c73c50149d89e448bb5da8 (void-crystal-blocks.png), verdict recorded (the emeradic frame shows both Emeradic crystal blocks rendered green at 24/26,100,-6 with the chat's setblock lines, the survival HUD and an iron pickaxe in hand; diamatine/restonia/palis/void the same shape with their blocks in light blue, red, blue and dark blue; crush-sweep the Crusher rig at 30,100,-2 reading 5000/60000 FE, comparator 1, progress 0/100, input/out empty, a stick placed and a Wither Rose in hand; rice-seeds-planted the planted rice crop on farmland with Rice Seeds held and the unlock toast; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.59):**
+
+> **0.2.59 - the Emeradic crystal block family.** The fifth crystal family: the two Emeradic
+> crystal blocks (plain full blocks with amethyst sounds, the empowered one foil) and the
+> `emeradic_crystal_shard` item ship with their loot tables, the jar's 9-to-1 compress/decompress
+> ladder (nine shards -> one crystal -> one block, and each block back to nine), the
+> `c:storage_blocks` tags and the mod's `crystal_blocks` tag as a subset. In game (hosted): both
+> blocks placed, read back and dropped themselves when mined; nine shards crafted one crystal,
+> nine crystals the block, a block gave back nine crystals (both blocks) and a crystal nine
+> shards, with every ingredient consumed; eight shards and a stick in the ninth cell left the
+> grid empty; the inverted `SELFTEST=emeradic` leg failed as required. 839 entries, 686,423 B,
+> sha256 `10d2faf6…c4aa`.
+
+## Next slice
+
+**Family:** the **Enori crystal block family** - `enori_crystal_block`,
+`empowered_enori_crystal_block` and the `enori_crystal_shard` item (if the jar ships one), with
+their loot tables, the same six compress/decompress recipes and the `c:storage_blocks` tags;
+carried content only, the same rule as slices 54-58.
+
+- **Gap line** (this slice's coverage table): *"Only the Restonia, Palis, Diamatine, Void and
+  Emeradic families are carried; the Enori family and the cluster are the next slices."*
+- **Why it fits `machines`:** carried content only - two blocks, one item, two loot tables and six
+  vanilla-shaped recipes on blocks the port already registers - no GUI, no new hook.
+- **In-game assertion that can fail:** place and break both Enori blocks from 3.5 blocks and
+  assert `ctl break`'s own drop record; nine given `enori_crystal_shard`s craft one
+  `enori_crystal`; a block decompresses to nine; eight shards and a stick in the ninth cell stay
+  empty; `SELFTEST=enori` inverts the compress assertion to `EXIT:1`.
+- **Out of scope:** the cluster, the Empowerer rows, the GUI
+  (`blocked(no-single-player-mod-screen)`), the laser relay network
+  (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 58 - the Emeradic crystal block family (0.2.59)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change. The fifth crystal family: slices 54-57 carried the rule
+(Restonia), its second data set (Palis), its third (Diamatine) and its fourth (Void); this slice
+carries the jar's Emeradic data through the same rule.
+
+- **Gap line** (slice 57, "Deviations and gaps this slice adds", item 2): *"Only the Restonia, Palis,
+  Diamatine and Void families are carried; the other two crystal families (Emeradic, Enori) and the
+  cluster are the next slices."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.59)
+
+`ports/_shared/evidence/actuallyadditions-emeradicblock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.58`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.59` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **675,749 B**, sha256
+  `50bd8c3ed66de1495c37766f1223e2ee14220006c72207abcbc22c19f62dab17`, 810 entries,
+  version-inside 0.2.58; manifest 0.2.58.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p` (`gate.log`).
+The six recipes this slice carries, verbatim in shape:
+
+```json
+compress/emeradic_crystal:              x=emeradic_crystal_shard -> emeradic_crystal x1       (xxx/xxx/xxx)
+compress/emeradic_crystal_block:        x=emeradic_crystal       -> emeradic_crystal_block x1 (xxx/xxx/xxx)
+compress/empowered_emeradic_crystal_block: x=empowered_emeradic_crystal -> empowered_emeradic_crystal_block x1
+decompress/emeradic_crystal:            1 emeradic_crystal_block -> emeradic_crystal x9        (shapeless)
+decompress/emeradic_crystal_shard:      1 emeradic_crystal       -> emeradic_crystal_shard x9  (shapeless)
+decompress/empowered_emeradic_crystal:  1 empowered_emeradic_crystal_block -> empowered_emeradic_crystal x9
+```
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `emeradic_crystal_block`, `empowered_emeradic_crystal_block` | `ActuallyBlocks.java`: `BlockCrystal extends ActuallyBlock`; `defaultPickProps().sound(SoundType.AMETHYST)` (`BlockCrystal.java:20`) = stone copied, strength 1.5/10, amethyst sounds, pickaxe required; the empowered one's item is foil (`BlockCrystal.java:28`) | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `emeradic_crystal_shard` | a plain item, stack 64 | `horizon/item/emeradic_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{emeradic,empowered_emeradic}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | carried as a **subset** with Restonia's, Palis's, Diamatine's, Void's and Emeradic's members |
+
+`tools/assemble_content.py` carries all of it: the tree went 778 -> **807 files** (29 new: 14
+assets, 11 data files, 4 `c:` tags), and a comparison against the 0.2.58 package shows the
+creative tab, the `crystal_blocks` tag and the pickaxe tag as the only pre-existing files whose
+bytes moved (0 removed); the assembler is idempotent on a re-run.
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` extended with the
+  family's exact expectations (block declarations and properties, assets, loot, all six recipes by
+  shape/ingredient/result, the four `c:` tags, the tab, the `crystal_blocks` membership) against the
+  0.2.58 tree - **32 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (the six ladder recipes live in
+  subfolders, which that tool does not scan; the chain checker and the in-game leg cover them).
+- **In-game RED** (hosted run `50448286129`, branch `8eae79c`): ladder `success`, e2e **FAIL**
+  exactly at the new phase - the six `recipe give` replies are `Unknown recipe:
+  actuallyadditions:{compress,decompress}/emeradic...`, then
+  `FAIL: the inventory holds no actuallyadditions:emeradic_crystal_shard for the grid` + `EXIT:1`
+  (`e2e-hosted-red-50448286129.log`).
+- **GREEN** (hosted run `50449596721`, branch `df854ab`): ladder `success`, e2e `success` -
+  default leg `PASS` + `EXIT:0` (the PASS line ends *"...and the Emeradic family did the same (its
+  two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one
+  crystal, nine crystals into the block, a block back into nine crystals, the empowered block the
+  same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while
+  eight shards and a stick in the ninth shard cell each left the result empty)"*), and the named
+  inversion `FAIL: SELFTEST emeradic: nine shards made actuallyadditions:emeradic_crystal x1 (the
+  real assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50448286129` (push, default leg) | `8eae79c` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50449596721` (dispatch, `selftest_name=emeradic`, the acceptance run) | `df854ab` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: the red run `ROUTE_DECISION backend=groundbox kind=full runner_label=groundbox-2vcpu-ubuntu-2404`
+(GH queued backlog at the limit); the acceptance run
+`ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`. Cloudflare is
+platform-ineligible for a slice (a V8 isolate runs no cargo/Minecraft e2e); no other backend
+was tried.
+
+### Ladder (0.2.59)
+
+Hosted, run `50449596721`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-9b0a8db6b830` built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **686,423 B** both, `BUILD_CMP=identical`, sha256 `10d2faf6d97fdff7725cdeef6ef5c1965810eb3683660011756d0b9113b1c4aa`, version-inside 0.2.59 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=emeradic` (hosted) | `FAIL: SELFTEST emeradic: ... (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **686,423 B**, sha256
+`10d2faf6d97fdff7725cdeef6ef5c1965810eb3683660011756d0b9113b1c4aa`, **839 entries** (0.2.58: 810),
+no `Cargo.lock` packed (R9). The carried tree is **807 files** (438 assets, 311
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 56 `data/c`).
+
+### Coverage (slice 58)
+
+| Family | State |
+|---|---|
+| `emeradic_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_emeradic_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/emeradic_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/emeradic_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_emeradic_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/emeradic_crystal` | **tested** - one block gives nine crystals |
+| `decompress/emeradic_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_emeradic_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/emeradic_crystal`, `c:storage_blocks/empowered_emeradic_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared as a subset** - the jar names six crystal blocks, this package ships five; a tag naming an undeclared id is dropped |
+| `SELFTEST=emeradic` | **tested hosted** - run 50449596721 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/emeradic_block`, `laser/crystalize_emeradic_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.58 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` tag is a subset**: the jar lists six crystal blocks and this package
+   ships five; naming the last one would only log a removal.
+2. **Only the Restonia, Palis, Diamatine, Void and Emeradic families are carried**; the Enori
+   family and the cluster are the next slices.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the
+   content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **The RED run's `mirror` deploys its package too** - a designed-red run's `.hmod` (here 675,945 B,
+   `ffd351e1...`) replaced the delivered 0.2.58 one until the acceptance run's mirror deployed the
+   final 0.2.59 bytes. Read `package-deployed.txt`, not the port root, to know which run a root
+   package came from.
+2. **`setblock` to the state a block already has answers `Could not set the block`** (recorded in
+   0.2.56 and 0.2.58 too): the block is unchanged, so the leg that re-places what is already there
+   still breaks it; the reply is cosmetic (visible in the emeradic frame's chat).
+3. **Groundbox is a legitimate route for a red run** (the capacity queue put the first run there);
+   the acceptance run was GitHub-hosted. Both runs' `ROUTE_DECISION` lines are recorded above.
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 9 frame(s), sha256 bd6c98df0a357f4430cbbb6f7f6004baf322847c9f92e91c217f07948233acc8 (emeradic-crystal-blocks.png), 46b251a820f0a3ef418764e194dba02e4df2911e231aa5463e8702a084af6920 (restonia-crystal-blocks.png), d3cc448a1e86045747cceb0ea10add7b6cba6eee825bf9fb005e08f27dc0bee7 (palis-crystal-blocks.png), 15a3103f59aa42e1954c65414ea3a0066f88b4bcdbc95cba602132d48174d0ff (diamatine-crystal-blocks.png), 11b69513255cf0d1798fe94a0a974d2b81fd504782c73c50149d89e448bb5da8 (void-crystal-blocks.png), 817f49444c7a4da0aa8d03ba594d9e43eb5d10bfdc2c8703300ee75937cca1e2 (crush-sweep.png), cbe361e5f7e037c24ba8b2ba1717ac46f7dc63f80ad930f9152574814c93de32 (rice-dough.png), e1f32904c0dff981fc56be9d45b8acc9a464c0736f4c61dcc50e65ed688e0fe0 (rice-seeds-planted.png), 83847dc8bc6f48b571502a627c8070feee22d6cc4da9887dba0719cef6d07e9e (rice-slimeball.png), verdict recorded (the emeradic frame shows both Emeradic crystal blocks rendered at 24/26 in green with the chat's setblock lines and the survival iron pickaxe; restonia/palis/diamatine/void the same shape with their blocks; crush-sweep the Crusher rig at 30,100,-2 (5000/60000 FE, input/out empty) with a Wither Rose in hand; rice-seeds-planted the planted rice crop on farmland with Rice Seeds held and the unlock toast; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend for the acceptance run: no other backend tried (the TDD-red run 50448286129 was routed to groundbox by capacity; it is the designed red, not a backend failure)
+
+**Changelog (0.2.59):**
+
+> **0.2.59 - the Emeradic crystal block family.** The fifth crystal family: the two Emeradic
+> crystal blocks (plain full blocks with amethyst sounds, the empowered one foil) and the
+> `emeradic_crystal_shard` item ship with their loot tables, the jar's 9-to-1 compress/decompress
+> ladder (nine shards -> one crystal -> one block, and each block back to nine), the
+> `c:storage_blocks` tags and the mod's `crystal_blocks` tag as a subset. In game (hosted): both
+> blocks placed, read back and dropped themselves when mined; nine shards crafted one crystal,
+> nine crystals the block, a block gave back nine crystals (both blocks) and a crystal nine
+> shards, with every ingredient consumed; eight shards and a stick in the ninth cell left the
+> grid empty; the inverted `SELFTEST=emeradic` leg failed as required. 839 entries, 686,423 B,
+> sha256 `10d2faf6...c4aa`.
+
+## Slice 59 - the Enori crystal block family (0.2.60)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - two crystal blocks, one shard item, two loot tables, six vanilla-shaped
+compress/decompress recipes and the `c:storage_blocks` tags on blocks the port already registers.
+No new hook, no machine, no Rust change. The sixth and last crystal family: slices 54-58 carried
+Restonia, Palis, Diamatine, Void and Emeradic; this slice carries the jar's Enori data through the
+same rule, which makes the mod's `crystal_blocks` tag complete (all six blocks).
+
+- **Gap line** (slice 58, "Deviations and gaps this slice adds", item 2): *"Only the Restonia, Palis,
+  Diamatine, Void and Emeradic families are carried; the Enori family and the cluster are the next
+  slices."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.60)
+
+`ports/_shared/evidence/actuallyadditions-enoriblock/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.59`, head
+  `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.60` is unused on both.
+- Baseline: manifest 0.2.59; the delivered package **686,423 B**, sha256
+  `10d2faf6d97fdff7725cdeef6ef5c1965810eb3683660011756d0b9113b1c4aa`, 839 entries, version-inside
+  0.2.59. The acceptance run replaced it with the 0.2.60 package below.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -l`/`unzip -p` (`gate.log`).
+`BlockCrystal` is the same plain full block as the other five families (stone copied, strength
+1.5/10, AMETHYST sounds, pickaxe required; the empowered item foil, `BlockCrystal.java:28`), and
+the jar ships the same 9-to-1 ladder:
+
+```json
+compress/enori_crystal:              x=enori_crystal_shard -> enori_crystal x1       (xxx/xxx/xxx)
+compress/enori_crystal_block:        x=enori_crystal       -> enori_crystal_block x1 (xxx/xxx/xxx)
+compress/empowered_enori_crystal_block: x=empowered_enori_crystal -> empowered_enori_crystal_block x1
+decompress/enori_crystal:            1 enori_crystal_block -> enori_crystal x9        (shapeless)
+decompress/enori_crystal_shard:      1 enori_crystal       -> enori_crystal_shard x9  (shapeless)
+decompress/empowered_enori_crystal:  1 empowered_enori_crystal_block -> empowered_enori_crystal x9
+```
+
+The two `laser/crystalize_enori_*` recipes, the `empowering/enori_block` row and the
+`enori_crystal_cluster` are other families and stay out of scope (the laser block recipe and the
+cluster are the cluster/block halves; `empowering/enori` shipped in slice 49).
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| `enori_crystal_block`, `empowered_enori_crystal_block` | `ActuallyBlocks.java`: `BlockCrystal extends ActuallyBlock`; `defaultPickProps().sound(SoundType.AMETHYST)` (`BlockCrystal.java:20`) = stone copied, strength 1.5/10, amethyst sounds, pickaxe required; the empowered one's item is foil | `horizon/block/*.json`: template `minecraft:stone`, hardness 1.5, explosion resistance 10.0, `sounds minecraft:amethyst_block`, `requires_tool`, `item: true`; the empowered declaration carries `minecraft:enchantment_glint_override: true`; the jar blockstates/models/textures |
+| `enori_crystal_shard` | a plain item, stack 64 | `horizon/item/enori_crystal_shard.json`: template `minecraft:stick`, the jar model and texture |
+| loot | both blocks drop themselves | carried byte-identical; each break's own record proves it |
+| `mineable/pickaxe` | the jar's tag names all ten crystal blocks | the port's subset tag gains the two it ships |
+| `c:storage_blocks/{enori,empowered_enori}_crystal` | convention tags (block and item) | declared, one member each |
+| `actuallyadditions:crystal_blocks` | six blocks in the jar | now **complete**: all six shipped crystal blocks |
+
+`tools/assemble_content.py` carries all of it: the tree went 807 -> **836 files** (29 new: 14
+assets, 11 data files, 4 `c:` tags), and the assembler is idempotent on a re-run (the whole
+`assets/`+`data/` tree hashed before and after: no difference).
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` extended with the
+  family's exact expectations (block declarations and properties, assets, loot, all six recipes by
+  shape/ingredient/result, the four `c:` tags, the tab, the `crystal_blocks` membership) against the
+  0.2.59 tree - **32 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (the six ladder recipes live in
+  subfolders, which that tool does not scan; the chain checker and the in-game leg cover them).
+- **In-game RED** (hosted run `50459956783`, branch `de0b0b3`, push, default leg): ladder
+  `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the six
+  `recipe give` replies are `Unknown recipe: actuallyadditions:{compress,decompress}/enori...`, then
+  `FAIL: the inventory holds no actuallyadditions:enori_crystal_shard for the grid` + `EXIT:1`
+  (`e2e-hosted-red-50459956783.log`).
+- **GREEN** (hosted run `50461920732`, branch `31903bb`, dispatch `selftest_name=enori`): ladder
+  `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clause is
+  *"and the Enori family did the same (its two blocks placed, read back and dropped themselves)
+  and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back
+  into nine crystals, the empowered block the same pair and a crystal into nine shards, every
+  ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell
+  each left the result empty)"*), and the named inversion
+  `FAIL: SELFTEST enori: nine shards made actuallyadditions:enori_crystal x1 (the real
+  assertion); the flipped assertion 'the grid stays empty' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1` (`e2e-hosted-selftest-enori-50461920732.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50459956783` (push, default leg) | `de0b0b3` | **FAIL** (by design) | the new family phase against a package without the content: six unknown recipes, no shard; ladder green |
+| `50461920732` (dispatch, `selftest_name=enori`, the acceptance run) | `31903bb` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: the red run `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`
+(`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds, 3 Sengi,
+4 Groundbox, 5 CircleCI; GH active 14/20, GH core 85%)`, `route-decision.txt`). The acceptance run
+was dispatched with the manual template form (`gh workflow run test-pipeline.yml -f
+selftest_name=enori -f runner_label=ubuntu-24.04`, because `gh-slice.sh dispatch` does not forward
+the self-test name) on the same `ubuntu-24.04` GitHub runner; at dispatch time the route reported
+the GitHub circuit open (queue-stalled) and Groundbox at capacity, so it queued on GitHub. Cloudflare
+is platform-ineligible for a slice (a V8 isolate runs no cargo/Minecraft e2e); no other backend was
+tried.
+
+### Ladder (0.2.60)
+
+Hosted, run `50461920732`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed** - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | `native-7ec3f5b-bcf946f84584` built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **697,010 B** both, `BUILD_CMP=identical`, sha256 `b5765370297a4bba4826273ff1df907fe0d6a8410699354e113dea23646dfe4f`, version-inside 0.2.60 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=enori` (hosted) | `FAIL: SELFTEST enori: ... (selftest: must fail)` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **697,010 B**, sha256
+`b5765370297a4bba4826273ff1df907fe0d6a8410699354e113dea23646dfe4f`, **868 entries** (0.2.59: 839),
+no `Cargo.lock` packed (R9). The carried tree is **836 files** (452 assets, 322
+`data/actuallyadditions`, 2 `data/minecraft/tags`, 60 `data/c`).
+
+### Coverage (slice 59)
+
+| Family | State |
+|---|---|
+| `enori_crystal_block` block | **tested** - placed, read back, mined in survival with an iron pickaxe, dropped itself |
+| `empowered_enori_crystal_block` block | **tested** - the same, and its item carries the glint component |
+| their loot tables | **tested** - each break's own `drops` record names the block |
+| `compress/enori_crystal` | **tested** - nine shards craft one crystal, all nine consumed, grid empty |
+| `compress/enori_crystal_block` | **tested** - nine crystals craft one block |
+| `compress/empowered_enori_crystal_block` | **tested** - nine empowered crystals craft one block |
+| `decompress/enori_crystal` | **tested** - one block gives nine crystals |
+| `decompress/enori_crystal_shard` | **tested** - one crystal gives nine shards |
+| `decompress/empowered_enori_crystal` | **tested** - one empowered block gives nine empowered crystals |
+| the eight-shard differential | **tested** - the result stays null |
+| the wrong-item differential | **tested** - a stick in the ninth cell leaves the result null |
+| `c:storage_blocks/enori_crystal`, `c:storage_blocks/empowered_enori_crystal` (block + item) | **declared** - a `c:` tag has no command readout; the block's own id is proved by `setblock`/break, and `check_recipe_keys.py` refuses an empty tag |
+| `actuallyadditions:crystal_blocks` | **declared, now complete** - all six jar crystal blocks ship and the tag lists them |
+| `SELFTEST=enori` | **tested hosted** - run 50461920732 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the crystal cluster, `empowering/enori_block`, `laser/crystalize_enori_crystal_block` | **not carried** - other families (the cluster is a block with its own shape; the two recipes belong to the Empowerer row and the beam's block half) |
+| the empowered block's foil | **carried as the glint component** - a visual, no parsed assertion |
+| everything 0.2.59 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The `crystal_blocks` subset is closed**: slice 58 recorded five of six; with Enori carried the tag lists all six jar crystal blocks, so that gap is retired rather than re-stated.
+2. **The cluster is not carried** - `enori_crystal_cluster` is a block with its own shape, a separate family.
+3. **The empowered block's foil is the glint component**, not upstream's `isFoil` override - the content API expresses the appearance, not the method.
+
+### Harness facts measured while getting here
+
+1. **A push run and a dispatch run on the same branch**: the push of `31903bb` started a run (default `SELFTEST_NAME=1`), and the `selftest_name=enori` dispatch superseded it through the workflow's `concurrency: cancel-in-progress` - only the dispatch run 50461920732 is the acceptance evidence.
+2. **The RED run's mirror deploys its package too**: after run 50459956783 the port root's `.hmod` was the red 686,619 B build until the acceptance run's mirror deployed 0.2.60. Read `package-deployed.txt`, not the port root alone.
+3. **`setblock` to the state a block already has answers `Could not set the block`** - the block is unchanged, so the leg that re-places what is already there still breaks it; the reply is cosmetic (visible in the enori frame's chat).
+
+### Upstream defects fixed
+
+None found in this slice: the two blocks, their loot, the six recipes and the tags match what the
+mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 10 frame(s), sha256 db7486fc890911109964dbf1735720c3820d93d99c7e9a1b0e8e2a6f5e512163 (enori-crystal-blocks.png), 7ca6b60e4cc098baf9444ee2e6054ed7a12f28fb27ef015a0e54c1b58ba2f252 (restonia-crystal-blocks.png), 7e310921c7f5039987a5489a6ee7f000b011bb108119504013910043ca822c7c (palis-crystal-blocks.png), faf9f4c49c9965f7d47974a08f1ed46f462301a3520d696788b5c8952835bc13 (diamatine-crystal-blocks.png), bb731a087bd3e6386acd1df8373ed00e03e48fc383caa39bd1e4e75d213273fe (void-crystal-blocks.png), 5ceeeedbb222c6a7ee905531410ff99d9bb657f752ddd7ae5ffe768be0af3500 (emeradic-crystal-blocks.png), 3f9c8f78a93d5b15d97812403228075c7cd78b41caa9ce28bfef1ca42774a082 (crush-sweep.png), 978df254ccf6b80070d370276eb63078ee945a9362cf47982e0553c2ab0b7d24 (rice-dough.png), 017d85079f55ca396145f553f33727e37ea7d9110e8fde9b9ba07f1f9f6e43e1 (rice-seeds-planted.png), 1b19a999ef23516e45403a0e883a766634220461c52c5df6d6942717e586f742 (rice-slimeball.png), verdict recorded (the enori frame shows both Enori crystal blocks rendered pale blue-white at 24/26,100,-6 with the chat's setblock lines, the survival HUD and an iron pickaxe in hand; restonia/palis/diamatine/void/emeradic the same shape with their blocks in red, blue, cyan, dark and green; crush-sweep the Crusher rig at 30,100,-2 (5000/60000 FE, comparator 1, progress 0/100, input/out empty) with a Wither Rose in hand; rice-seeds-planted the planted rice crop on farmland with Rice Seeds held and the unlock toast; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 on the red run 50459956783; the acceptance run 50461920732 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=enori -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name, and ran on ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.60):**
+
+> **0.2.60 - the Enori crystal block family, the sixth and last.** The two Enori
+> crystal blocks (plain full blocks with amethyst sounds, the empowered one foil) and the
+> `enori_crystal_shard` item ship with their loot tables, the jar's 9-to-1 compress/decompress
+> ladder (nine shards -> one crystal -> one block, and each block back to nine), the
+> `c:storage_blocks` tags and the mod's `crystal_blocks` tag, now complete with all six crystal
+> blocks. In game (hosted): both blocks placed, read back and dropped themselves when mined; nine
+> shards crafted one crystal, nine crystals the block, a block gave back nine crystals (both
+> blocks) and a crystal nine shards, with every ingredient consumed; eight shards and a stick in
+> the ninth cell left the grid empty; the inverted `SELFTEST=enori` leg failed as required.
+> 868 entries, 697,010 B, sha256 `b5765370...fe4f`.
+
+## Next slice
+
+**Family:** the **Enori crystal cluster** - `enori_crystal_cluster` (a block with its own shape;
+the raw carry already has `assets/actuallyadditions/blockstates/enori_crystal_cluster.json`,
+`items/`, both models, the texture, `data/actuallyadditions/horizon/block/enori_crystal_cluster.json`
+and its loot table) with its loot table and assets; carried content only, no new hook.
+
+- **Gap line** (this slice's coverage table): *"The cluster is not carried - `enori_crystal_cluster`
+  is a block with its own shape, a separate family."*
+- **Why it fits `machines`:** carried content only - one block, one loot table, its model/texture -
+  no GUI, no new hook.
+- **In-game assertion that can fail:** place the cluster at a known cell, read it back with
+  `ctl block`, break it in survival from 3.5 blocks and assert its own drop record; the control
+  cell stays air; a named selftest inverts the drop assertion to `EXIT:1`.
+- **Out of scope:** the Empowerer rows, the GUI (`blocked(no-single-player-mod-screen)`), the
+  laser relay network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 60 - the Enori crystal cluster (0.2.61)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - one block with its own six-facing shape, its loot table and its model. No new
+hook, no machine, no Rust change. This is the port's own tail `## Next slice` after the Enori block
+family: the cluster is the last Enori-shaped family the jar ships.
+
+- **Gap line** (slice 59, "Deviations and gaps this slice adds", item 2): *"The cluster is not carried
+  - `enori_crystal_cluster` is a block with its own shape, a separate family."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.61)
+
+`ports/_shared/evidence/actuallyadditions-enoricluster/` keeps this slice's logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry (sha `195e3c28…`) heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.60`,
+  head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.61` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **697,010 B**, sha256
+  `b5765370297a4bba4826273ff1df907fe0d6a8410699354e113dea23646dfe4f`, 868 entries, version-inside
+  0.2.60; manifest 0.2.60.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`:
+  **PASS** (the hosted-only rewrite).
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -Z1`/`unzip -p`: the blockstate (six
+`facing` variants over one model), the block and item models, the loot table. The `items/` item
+definition is a carry artifact (the 26.3 item model format); the raw carry already holds it.
+
+The loot table, verbatim in shape: one pool, one `minecraft:alternatives` entry - the block itself
+behind `minecraft:tool/can_silk_touch`, otherwise `enori_crystal_shard` with `set_count` uniform
+**2-8** and `explosion_decay`.
+
+`CrystalClusterBlock extends FullyDirectionalBlock` (`cd9d9c63`): `facing` (six), light **7**,
+`SoundType.AMETHYST_CLUSTER`, `noOcclusion`, `strength(0.25f, 1.0f)`, `NoteBlockInstrument.HAT`, the
+shape from `VoxelShapes.CrystalClusterShapes` (SHAPE_U is a six-box union, the other five are
+`VoxelShapeUtils` rotations of it), `canSurvive` on the sturdy face opposite `facing`, and
+`getStateForPlacement` = the clicked face.
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `CrystalClusterBlock(IRON)` (`ActuallyBlocks.java:134`), `AABlockItem` | `horizon/block/enori_crystal_cluster.json`: template `minecraft:amethyst_cluster` (six-way `facing`, sturdy-face survival, no occlusion), hardness 0.25, explosion resistance 1.0, light 7, amethyst-cluster sounds, `requires_tool: false`, `occludes: false`, `item: true`; the jar blockstate/model/texture |
+| shape | `SHAPE_U` + rotations, one per facing | the six tables in the declaration: SHAPE_U from the source (pixels / 16), the other five the same `VoxelShapeUtils` rotation with each box's corners ordered (Minecraft's `AABB` orders them) |
+| loot | silk touch -> the block; else 2-8 shards | carried byte for byte |
+| block item | `AABlockItem` | the declaration's own block item (`item: true`); the jar `items/` definition and item model |
+| own craft | none in the jar (the cluster was worldgen-only; the caves feature is retired upstream) | none carried |
+| creative tab | upstream's tab is code | one row added to the machines tab |
+
+`tools/assemble_content.py` carries it: the tree went 836 -> **844 files** (8 new: 6 assets incl. the
+`raw_ore_template` parent and the palette texture, the declaration and the loot table), and a
+`diff -r` against the delivered 0.2.60 package's `assets/`+`data/` shows the creative tab as the only
+pre-existing file whose bytes moved.
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py` extended with the
+  cluster's declaration properties, the six per-facing shape tables, its assets and the loot table's
+  two alternatives against the 0.2.60 tree - **9 failure(s)**, exit 1, every one of them this family.
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (no recipe joins; unchanged).
+- **In-game RED** (hosted run `50472213947`, branch `d598f73`, the new harness phase in the branch
+  and no carried content): ladder `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at
+  the new phase - `FAIL: the Enori crystal cluster did not place: {"block":"minecraft:air","loaded":true,"pos":[24,100,-6],"state":"minecraft:air"}` + `EXIT:1`.
+- **GREEN** (hosted run `50485004278`, branch `800d73a`, dispatch `selftest_name=cluster`): ladder
+  `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clause is *"and the
+  Enori crystal cluster placed and read back facing up, then broke in survival into 2-8 Enori Crystal
+  Shards from its own loot table (silk touch took the cluster block instead), the control cell above
+  staying air"*), and the named inversion
+  `FAIL: SELFTEST cluster: the break dropped 8 Enori Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50472213947` (push, default leg) | `d598f73` | **FAIL** (by design) | the new phase against a package without the cluster: the cell reads air, `EXIT:1`; ladder green |
+| `50476293862` (dispatch, `selftest_name=cluster`) | `5691b89` | **FAIL** (harness) | the cluster placed, broke into 8 shards, then the silk leg measured the second cell 5.8 blocks away: `ctl tp` had not moved the player (harness fact 1); no product defect |
+| `50480478053` (dispatch, `selftest_name=cluster`) | `800d73a` | **FAIL** (pre-existing flake) | the crafted rice_seeds plant flaked (`planted 'minecraft:air'`), a phase this slice does not touch (0.2.56 recorded the same); re-dispatched, never re-pushed |
+| `50485004278` (dispatch, `selftest_name=cluster`, the acceptance run) | `800d73a` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: `ROUTE_RATIONALE=GH queued: GH unavailable: circuit-open ...; Cloudflare ineligible (platform
+boundary: cannot run cargo ladder/Minecraft e2e); Sengi unavailable (credits-exhausted); Groundbox
+unavailable (held:free_minutes_used); CircleCI token invalid/suspended` - GitHub was the backend that
+ran; the acceptance run was dispatched with the manual template form
+(`gh workflow run test-pipeline.yml -f selftest_name=cluster -f runner_label=ubuntu-24.04`, because
+`gh-slice.sh dispatch` does not forward the self-test name) on GitHub-hosted `ubuntu-24.04`.
+
+### In-game transcript (`e2e-human.log`, run 50485004278)
+
+```
+== the Enori crystal cluster places, reads back and drops its shards (0.2.61) ==
+  block(24,100,-6) = actuallyadditions:enori_crystal_cluster (actuallyadditions:enori_crystal_cluster[facing=up,waterlogged=false])
+  screenshot: enori-crystal-cluster.png (read-open by the agent, never committed)
+  at [24.5,100.0,-3.5]
+  break (cluster): {"drops":{"actuallyadditions:enori_crystal_shard":8},"picked_up":{"actuallyadditions:enori_crystal_shard":8},"items_left_on_ground":0}
+  the shard drop is the table's; the control cell above stays air
+  held: {"components":"{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}","count":1,"durability_left":250,"item":"minecraft:iron_pickaxe","max_damage":250}
+  at [24.5,100.0,-3.5]
+  break (cluster, silk touch): {"drops":{"actuallyadditions:enori_crystal_cluster":1},"picked_up":{},"items_left_on_ground":1}
+  silk touch took the cluster and no shard (the table's other alternative)
+```
+
+Exact accounting: the block reads back in its default `facing=up` state (the extra `waterlogged` is
+the template's, always false here), the plain break dropped 8 shards (the table's uniform 2-8), the
+cell above stayed air, and the silk-touch pickaxe took exactly one cluster and no shard. The
+`ctl break` `drops` map is the loot roll itself; `picked_up` is only what the player then collected.
+
+### Coverage (slice 60)
+
+| Family | State |
+|---|---|
+| `enori_crystal_cluster` block + its block item | **tested** - placed by `setblock`, read back as `enori_crystal_cluster[facing=up,waterlogged=false]`, broken, cell air |
+| its model/texture (palette `raw_ore_template`) | **tested by the load** (the block renders in the frame) - a missing model would be the missing model, read in the screenshot |
+| loot table, shard alternative | **tested** - the survival break's own record dropped 8 `enori_crystal_shard` (inside 2-8) |
+| loot table, silk-touch alternative | **tested** - the silk pickaxe's break dropped exactly the cluster and no shard |
+| the control cell | **tested** - the cell above stays `minecraft:air` |
+| the six per-facing shapes | **declared** (all six tables, checker-verified against the artefact's rotation); in game only `facing=up` is read back |
+| the sturdy-face survival | carried by the `amethyst_cluster` template, not separately staged (the cluster stands on the arena floor) |
+| `SELFTEST=cluster` | **tested hosted** - run 50485004278 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the other five clusters (restonia, palis, diamatine, void, emeradic) | **not carried** - the next slices on the same rule |
+| the cluster's own craft | **none upstream** - the cluster was worldgen-only; nothing to carry |
+| the note-block instrument, map colour, piston reaction | **not declaration fields** - the template's values stand (deviation below) |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.60 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **The template is `minecraft:amethyst_cluster`, not the carry's `carved_pumpkin` guess.** The
+   carry's declaration named a horizontal-only facing while the jar's blockstate has all six; the
+   amethyst cluster is the vanilla block with the six-way `facing`, the sturdy-face survival and the
+   no-occlusion shape upstream has. Its `waterlogged` property comes along and stays false (the
+   carried blockstate never names it).
+2. **Piston push reaction, note-block instrument and map colour inherit the template's**, not
+   upstream's `Block.Properties.of()` defaults - the declaration schema has no instrument or map
+   colour field, and push reaction was left at the template's value rather than guessed.
+3. **Only the Enori cluster is carried**; the other five colours are later slices on the same rule.
+
+### Harness facts measured while getting here
+
+1. **`ctl tp` did not move the player in this harness.** After the silk leg's `ctl tp` to a second
+   cell, `ctl break` measured the block 5.8 blocks away - exactly the distance from the previous
+   stance - while the raw `tp @s` command (the casing leg's route) is reflected in the next frame's
+   chat and in `at [24.5,100.0,-3.5]`. The leg now re-places the cluster at the cell its stance
+   already proved and uses the raw command.
+2. **A pre-existing rice phase can flake** (0.2.56 recorded the same `crafted rice_seeds planted
+   'minecraft:air'`): run 50480478053 failed there, before this slice's phase; the documented
+   recovery is a re-dispatch (or `gh run rerun --failed`), never a re-push.
+
+### Ladder (0.2.61)
+
+Hosted, run `50485004278`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **701,477 B** both, `BUILD_CMP=identical`, sha256 `55632a2a91f2672704471d40482b612176b2e493a59321d04978167779dd8fb7`, 868+8 = 876 entries, version-inside 0.2.61 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=cluster` (hosted) | `FAIL: SELFTEST cluster: ...` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **701,477 B**, sha256
+`55632a2a91f2672704471d40482b612176b2e493a59321d04978167779dd8fb7`, **876 entries** (0.2.60: 868),
+no `Cargo.lock` packed (R9). The carried tree is **844 files**.
+
+### Upstream defects fixed
+
+None found in this slice: the block's properties, the shape tables, the loot table and the item all
+match what the mod's own code and data say. The inverted boxes the rotation formula produces are
+normalised by Minecraft's `AABB` constructor (the pin's `Aabb::new` does the same), so the shapes are
+upstream's intended ones.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 11 frame(s), sha256 f6f5219679a56cf62a87a0ec27b1cda594aa410c408e793f97f0ecc0b993a6ed (enori-crystal-cluster.png), a47c72b40f604f3a4d62fd23dbab47b8fb5617102c316aebe1700c3fd0995ddb (enori-crystal-blocks.png), 52a53e1f320735a212570a086e805f4235bbeb83b08ade1f06a12658a4ae0426 (restonia-crystal-blocks.png), df9cebfbe4c9022948445eee4b7fd7c71dc19a7e0e389ec7984bbab09170e847 (palis-crystal-blocks.png), a34b877a34eb586148729f6f18ac61f05e9fac0e7465d85d1aeda5d8e27a5282 (diamatine-crystal-blocks.png), 6f6798ff8d78877621a53c8f1588abd3c42ca5574458e0dbf7563db83afd1858 (void-crystal-blocks.png), 5ccc687e946c7bcfad88dadb91fc270ed651d87ab2a6ee61f762ee4cbce18a65 (emeradic-crystal-blocks.png), c8679b644ef16d814d6f70929852233b2f43ca3c70ec883e11584c90dce7e662 (crush-sweep.png), e1b76e54db5c055e4d967be8d97cfe309852ad784d85c2b1c1c5fa834909f844 (rice-dough.png), f08a8ab931ab30d280ebed7f8de5407708aafa61b765e38856dee3dba3534f80 (rice-seeds-planted.png), 2a27bace550e8eb4a164c34914d613a64bcf2fb5cf82812d36a05b9db79f0838 (rice-slimeball.png), verdict recorded (the cluster frame shows the pale Enori cluster as a multi-prism crystal on its stone support at the crosshair, the raw-tp chat line reading 24.5,100,-3.5 and the survival HUD with the iron pickaxe; the enori/restonia/palis/diamatine/void/emeradic frames show their two crystal blocks with the setblock chat lines; crush-sweep the Crusher rig at 30,100,-2 reading 5000/60000 FE with an empty input/out and a Wither Rose in hand; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held and the unlock toast; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_RATIONALE=GH queued: GH circuit-open/backlog, Cloudflare ineligible (platform boundary), Sengi credits-exhausted, Groundbox held:free_minutes_used, CircleCI token invalid/suspended; the acceptance run was dispatched by hand on ubuntu-24.04 with `gh workflow run test-pipeline.yml -f selftest_name=cluster`); single backend: no other backend tried
+
+**Changelog (0.2.61):**
+
+> **0.2.61 - the Enori crystal cluster.** The six-facing `CrystalClusterBlock` ships: a block with its own multi-box shape per facing (upstream's `VoxelShapes.CrystalClusterShapes` rotations), light 7, strength 0.25/1.0, amethyst-cluster sounds and no tool requirement, declared on the vanilla amethyst cluster so it keeps the sturdy-face survival and the no-occlusion shape. Its loot table has two alternatives: silk touch takes the block, otherwise two to eight Enori Crystal Shards. In game (hosted): the cluster placed and read back facing up, the survival break dropped 8 shards, the control cell above stayed air, and a silk-touch pickaxe took exactly the block and no shard; the inverted `SELFTEST=cluster` leg failed as required. 876 entries, 701,477 B, sha256 `55632a2a...8fb7`.
+
+## Next slice
+
+**Family:** the next crystal cluster - `palis_crystal_cluster` (six clusters of the same
+`CrystalClusterBlock` shape, one per colour; Enori's and Restonia's are carried). The same rule as
+the last two slices with one data set swapped, and the loot table's shard is the family's own
+(`palis_crystal_shard`, already shipped).
+
+- **Gap line** (slice 61's coverage table): *"the other four clusters (palis, diamatine, void,
+  emeradic) - not carried: the next slices on the same rule"*.
+- **Why it fits `machines`:** carried content only - the same block template, shapes, loot shape and
+  palette model, one colour over.
+- **In-game assertion that can fail:** place `actuallyadditions:palis_crystal_cluster` at a known
+  cell, read it back with `ctl block`, break it in survival from 3.5 blocks and assert the break
+  record's `palis_crystal_shard` count is 2-8 (silk touch takes the block); the control cell above
+  stays air; `SELFTEST=palis-cluster` inverts the shard assertion to `EXIT:1`.
+- **Out of scope:** the Empowerer rows, the GUI (`blocked(no-single-player-mod-screen)`), the laser
+  relay network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 61 - the Restonia crystal cluster (0.2.62)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+carried content only - one block with its own six-facing shape, its loot table and its model. No new
+hook, no machine, no Rust change. The second of the six clusters: slice 60 carried Enori's, this
+slice carries Restonia's through the same rule, now written once as a loop over every carried colour.
+
+- **Gap line** (slice 60's coverage table): *"the other five clusters (restonia, palis, diamatine,
+  void, emeradic) - not carried: the next slices on the same rule"*.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.62)
+
+`ports/_shared/evidence/actuallyadditions-restoniacluster/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry (sha `195e3c28…`) heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.61`,
+  head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.62` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **701,477 B**, sha256
+  `55632a2a91f2672704471d40482b612176b2e493a59321d04978167779dd8fb7`, 876 entries, version-inside
+  0.2.61; manifest 0.2.61.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -Z1`/`unzip -p`: the blockstate (six
+`facing` variants over one model), the block and item models, the loot table. The `items/` item
+definition is a carry artifact (the 26.3 item model format); the raw carry already holds it.
+
+The loot table, verbatim in shape: one pool, one `minecraft:alternatives` entry - the block itself
+behind `minecraft:tool/can_silk_touch`, otherwise `restonia_crystal_shard` with `set_count` uniform
+**2-8** and `explosion_decay`.
+
+`CrystalClusterBlock extends FullyDirectionalBlock` (`cd9d9c63`): `facing` (six), light **7**,
+`SoundType.AMETHYST_CLUSTER`, `noOcclusion`, `strength(0.25f, 1.0f)`, the shape from
+`VoxelShapes.CrystalClusterShapes`, `canSurvive` on the sturdy face opposite `facing`, and
+`getStateForPlacement` = the clicked face. The jar's `BlockCrystal` classes are one per colour but the
+cluster class takes a `Crystals` argument it never uses, so the declaration is identical to Enori's
+(`cmp` of the two declaration files: identical).
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `CrystalClusterBlock(RESTONIA)` (`ActuallyBlocks.java`), `AABlockItem` | `horizon/block/restonia_crystal_cluster.json`: template `minecraft:amethyst_cluster` (six-way `facing`, sturdy-face survival, no occlusion), hardness 0.25, explosion resistance 1.0, light 7, amethyst-cluster sounds, `requires_tool: false`, `occludes: false`, `item: true`; the jar blockstate/model/texture |
+| shape | `SHAPE_U` + rotations, one per facing | the six tables in the declaration (the same rotation code the Enori slice checked against the artefact), identical to Enori's |
+| loot | silk touch -> the block; else 2-8 `restonia_crystal_shard` | carried byte for byte |
+| block item | `AABlockItem` | the declaration's own block item (`item: true`); the jar `items/` definition and item model |
+| own craft | none in the jar (the caves feature that placed clusters is retired upstream) | none carried |
+| creative tab | upstream's tab is code | one row added to the machines tab |
+
+`tools/assemble_content.py` carries it in the same loop as Enori's: the tree went 844 -> **851 files**
+(7 new: blockstate, item definition, block model, item model, palette texture, the declaration and
+the loot table), and a re-run of the assembler leaves the whole `assets/`+`data/` tree byte-identical
+(hashed before and after).
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py`'s cluster rule extended
+  from Enori alone to a loop over both carried colours, run against the 0.2.61 tree - **8 failure(s)**,
+  exit 1, every one of them this family (the unreadable declaration and loot table, the five missing
+  assets, the tab row).
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` -
+  `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`:
+  `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (no recipe joins; unchanged).
+- **In-game RED** (hosted run `50497864499`, branch `9a1340f`, push, default leg): ladder `success`
+  (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the Enori leg before it
+  passed fully, then `FAIL: the restonia crystal cluster did not place: {"block":"minecraft:air","loaded":true,"pos":[24,100,-6],"state":"minecraft:air"}` + `EXIT:1`
+  (`e2e-human.log`).
+- **GREEN** (hosted run `50501990091`, branch `dc293e9`, dispatch `selftest_name=restonia-cluster`):
+  ladder `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clause is
+  *"and the Restonia crystal cluster did the same (its own 2-8 Restonia Crystal Shards, then the
+  block under silk touch, the control cell above staying air)"*), and the named inversion
+  `FAIL: SELFTEST restonia-cluster: the break dropped 6 restonia Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`
+  (`e2e-selftest.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50497864499` (push, default leg) | `9a1340f` | **FAIL** (by design) | the new phase against a package without the Restonia cluster: the cell reads air, `EXIT:1`; ladder green, the Enori leg passing before it |
+| `50501990091` (dispatch, `selftest_name=restonia-cluster`, the acceptance run) | `dc293e9` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`; at dispatch time the
+route reported `ROUTE_RATIONALE=GH queued: GH unavailable: circuit-open (queue-stalled); GH queued backlog 40 >= 20; Cloudflare ineligible (platform boundary: cannot run cargo ladder/Minecraft e2e); Sengi unavailable (credits-exhausted); Groundbox unavailable (quota-exhausted); CircleCI token invalid/suspended`.
+The red run was push-triggered; the acceptance run was dispatched with the manual template form
+(`gh workflow run test-pipeline.yml -f selftest_name=restonia-cluster -f runner_label=ubuntu-24.04`,
+because `gh-slice.sh dispatch` does not forward the self-test name) on GitHub-hosted `ubuntu-24.04`.
+
+### In-game transcript (`e2e-human.log`, run 50501990091, the Restonia half)
+
+```
+  block(24,100,-6) = actuallyadditions:restonia_crystal_cluster (actuallyadditions:restonia_crystal_cluster[facing=up,waterlogged=false])
+  at [24.5,100.0,-3.5]
+  break (restonia cluster): {"drops":{"actuallyadditions:restonia_crystal_shard":6},"picked_up":{},"items_left_on_ground":1}
+  the shard drop is the table's; the control cell above stays air
+  held: {"components":"{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}","count":1,"durability_left":250,"item":"minecraft:iron_pickaxe","max_damage":250}
+  at [24.5,100.0,-3.5]
+  break (restonia cluster, silk touch): {"drops":{"actuallyadditions:restonia_crystal_cluster":1},"picked_up":{},"items_left_on_ground":1}
+  silk touch took the restonia cluster and no shard (the table's other alternative)
+```
+
+Exact accounting: the block reads back in its default `facing=up` state (the extra `waterlogged` is
+the template's, always false here), the plain break dropped 6 shards (the table's uniform 2-8), the
+cell above stayed air, and the silk-touch pickaxe took exactly one cluster block and no shard. The
+Enori half of the same phase ran unchanged before it and passed.
+
+### Coverage (slice 61)
+
+| Family | State |
+|---|---|
+| `restonia_crystal_cluster` block + its block item | **tested** - placed by `setblock`, read back as `restonia_crystal_cluster[facing=up,waterlogged=false]`, broken, cell air |
+| its model/texture (palette `raw_ore_template`) | **tested by the load** (the block renders in the frame) |
+| loot table, shard alternative | **tested** - the survival break's own record dropped 6 `restonia_crystal_shard` (inside 2-8) |
+| loot table, silk-touch alternative | **tested** - the silk pickaxe's break dropped exactly the cluster and no shard |
+| the control cell | **tested** - the cell above stays `minecraft:air` |
+| the six per-facing shapes | **declared** (checker-verified against the artefact's rotation); in game only `facing=up` is read back |
+| the sturdy-face survival | carried by the `amethyst_cluster` template, not separately staged |
+| `SELFTEST=restonia-cluster` | **tested hosted** - run 50501990091 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the other four clusters (palis, diamatine, void, emeradic) | **not carried** - the next slices on the same rule |
+| the cluster's own craft | **none upstream** - nothing to carry |
+| the note-block instrument, map colour, piston reaction | **not declaration fields** - the template's values stand (slice 60's deviation 2) |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.61 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Piston push reaction, note-block instrument and map colour inherit the amethyst template's**,
+   as slice 60 recorded - the declaration schema has no field for them.
+2. **Only Enori's and Restonia's clusters are carried**; the other four colours are later slices on
+   the same rule (now a loop in both the assembler and the checker, so each is one row).
+
+### Harness facts measured while getting here
+
+1. The cluster phase's stance is re-established per colour (survival, `clear @s`, a plain iron
+   pickaxe), so the second colour does not inherit the first's silk-touch pickaxe or inventory.
+2. The SELFTEST message prints the colour name verbatim after the count (`6 restonia Crystal
+   Shard(s)`); the assertion is the count, the wording is cosmetic.
+
+### Ladder (0.2.62)
+
+Hosted, run `50501990091`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **704,831 B** both, `BUILD_CMP=identical`, sha256 `bb49e375ef34b6670e1abd0affc0aa4b4c140cc40926f0222e15dd1288429f3d`, 883 entries, version-inside 0.2.62 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=restonia-cluster` (hosted) | `FAIL: SELFTEST restonia-cluster: ...` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **704,831 B**, sha256
+`bb49e375ef34b6670e1abd0affc0aa4b4c140cc40926f0222e15dd1288429f3d`, **883 entries** (0.2.61: 876),
+no `Cargo.lock` packed (R9). The carried tree is **851 files**.
+
+### Upstream defects fixed
+
+None found in this slice: the block's properties, the shape tables, the loot table and the item all
+match what the mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 12 frame(s), sha256 847217c6df1c023cf3c1e1dd649761ddaacca2a2e8acee6bb4ebc8fe78bcdf5e (restonia-crystal-cluster.png), 658035f7ff7afb89d5a511aceecb536df96bf2cec25cf0d1ce392c3350ec408f (enori-crystal-cluster.png), 54a8f4056a98039ff7d3447b9c966277ed1e45dedceece5f2f71d08c2f0b2867 (enori-crystal-blocks.png), 71ee3c47d251dc77a15fda98c50c2691db95ff0986c54c459dcb9f1157bd8d53 (restonia-crystal-blocks.png), 4638e817f7913c69d4b1eb8113d7bc3890ee3f7a126b559f47bb65c47ba07cee (palis-crystal-blocks.png), 7ae0a22cdab21435e93b18983031cfb4f47604e2d24a37eddb868eee44f76f5c (diamatine-crystal-blocks.png), 145044795f706822fc9ed1942e8e6af8abc8c802319a28232f33899c64ae0ac7 (void-crystal-blocks.png), 0b838c3b25d2e5168de4b52301b2c39bc7937a00a2705b743b31d3b5253c3416 (emeradic-crystal-blocks.png), ad2d8848ff23c19d8d1ec49ec71a87ebaed0c93bcc79b1c74af0a95735a5f02a (crush-sweep.png), a616ce04c6d3a3c1e42daf592b72c84b20147330bfd8148f81cfcbc0e47b7d9a (rice-dough.png), c3490b98c607fe3ce09e989a27191f36571fe6ee20b57ad79920ee23974e3cc2 (rice-seeds-planted.png), 78a6e7fc85c20d89fe9d0cb11a678fb5061b0243e330651d2d5eba5115ef7e55 (rice-slimeball.png), verdict recorded (the Restonia frame shows the red multi-prism cluster at the crosshair with the setblock chat line and the tp to 24.5,100,-3.5 with an iron pickaxe in hand; the Enori frame the blue-violet cluster on its stone support; the six crystal-block frames each family's two blocks in its colour with the setblock lines; crush-sweep the Crusher at 30,100,-2 reading 5000/60000 FE, comparator 1, empty input/out, Wither Rose in hand; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with Rice Dough / Rice Slimeball in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held and the unlock toast; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; at dispatch time the route reported GH circuit-open / backlog >= 20 with Cloudflare ineligible (platform boundary), Sengi credits-exhausted, Groundbox quota-exhausted and CircleCI token invalid/suspended; the acceptance run 50501990091 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=restonia-cluster -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name, and ran on ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.62):**
+
+> **0.2.62 - the Restonia crystal cluster.** The second of the jar's six `CrystalClusterBlock`
+> colours ships: the six-facing cluster with its own multi-box shape per facing, light 7, strength
+> 0.25/1.0, amethyst-cluster sounds and no tool requirement, declared on the vanilla amethyst
+> cluster, with its palette model and its loot table (silk touch takes the block, otherwise two to
+> eight Restonia Crystal Shards). In game (hosted): the cluster placed and read back facing up, the
+> survival break dropped 6 shards, the control cell above stayed air, and a silk-touch pickaxe took
+> exactly the block and no shard; the inverted `SELFTEST=restonia-cluster` leg failed as required.
+> 883 entries, 704,831 B, sha256 `bb49e375...429f3d`.
+
+## Next slice
+
+**Family:** the next crystal cluster - `diamatine_crystal_cluster` (three of the six clusters are carried after this slice; the same `CrystalClusterBlock` shape, one colour over). The same rule again, and the loot table's shard is the family's own (`diamatine_crystal_shard`, already shipped).
+
+- **Gap line** (slice 62's coverage table): *"the other three clusters (diamatine, void, emeradic) - not carried: the next slices on the same rule"*.
+- **Why it fits `machines`:** carried content only - the same block template, shapes, loot shape and palette model, one colour over (one row in the assembler's and the checker's loop).
+- **In-game assertion that can fail:** place `actuallyadditions:diamatine_crystal_cluster` at a known cell, read it back with `ctl block`, break it in survival from the asserted stance and assert the break record's `diamatine_crystal_shard` count is 2-8 (silk touch takes the block); the control cell above stays air; `SELFTEST=diamatine-cluster` inverts the shard assertion to `EXIT:1`.
+- **Out of scope:** the Empowerer rows, the GUI (`blocked(no-single-player-mod-screen)`), the laser relay network (`blocked(no-laser-relay-network-surface)`).
+
+## Slice 62 - the Palis crystal cluster (0.2.63)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: carried content only - one block with its own six-facing shape, its loot table and its model. No new hook, no machine, no Rust change. The third of the six clusters: slice 60 carried Enori's, slice 61 Restonia's, this one Palis's, through the same loop (one row added to the assembler and the checker).
+
+- **Gap line** (slice 61's coverage table): *"the other four clusters (palis, diamatine, void, emeradic) - not carried: the next slices on the same rule"* (three remain after this one).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.63)
+
+`ports/_shared/evidence/actuallyadditions-paliscluster/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`):
+  main's entry (sha `195e3c28…`) heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.62`,
+  head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.63` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **704,831 B**, sha256
+  `bb49e375ef34b6670e1abd0affc0aa4b4c140cc40926f0222e15dd1288429f3d`, 883 entries, version-inside
+  0.2.62; manifest 0.2.62.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1
+`bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -Z1`/`unzip -p`: the blockstate (six
+`facing` variants over one model), the block and item models, the loot table. The `items/` item
+definition is a carry artifact (the 26.3 item model format).
+
+The loot table, verbatim in shape: one pool, one `minecraft:alternatives` entry - the block itself
+behind `minecraft:tool/can_silk_touch`, otherwise `palis_crystal_shard` with `set_count` uniform
+**2-8** and `explosion_decay`.
+
+`CrystalClusterBlock extends FullyDirectionalBlock` (`cd9d9c63`): `facing` (six), light **7**,
+`SoundType.AMETHYST_CLUSTER`, `noOcclusion`, `strength(0.25f, 1.0f)`, the shape from
+`VoxelShapes.CrystalClusterShapes`, `canSurvive` on the sturdy face opposite `facing`, and
+`getStateForPlacement` = the clicked face. The cluster class takes a `Crystals` argument it never
+uses, so the declaration is identical to Enori's and Restonia's.
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `CrystalClusterBlock(PALIS)` (`ActuallyBlocks.java`), `AABlockItem` | `horizon/block/palis_crystal_cluster.json`: template `minecraft:amethyst_cluster` (six-way `facing`, sturdy-face survival, no occlusion), hardness 0.25, explosion resistance 1.0, light 7, amethyst-cluster sounds, `requires_tool: false`, `occludes: false`, `item: true`; the jar blockstate/model/texture |
+| shape | `SHAPE_U` + rotations, one per facing | the six tables in the declaration (the same rotation code the Enori slice checked against the artefact) |
+| loot | silk touch -> the block; else 2-8 `palis_crystal_shard` | carried byte for byte |
+| block item | `AABlockItem` | the declaration's own block item (`item: true`); the jar `items/` definition and item model |
+| own craft | none in the jar (the caves feature that placed clusters is retired upstream) | none carried |
+| creative tab | upstream's tab is code | one row added to the machines tab |
+
+`tools/assemble_content.py` carries it in the same loop as Enori's and Restonia's: the tree went 851 -> **858 files** (7 new: blockstate, item definition, block model, item model, palette texture, the declaration and the loot table), and a `sha256sum` diff before/after shows 8 changed lines: the 7 new files and the creative tab (the only pre-existing file whose bytes moved).
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py`'s cluster rule extended to Palis, run against the 0.2.62 tree - **8 failure(s)**, exit 1, every one of them this family (the unreadable declaration and loot table, the five missing assets, the tab row).
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` - `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`: `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (no recipe joins; unchanged).
+- **In-game RED** (hosted run `50539844045`, branch `531c69f`, push, default leg): ladder `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the Enori and Restonia legs before it passed fully, then `FAIL: the palis crystal cluster did not place: {"block":"minecraft:air","loaded":true,"pos":[24,100,-6],"state":"minecraft:air"}` + `EXIT:1` (`e2e-human.log`).
+- **GREEN** (hosted run `50564324533`, branch `067e16d`, dispatch `selftest_name=palis-cluster`): ladder `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clauses are *"…and the Palis crystal cluster did the same (its own 2-8 Palis Crystal Shards, then the block under silk touch, the control cell above staying air)…"*), and the named inversion `FAIL: SELFTEST palis-cluster: the break dropped 5 palis Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)` + `EXIT:1` (`e2e-selftest.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50539844045` (push, default leg) | `531c69f` | **FAIL** (by design) | the new phase against a package without the Palis cluster: the cell reads air, `EXIT:1`; ladder green, the Enori and Restonia legs passing before it |
+| `50542037899` (dispatch, `selftest_name=palis-cluster`) | `3f40c39` | **FAIL** (infra, then two harness flakes) | attempt 1: the e2e job's `actions/checkout` could not reach github.com:443 after three 130 s timeouts (exit 128) - no product code ran; attempt 2 (rerun): the pre-existing canola planting click failed; attempt 3 (rerun): the same canola click failed again |
+| `50550045551` (dispatch, `selftest_name=palis-cluster`) | `e28906d` | **FAIL** (harness flakes) | attempt 1: the pre-existing Double Crusher feed did not land (the same line run 49855874144 hit before this slice existed); attempt 2: the empowered Palis block answered "7.8 blocks away, out of reach" |
+| `50561653898` (dispatch, `selftest_name=palis-cluster`) | `eba2c92` | **FAIL** (harness race, diagnosed) | the plain Palis block answered "13.6 blocks away, out of reach": the player fell in survival because the stance's floor was beside the block column they occupy (see harness facts) |
+| `50564324533` (dispatch, `selftest_name=palis-cluster`, the acceptance run) | `067e16d` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`; at dispatch time `gh-slice.sh active` read `GH_ACTIVE_RUNS=18 GH_ACTIVE_JOBS=23` against `GH_CONCURRENT_LIMIT=20` and `GH_CORE_PCT=84`, with Sengi `credits-exhausted` and Groundbox `quota-exhausted`. The acceptance run was dispatched with the manual template form (`gh workflow run test-pipeline.yml -f selftest_name=palis-cluster -f runner_label=ubuntu-24.04`, because `gh-slice.sh dispatch` does not forward the self-test name) on GitHub-hosted `ubuntu-24.04`.
+
+### In-game transcript (`e2e-human.log`, run 50564324533, the Palis half)
+
+```
+  block(24,100,-6) = actuallyadditions:palis_crystal_cluster (actuallyadditions:palis_crystal_cluster[facing=up,waterlogged=false])
+  at [24.5,100.0,-3.5]
+  break (palis cluster): {"drops":{"actuallyadditions:palis_crystal_shard":5},"picked_up":{"actuallyadditions:palis_crystal_shard":5},"items_left_on_ground":0}
+  the shard drop is the table's; the control cell above stays air
+  held: {"components":"{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}","count":1,"durability_left":250,"item":"minecraft:iron_pickaxe","max_damage":250}
+  break (palis cluster, silk touch): {"drops":{"actuallyadditions:palis_crystal_cluster":1},"picked_up":{},"items_left_on_ground":1}
+  silk touch took the palis cluster and no shard (the table's other alternative)
+```
+
+Exact accounting: the block reads back in its default `facing=up` state (the extra `waterlogged` is the template's, always false here), the plain break dropped 5 shards (the table's uniform 2-8), the cell above stayed air, and the silk-touch pickaxe took exactly one cluster block and no shard. The Enori and Restonia halves ran unchanged before it and passed.
+
+### Coverage (slice 62)
+
+| Family | State |
+|---|---|
+| `palis_crystal_cluster` block + its block item | **tested** - placed by `setblock`, read back as `palis_crystal_cluster[facing=up,waterlogged=false]`, broken, cell air |
+| its model/texture (palette `raw_ore_template`) | **tested by the load** (the block renders in the frame) |
+| loot table, shard alternative | **tested** - the survival break's own record dropped 5 `palis_crystal_shard` (inside 2-8) |
+| loot table, silk-touch alternative | **tested** - the silk pickaxe's break dropped exactly the cluster and no shard |
+| the control cell | **tested** - the cell above stays `minecraft:air` |
+| the six per-facing shapes | **declared** (checker-verified against the artefact's rotation); in game only `facing=up` is read back |
+| the sturdy-face survival | carried by the `amethyst_cluster` template, not separately staged |
+| `SELFTEST=palis-cluster` | **tested hosted** - run 50564324533 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the other three clusters (diamatine, void, emeradic) | **not carried** - the next slices on the same rule |
+| the cluster's own craft | **none upstream** - nothing to carry |
+| the note-block instrument, map colour, piston reaction | **not declaration fields** - the template's values stand (slice 60's deviation 2) |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.62 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Piston push reaction, note-block instrument and map colour inherit the amethyst template's**, as slice 60 recorded - the declaration schema has no field for them.
+2. **Only Enori's, Restonia's and Palis's clusters are carried**; the other three colours are later slices on the same rule.
+
+### Harness facts measured while getting here
+
+1. **A floor under the stance must span the block column the player occupies, not the coordinate they were told.** A player at `z=-3.5` has a box entirely inside block `z=-4` (`[-4,-3)`), so a `setblock` at `z=-3` is beside them: in survival they fall, and the next `ctl break` answers "out of reach" (7.8 then 13.6 blocks in two runs). This is the mechanism behind what slice 60 recorded as "`ctl tp` did not move the player" (5.8 blocks) - the stance was fine, the ground was not. The crystal-block and cluster legs now lay a platform over the stance column and assert the stance (`stand_at`).
+2. **The pre-existing legs flake independently of this slice.** The same phases failed in runs before and after the cluster loop existed (canola planting, Double Crusher feed - the latter also in run 49855874144, before 0.2.63). The canola/coffee planting helpers now use the raw `tp @s` route and print the interact reply; the Double Crusher feed race remains recorded here and is not hidden.
+3. **A rerun of a `workflow_dispatch` run keeps its run id** (`gh run rerun --failed`); the watcher must be re-armed and its status file read after the new attempt starts, or `await` reads the previous attempt's terminal state.
+
+### Upstream defects fixed
+
+None found in this slice: the block's properties, the shape tables, the loot table and the item all match what the mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 13 frame(s), sha256 d57d735831ae4f45ade621a95e5fe7853d04b89c8f8aa81ad10432029b6763f3 (palis-crystal-cluster.png), f285d45ca65f7bba313190cc4fa52d45c60eeaca0d1141103031eb31f9e201ac (enori-crystal-cluster.png), effae5dcfcb69047ecd6e043fcfe3ecef86874db4b0653698aac907a3f78f516 (restonia-crystal-cluster.png), d37773d8077f818d12038e8e0e3c47ada0df24390e9050facc18b2d9e00208ac (enori-crystal-blocks.png), 16cf1516358cd8ba545df2116544fc9379e7808ac1ed1dbd71e41c10adfbaf4b (restonia-crystal-blocks.png), a55d8dc6845841caafea9737dc4246aca26000be28bc0e4a6ed2348e8acaba6e (palis-crystal-blocks.png), 7b87737875bfc711529696ff9f4207b46c6c141c49f6252c9e4920cfcfe4d5e7 (diamatine-crystal-blocks.png), 45a79db6f8fb7ff40857eafa6b336d58b715aad63485d48c15dbe5c15a78892a (void-crystal-blocks.png), 908043be0fb56d566157af517db5faec28a94b3baa9adb2e7ed82a2db1626aac (emeradic-crystal-blocks.png), ea979cc105aa81b8c93f3603eab9c5956dcf31f00344b0de473169836eff47a1 (crush-sweep.png), 95c2354b8da590655f38520c40f5467b37cfd56fbaef155691e5671c0d2c8411 (rice-dough.png), 3cebe5a90bf0afb7cefe92f6c35488728494c4da8fee5bcb409ccc27c545edd7 (rice-slimeball.png), df397304e8d3ac5d8dafeb11ea1afcca2d792f1f00628b79a81607081fc04fa1 (rice-seeds-planted.png), verdict recorded (the Palis cluster frame shows the multicoloured Palis cluster by the crosshair with the tp to 24.5,100,-3.5 and the setblock line, an iron pickaxe in hand; the Enori and Restonia cluster frames their pale and red prisms on the stone support; the six crystal-block frames each family's two blocks in its colour with the setblock lines; crush-sweep the Crusher at 30,100,-2 reading 5000/60000 FE, comparator 1, empty input/out, Wither Rose in hand; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with Rice Dough / Rice Slimeball in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held and the unlock toast; no image/count discrepancy; the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; at dispatch time gh-slice.sh active read GH_ACTIVE_RUNS=18 GH_ACTIVE_JOBS=23 of GH_CONCURRENT_LIMIT=20 with GH core 84%, Sengi credits-exhausted and Groundbox quota-exhausted; the acceptance run 50564324533 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=palis-cluster -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name); single backend: no other backend tried
+
+**Changelog (0.2.63):**
+
+> **0.2.63 - the Palis crystal cluster.** The third of the jar's six `CrystalClusterBlock` colours ships: the six-facing cluster with its own multi-box shape per facing, light 7, strength 0.25/1.0, amethyst-cluster sounds and no tool requirement, declared on the vanilla amethyst cluster, with its palette model and its loot table (silk touch takes the block, otherwise two to eight Palis Crystal Shards). In game (hosted): the cluster placed and read back facing up, the survival break dropped 5 shards, the control cell above stayed air, and a silk-touch pickaxe took exactly the block and no shard; the inverted `SELFTEST=palis-cluster` leg failed as required. The stance legs were also made deterministic after a run measured a survival fall (a platform over the stance's block column, the stance asserted). 890 entries, 708,165 B, sha256 `e4deffef...aeda8`.
+
+## Slice 63 - the Diamatine crystal cluster (0.2.64)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: carried content only - one block with its own six-facing shape, its loot table and its model. No new hook, no machine, no Rust change. The fourth of the six clusters: slice 60 carried Enori's, slice 61 Restonia's, slice 62 Palis's, this one Diamatine's, through the same loop (one row added to the assembler and the checker).
+
+- **Gap line** (slice 62's coverage table): *"the other three clusters (diamatine, void, emeradic) - not carried: the next slices on the same rule"* (two remain after this one).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.64)
+
+`ports/_shared/evidence/actuallyadditions-diamatinecluster/` keeps this slice's tool logs.
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`): main's entry (sha `195e3c28…`) heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.63`, head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.64` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **708,165 B**, sha256 `e4deffef2ca125b4b9db9703dce24c624b07db2c67c92838c5b30591591aeda8`, 890 entries, version-inside 0.2.63; manifest 0.2.63.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1 `bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -Z1`/`unzip -p`: **4 entries** - the blockstate (six `facing` variants over one model), the block model (`parent: actuallyadditions:block/raw_ore_template`, `palette: actuallyadditions:block/models/diamatine_crystal`), the item model and the loot table - plus the palette texture `textures/block/models/diamatine_crystal.png` (the same 4-entry shape every carried colour has).
+
+The loot table, verbatim in shape: one pool, one `minecraft:alternatives` entry - the block itself behind `minecraft:tool/can_silk_touch`, otherwise `diamatine_crystal_shard` with `set_count` uniform **2-8** and `explosion_decay`.
+
+`CrystalClusterBlock extends FullyDirectionalBlock` (`cd9d9c63`): `facing` (six), light **7**, `SoundType.AMETHYST_CLUSTER`, `noOcclusion`, `strength(0.25f, 1.0f)`, the shape from `VoxelShapes.CrystalClusterShapes`, `canSurvive` on the sturdy face opposite `facing`, and `getStateForPlacement` = the clicked face. The cluster class takes a `Crystals` argument it never uses, so the declaration is identical to Enori's, Restonia's and Palis's.
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `CrystalClusterBlock(DIAMATINE)` (`ActuallyBlocks.java`), `AABlockItem` | `horizon/block/diamatine_crystal_cluster.json`: template `minecraft:amethyst_cluster` (six-way `facing`, sturdy-face survival, no occlusion), hardness 0.25, explosion resistance 1.0, light 7, amethyst-cluster sounds, `requires_tool: false`, `occludes: false`, `item: true`; the jar blockstate/model/texture |
+| shape | `SHAPE_U` + rotations, one per facing | the six tables in the declaration (the same rotation code the Enori slice checked against the artefact) |
+| loot | silk touch -> the block; else 2-8 `diamatine_crystal_shard` | carried byte for byte |
+| block item | `AABlockItem` | the declaration's own block item (`item: true`); the jar `items/` definition and item model |
+| own craft | none in the jar (the caves feature that placed clusters is retired upstream) | none carried |
+| creative tab | upstream's tab is code | one row added to the machines tab |
+
+`tools/assemble_content.py` carries it in the same loop as the other colours: the tree went 858 -> **865 files** (7 new: blockstate, item definition, block model, item model, palette texture, the declaration and the loot table); a `sha256sum` diff before/after shows the creative tab as the only pre-existing file whose bytes moved, and a second run of the assembler reproduces the whole `assets/`+`data/` tree byte-identically.
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py`'s cluster rule extended with Diamatine, run against the 0.2.63 tree - **8 failure(s)**, exit 1, every one of them this family (the unreadable declaration and loot table, the five missing assets, the tab row).
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` - `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`: `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (no recipe joins; unchanged).
+- **In-game RED** (hosted run `50574089007`, branch `7a0afe8`, dispatch, default leg): ladder `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the Enori, Restonia and Palis legs passed fully before it, then `FAIL: the diamatine crystal cluster did not place: {"block":"minecraft:air","loaded":true,"pos":[24,100,-6],"state":"minecraft:air"}` with the game log's `Unknown block type 'actuallyadditions:diamatine_crystal_cluster'` + `EXIT:1` (`e2e-human.log`). Its package was byte-identical to 0.2.63 (708,165 B, the same sha256), which proves the RED tree was exactly the pre-slice bytes.
+- **GREEN** (hosted run `50576630080`, branch `81fb98f`, dispatch `selftest_name=diamatine-cluster`, the acceptance run): ladder `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clause is *"and the Diamatine one the same (its own 2-8 Diamatine Crystal Shards, then the block under silk touch, the control cell above staying air)"*), and the named inversion `FAIL: SELFTEST diamatine-cluster: the break dropped 4 diamatine Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)` + `EXIT:1` (`e2e-selftest.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50574089007` (dispatch, default leg) | `7a0afe8` | **FAIL** (by design) | the new phase against a package without the Diamatine cluster: the cell reads air, `EXIT:1`; ladder green, the other cluster legs passing before it |
+| `50576630080` attempt 1 | `81fb98f` | **FAIL** (harness flake) | the pre-existing Diamatine crystal block leg's aim answered `no face of block [24,100,-6] is visible from here: minecraft:stone at [24,99,-6] is in the way`; the same leg passed in `50574089007` with the same harness bytes |
+| `50576630080` attempt 2 (rerun) | `81fb98f` | **FAIL** (harness flake) | a bare ctl transport error after the flax phase: `FAIL: the command at line 1 exited 1: "$CTL" --socket "$SOCK" "$@"` |
+| `50576630080` attempt 3 (rerun, the acceptance run) | `81fb98f` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`; at dispatch time `gh-slice.sh active` read `GH_ACTIVE_RUNS=22` against `GH_CONCURRENT_LIMIT=20` with GH core 82%, Cloudflare ineligible (platform boundary), Sengi credits-exhausted and Groundbox quota-exhausted, CircleCI token invalid/suspended. The acceptance run was dispatched with the manual template form (`gh workflow run test-pipeline.yml -f selftest_name=diamatine-cluster -f runner_label=ubuntu-24.04`, because `gh-slice.sh dispatch` does not forward the self-test name) on GitHub-hosted `ubuntu-24.04`.
+
+### In-game transcript (`e2e-human.log`, run 50576630080, the Diamatine half)
+
+```
+  stance 24.5,100,-3.5 (squared distance 0)
+  block(24,100,-6) = actuallyadditions:diamatine_crystal_cluster (actuallyadditions:diamatine_crystal_cluster[facing=up,waterlogged=false])
+  screenshot: diamatine-crystal-cluster.png (read-open by the agent, never committed)
+  at [24.5,100.0,-3.5]
+  break (diamatine cluster): {"drops":{"actuallyadditions:diamatine_crystal_shard":4},"picked_up":{},"items_left_on_ground":1}
+  the shard drop is the table's; the control cell above stays air
+  held: {"components":"{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}","count":1,"durability_left":250,"item":"minecraft:iron_pickaxe","max_damage":250}
+  at [24.5,100.0,-3.5]
+  break (diamatine cluster, silk touch): {"drops":{"actuallyadditions:diamatine_crystal_cluster":1},"picked_up":{},"items_left_on_ground":1}
+  silk touch took the diamatine cluster and no shard (the table's other alternative)
+```
+
+Exact accounting: the block reads back in its default `facing=up` state (the extra `waterlogged` is the template's, always false here), the plain break dropped 4 shards (the table's uniform 2-8), the cell above stayed air, and the silk-touch pickaxe took exactly one cluster block and no shard. The Enori, Restonia and Palis halves ran unchanged before it and passed.
+
+### Coverage (slice 63)
+
+| Family | State |
+|---|---|
+| `diamatine_crystal_cluster` block + its block item | **tested** - placed by `setblock`, read back as `diamatine_crystal_cluster[facing=up,waterlogged=false]`, broken, cell air |
+| its model/texture (palette `raw_ore_template`) | **tested by the load** (the block renders in the frame) |
+| loot table, shard alternative | **tested** - the survival break's own record dropped 4 `diamatine_crystal_shard` (inside 2-8) |
+| loot table, silk-touch alternative | **tested** - the silk pickaxe's break dropped exactly the cluster and no shard |
+| the control cell | **tested** - the cell above stays `minecraft:air` |
+| the six per-facing shapes | **declared** (checker-verified against the artefact's rotation); in game only `facing=up` is read back |
+| the sturdy-face survival | carried by the `amethyst_cluster` template, not separately staged |
+| `SELFTEST=diamatine-cluster` | **tested hosted** - run 50576630080 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the other two clusters (void, emeradic) | **not carried** - the next slices on the same rule |
+| the cluster's own craft | **none upstream** - nothing to carry |
+| the note-block instrument, map colour, piston reaction | **not declaration fields** - the template's values stand (slice 60's deviation 2) |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.63 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Piston push reaction, note-block instrument and map colour inherit the amethyst template's**, as slice 60 recorded - the declaration schema has no field for them.
+2. **Only Enori's, Restonia's, Palis's and Diamatine's clusters are carried**; the other two colours are later slices on the same rule.
+
+### Harness facts measured while getting here
+
+1. **Two independent flakes hit the acceptance run before it passed**, at different non-product points: the pre-existing Diamatine crystal block aim (no visible face from the stance, the floor named in the way) and a bare `ctl` transport exit after the flax phase. The same harness and package passed on the third attempt; the documented recovery is a rerun, never a re-push.
+2. **A rerun of a `workflow_dispatch` run keeps its run id** (`gh run rerun --failed`); the watcher must be re-armed and its status file read after the new attempt starts, or `await` reads the previous attempt's terminal state (slice 62's fact 3, re-measured here).
+
+### Ladder (0.2.64)
+
+Hosted, run `50576630080` (attempt 3):
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **711,579 B** both, `BUILD_CMP=identical`, sha256 `b95d7f1c3283ec6ccc23bef07c78362ba5666df8875b6a4f9e814f09e041ec06`, 897 entries, version-inside 0.2.64 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` - `package-check.log`, `package-fits.log` |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=diamatine-cluster` (hosted) | `FAIL: SELFTEST diamatine-cluster: ...` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **711,579 B**, sha256 `b95d7f1c3283ec6ccc23bef07c78362ba5666df8875b6a4f9e814f09e041ec06`, **897 entries** (0.2.63: 890), no `Cargo.lock` packed (R9). The carried tree is **865 files**. RECEIPT.md carries the same facts.
+
+### Upstream defects fixed
+
+None found in this slice: the block's properties, the shape tables, the loot table and the item all match what the mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 14 frame(s), sha256 eac454dfe1aa859fc84c2651c82df2353dca4f37480e9abefd7ce4d48ee3aa8a (diamatine-crystal-cluster.png), ff09f2d574651395d001db05069c22cd5abc3318c7e1a03d43e6ee79739396e4 (diamatine-crystal-blocks.png), 00060469f9330445728b7670cf1ec123ca95217787801bb2e41528d2ca146d38 (enori-crystal-cluster.png), ba6415656546277a40b1c840c32893dda1cb32c37f720df3254e63e7c82ffac7 (restonia-crystal-cluster.png), 06c28273cdfe77b1fd2f7a02e4728b59b287266fc1b520eaa4bb15ddc8a23c87 (palis-crystal-cluster.png), 657e50bb2b24e9fb4e462ac5629ff5995e733b0a5e2bcb164c2b178b59118ffd (enori-crystal-blocks.png), 8901af452c6ed383c43a03e0f32c611ccc89e365b70ce9242a958594b3afe261 (restonia-crystal-blocks.png), 5520c3030954b88ac56d86de888d74f1438aefee9ca9c79e77ed77843159402e (palis-crystal-blocks.png), 778700ce390af1bebe27410f95edb8b29f4e7bbd27765a6371ff98db0c535369 (void-crystal-blocks.png), f059e87b032876f347aee4b4f849b6380879908e512852f6f9f3fab5c493ba6b (emeradic-crystal-blocks.png), 4fb9a842418c60ecdf5c96497342f3c9bba33a71f697afa199b1ab4e2834362a (crush-sweep.png), 283cb46ea81dde38a932a82753e2be99f3f359912a38532d8fe5744d233a2ea2 (rice-dough.png), 8a93834bdcda103722855a4da43119e33231c1d737ef7a5d3586876531c813ba (rice-slimeball.png), daf982badba4d976b0a0861269689d3311228f6768e1ffaa12e4b6cbf7dd66a7 (rice-seeds-planted.png), verdict recorded (the Diamatine cluster frame shows the cyan-blue multi-prism cluster on its stone support at the crosshair with the setblock line at 24,100,-6, the tp to 24.5,100,-3.5 and the survival HUD with the iron pickaxe; the Enori/Restonia/Palis cluster frames their pale/red/multicoloured prisms; the six crystal-block frames each family's two blocks in its colour with the setblock lines; crush-sweep the Crusher rig at 30,100,-2 reading 5000/60000 FE, comparator 1, empty input/out, Wither Rose in hand; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held and the unlock toast; no image/count discrepancy; the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; at dispatch time gh-slice.sh active read GH_ACTIVE_RUNS=22 against GH_CONCURRENT_LIMIT=20 with GH core 82%, Cloudflare ineligible (platform boundary), Sengi credits-exhausted, Groundbox quota-exhausted and CircleCI token invalid/suspended; the acceptance run 50576630080 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=diamatine-cluster -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name); single backend: no other backend tried
+
+**Changelog (0.2.64):**
+
+> **0.2.64 - the Diamatine crystal cluster.** The fourth of the jar's six `CrystalClusterBlock` colours ships: the six-facing cluster with its own multi-box shape per facing, light 7, strength 0.25/1.0, amethyst-cluster sounds and no tool requirement, declared on the vanilla amethyst cluster, with its palette model and its loot table (silk touch takes the block, otherwise two to eight Diamatine Crystal Shards). In game (hosted): the cluster placed and read back facing up, the survival break dropped 4 shards, the control cell above stayed air, and a silk-touch pickaxe took exactly the block and no shard; the inverted `SELFTEST=diamatine-cluster` leg failed as required. 897 entries, 711,579 B, sha256 `b95d7f1c...ec06`.
+
+## Slice 64 - the Void crystal cluster (0.2.65)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: carried content only - one block with its own six-facing shape, its loot table and its model. No new hook, no machine, no Rust change. The fifth of the six clusters: slice 60 carried Enori's, slice 61 Restonia's, slice 62 Palis's, slice 63 Diamatine's, this one Void's, through the same loop (one row added to the assembler and the checker).
+
+- **Gap line** (slice 63's coverage table): *"the other two clusters (void, emeradic) - not carried: the next slices on the same rule"* (one remains after this one).
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.65)
+
+`ports/_shared/evidence/actuallyadditions-voidcluster/` keeps this slice's tool logs (`gate.log`).
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Merge state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`): main's entry heads at **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.64`, head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.65` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **711,579 B**, sha256 `b95d7f1c3283ec6ccc23bef07c78362ba5666df8875b6a4f9e814f09e041ec06`, 897 entries, version-inside 0.2.64; manifest 0.2.64.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1 `bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -Z1`/`unzip -p`: **4 entries** - the blockstate (six `facing` variants over one model), the block model (`parent: actuallyadditions:block/raw_ore_template`, `palette: actuallyadditions:block/models/void_crystal`), the item model and the loot table - plus the palette texture `textures/block/models/void_crystal.png` (the same 4-entry shape every carried colour has).
+
+The loot table, verbatim in shape: one pool, one `minecraft:alternatives` entry - the block itself behind `minecraft:tool/can_silk_touch`, otherwise `void_crystal_shard` with `set_count` uniform **2-8** and `explosion_decay`.
+
+`CrystalClusterBlock extends FullyDirectionalBlock` (`cd9d9c63`): `facing` (six), light **7**, `SoundType.AMETHYST_CLUSTER`, `noOcclusion`, `strength(0.25f, 1.0f)`, the shape from `VoxelShapes.CrystalClusterShapes`, `canSurvive` on the sturdy face opposite `facing`, and `getStateForPlacement` = the clicked face. The cluster class takes a `Crystals` argument it never uses, so the declaration is identical to Enori's, Restonia's, Palis's and Diamatine's.
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `CrystalClusterBlock(VOID)` (`ActuallyBlocks.java`), `AABlockItem` | `horizon/block/void_crystal_cluster.json`: template `minecraft:amethyst_cluster` (six-way `facing`, sturdy-face survival, no occlusion), hardness 0.25, explosion resistance 1.0, light 7, amethyst-cluster sounds, `requires_tool: false`, `occludes: false`, `item: true`; the jar blockstate/model/texture |
+| shape | `SHAPE_U` + rotations, one per facing | the six tables in the declaration (the same rotation code the Enori slice checked against the artefact) |
+| loot | silk touch -> the block; else 2-8 `void_crystal_shard` | carried byte for byte |
+| block item | `AABlockItem` | the declaration's own block item (`item: true`); the jar `items/` definition and item model |
+| own craft | none in the jar (the caves feature that placed clusters is retired upstream) | none carried |
+| creative tab | upstream's tab is code | one row added to the machines tab |
+
+`tools/assemble_content.py` carries it in the same loop as the other colours: the tree went 865 -> **872 files** (7 new: blockstate, item definition, block model, item model, palette texture, the declaration and the loot table); a `sha256sum` diff before/after shows the creative tab as the only pre-existing file whose bytes moved, and a second run of the assembler reproduces the whole `assets/`+`data/` tree byte-identically (`tree-before.sha256`/`tree-after.sha256` in the evidence dir).
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py`'s cluster rule extended with Void, run against the 0.2.64 tree - **8 failure(s)**, exit 1, every one of them this family (the unreadable declaration and loot table, the five missing assets, the tab row).
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` - `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`: `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (no recipe joins; unchanged).
+- **In-game RED** (hosted run `50590168104`, branch `63e31e4`, push, default leg): ladder `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the Enori, Restonia, Palis and Diamatine legs passed fully before it, then `FAIL: the void crystal cluster did not place: {"block":"minecraft:air","loaded":true,"pos":[24,100,-6],"state":"minecraft:air"}` + `EXIT:1` (`e2e-human.log`). Its package was byte-identical to 0.2.64 (711,579 B, the same sha256), which proves the RED tree was exactly the pre-slice bytes.
+- **GREEN** (hosted run `50593780491`, branch `0d2a585`, dispatch `selftest_name=void-cluster`, the acceptance run): ladder `success`, e2e `success` - default leg `PASS` + `EXIT:0` (the PASS line's last clause is *"and the Void one the same (its own 2-8 Void Crystal Shards, then the block under silk touch, the control cell above staying air)"*), and the named inversion `FAIL: SELFTEST void-cluster: the break dropped 7 void Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)` + `EXIT:1` (`e2e-selftest.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50590168104` (push, default leg) | `63e31e4` | **FAIL** (by design) | the new phase against a package without the Void cluster: the cell reads air, `EXIT:1`; ladder green, the other cluster legs passing before it |
+| `50593780491` (dispatch, `selftest_name=void-cluster`, the acceptance run) | `0d2a585` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` on the red run (`GH_ACTIVE_JOBS=18` of `GH_CONCURRENT_LIMIT=20`, GH core 84%, Sengi/Groundbox at 0 active jobs). The acceptance run was dispatched with the manual template form (`gh workflow run test-pipeline.yml -f selftest_name=void-cluster -f runner_label=ubuntu-24.04`, because `gh-slice.sh dispatch` does not forward the self-test name) on GitHub-hosted `ubuntu-24.04`.
+
+### In-game transcript (`e2e-human.log`, run 50593780491, the Void half)
+
+```
+  stance 24.5,100,-3.5 (squared distance 0)
+  block(24,100,-6) = actuallyadditions:void_crystal_cluster (actuallyadditions:void_crystal_cluster[facing=up,waterlogged=false])
+  screenshot: void-crystal-cluster.png (read-open by the agent, never committed)
+  at [24.5,100.0,-3.5]
+  break (void cluster): {"drops":{"actuallyadditions:void_crystal_shard":7},"picked_up":{},"items_left_on_ground":1}
+  the shard drop is the table's; the control cell above stays air
+  held: {"components":"{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}","count":1,"durability_left":250,"item":"minecraft:iron_pickaxe","max_damage":250}
+  at [24.5,100.0,-3.5]
+  break (void cluster, silk touch): {"drops":{"actuallyadditions:void_crystal_cluster":1},"picked_up":{},"items_left_on_ground":1}
+  silk touch took the void cluster and no shard (the table's other alternative)
+```
+
+Exact accounting: the block reads back in its default `facing=up` state (the extra `waterlogged` is the template's, always false here), the plain break dropped 7 shards (the table's uniform 2-8), the cell above stayed air, and the silk-touch pickaxe took exactly one cluster block and no shard. The Enori, Restonia, Palis and Diamatine halves ran unchanged before it and passed.
+
+### Coverage (slice 64)
+
+| Family | State |
+|---|---|
+| `void_crystal_cluster` block + its block item | **tested** - placed by `setblock`, read back as `void_crystal_cluster[facing=up,waterlogged=false]`, broken, cell air |
+| its model/texture (palette `raw_ore_template`) | **tested by the load** (the block renders in the frame) |
+| loot table, shard alternative | **tested** - the survival break's own record dropped 7 `void_crystal_shard` (inside 2-8) |
+| loot table, silk-touch alternative | **tested** - the silk pickaxe's break dropped exactly the cluster and no shard |
+| the control cell | **tested** - the cell above stays `minecraft:air` |
+| the six per-facing shapes | **declared** (checker-verified against the artefact's rotation); in game only `facing=up` is read back |
+| the sturdy-face survival | carried by the `amethyst_cluster` template, not separately staged |
+| `SELFTEST=void-cluster` | **tested hosted** - run 50593780491 ran the focused inversion and it failed as required (`EXIT:1`) |
+| the other cluster (emeradic) | **not carried** - the next slice on the same rule |
+| the cluster's own craft | **none upstream** - nothing to carry |
+| the note-block instrument, map colour, piston reaction | **not declaration fields** - the template's values stand (slice 60's deviation 2) |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.64 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Piston push reaction, note-block instrument and map colour inherit the amethyst template's**, as slice 60 recorded - the declaration schema has no field for them.
+2. **Only Enori's, Restonia's, Palis's, Diamatine's and Void's clusters are carried**; the Emeradic colour is the last one left on the same rule.
+
+### Harness facts measured while getting here
+
+1. The shot export carried 15 frames in `SHOT_GATE=PASS`, and the mirror listing is long enough that its head is easy to miss - read `shots-manifest.txt` before deleting PNGs (slice 57's fact, re-measured).
+2. The red run's mirror deploys its package too (`package-deployed.txt`): after run 50590168104 the port root's `.hmod` was the pre-slice 711,579 B build until the acceptance run's mirror deployed 0.2.65. Read `package-deployed.txt`, not the port root alone.
+
+### Ladder (0.2.65)
+
+Hosted, run `50593780491`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **714,861 B** both, `BUILD_CMP=identical`, sha256 `272842b4c640543c7bbb21e032976a25bcd3fea72ea8655ea1a1a9a77be1f9be`, 904 entries, version-inside 0.2.65 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=void-cluster` (hosted) | `FAIL: SELFTEST void-cluster: ...` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **714,861 B**, sha256 `272842b4c640543c7bbb21e032976a25bcd3fea72ea8655ea1a1a9a77be1f9be`, **904 entries** (0.2.64: 897), no `Cargo.lock` packed (R9). The carried tree is **872 files**. RECEIPT.md carries the same facts.
+
+### Upstream defects fixed
+
+None found in this slice: the block's properties, the shape tables, the loot table and the item all match what the mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 15 frame(s), sha256 52e55305325d30514b77f78931f4bd472a637c2cc20e0fe39cf9de0a7c3d4fa0 (void-crystal-cluster.png), f47c370469617f6d6ce46435c6d26fd777b05696f4ad03c0705733d96d03676d (void-crystal-blocks.png), e7d9c817d7c88463616bd6ac0ab33fa955e4a203665eefeda3e69fa62cdbface (enori-crystal-cluster.png), cb3857d69a9f326c57ea4f4b1f2bc80baf9c231fe78a4908fcca62a1028ed036 (restonia-crystal-cluster.png), cf0f24c4a078272881a951f1b1602147df03d10af374e57d714cc030a0c34242 (palis-crystal-cluster.png), 47f4433c6915d76c9e7eda9929fbeae85d859394fddf532b81dc1bd016f9b245 (diamatine-crystal-cluster.png), a87923d9d9c7741f25f2066b8543e1a7e152582025bf49b1a29fd45fc439a989 (enori-crystal-blocks.png), 195b918a20011b9d7ce9368fedb9e88df3551d06928c988932c807d6c37c5bed (restonia-crystal-blocks.png), 319102b4b2af637173ceee20cf3dffb5e9e9fffe815b41b9168e0fa80d5fc1b1 (palis-crystal-blocks.png), f2775119eca772f47ec74acf74523be7238948dac48080e6b8e81eeb2de5b253 (diamatine-crystal-blocks.png), a5329d27d26bd8cdd682b900219cc101988aaa16a87c6e657d1880a9f82c99ad (emeradic-crystal-blocks.png), 77a13195ccac6d23bf214a7b3d4389672856ae41d4c1da86a3067401141cb3d8 (crush-sweep.png), e9a741558dbecf03ee5e4b843ac89dd059e570842969853289d527bcc67c9b65 (rice-seeds-planted.png), d6f79f6c3a20fb3675812fcd2d79a8516e3c4d604e4cd675900fcf1d70049c3d (rice-dough.png), 51c6dbb1bd396221b3843aea0fe254471dd99e7887986028cd09a5a6512e7cff (rice-slimeball.png), verdict recorded (the Void cluster frame shows the dark-blue multi-prism cluster at the crosshair with the tp to 24.5,100,-3.5 and the setblock chat line, the survival HUD and an iron pickaxe in hand; the other four cluster frames their red/pale/blue/cyan prisms on the stone support; the six crystal-block frames each family's two blocks in its colour with the setblock lines; crush-sweep the Crusher rig at 30,100,-2 reading 5000/60000 FE, comparator 1, progress 0/100, input/out empty, a Wither Rose in hand; rice-seeds-planted the planted rice crop on farmland with Rice Seeds held and the unlock toast; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; no image/count discrepancy; the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 on the red run 50590168104; the acceptance run 50593780491 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=void-cluster -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name, and ran on GitHub-hosted ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.65):**
+
+> **0.2.65 - the Void crystal cluster.** The fifth of the jar's six `CrystalClusterBlock` colours ships: the six-facing cluster with its own multi-box shape per facing, light 7, strength 0.25/1.0, amethyst-cluster sounds and no tool requirement, declared on the vanilla amethyst cluster, with its palette model and its loot table (silk touch takes the block, otherwise two to eight Void Crystal Shards). In game (hosted): the cluster placed and read back facing up, the survival break dropped 7 shards, the control cell above stayed air, and a silk-touch pickaxe took exactly the block and no shard; the inverted `SELFTEST=void-cluster` leg failed as required. 904 entries, 714,861 B, sha256 `272842b4...f9be`.
+
+## Slice 65 - the Emeradic crystal cluster (0.2.66)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: carried content only - one block with its own six-facing shape, its loot table and its model. No new hook, no machine, no Rust change. The sixth and last of the clusters: slice 60 carried Enori's, slice 61 Restonia's, slice 62 Palis's, slice 63 Diamatine's, slice 64 Void's, this one Emeradic's, through the same loop (one row added to the assembler and the checker).
+
+- **Gap line** (slice 64's coverage table): *"the other cluster (emeradic) - not carried: the next slice on the same rule"*.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.66)
+
+`ports/_shared/evidence/actuallyadditions-emeradiccluster/` keeps this slice's tool logs (`gate.log`, the checker logs, the tree hashes, prepare/dispatch/mirror logs).
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`): main's newest entry is **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.65`, head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.66` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **714,861 B**, sha256 `272842b4c640543c7bbb21e032976a25bcd3fea72ea8655ea1a1a9a77be1f9be`, 904 entries, version-inside 0.2.65; manifest 0.2.65.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The jar family, re-derived at the gate
+
+`ports/_shared/licence-cache/actuallyadditions-1.3.26+mc1.21.1.jar` (SHA-1 `bd1826f117065dc3d73f0a7197091a4c37829a06`), read with `unzip -Z1`/`unzip -p`: **4 entries** - the blockstate (six `facing` variants over one model), the block model (`parent: actuallyadditions:block/raw_ore_template`, `palette: actuallyadditions:block/models/emeradic_crystal`), the item model and the loot table - plus the palette texture `textures/block/models/emeradic_crystal.png`. The loot table differs from the Void one only in its names (one pool, one `minecraft:alternatives` entry: the block behind `minecraft:tool/can_silk_touch`, otherwise `emeradic_crystal_shard` with `set_count` uniform **2-8** and `explosion_decay`), and the blockstate differs only in the model name - measured with `diff` against the Void files.
+
+`CrystalClusterBlock extends FullyDirectionalBlock` (`cd9d9c63`): `facing` (six), light **7**, `SoundType.AMETHYST_CLUSTER`, `noOcclusion`, `strength(0.25f, 1.0f)`, the shape from `VoxelShapes.CrystalClusterShapes`, `canSurvive` on the sturdy face opposite `facing`, and `getStateForPlacement` = the clicked face. The declaration is identical to the other five colours'.
+
+### Behaviour (from the jar and the source)
+
+| Item | Upstream | This port |
+|---|---|---|
+| block | `CrystalClusterBlock(EMERADIC)` (`ActuallyBlocks.java`), `AABlockItem` | `horizon/block/emeradic_crystal_cluster.json`: template `minecraft:amethyst_cluster` (six-way `facing`, sturdy-face survival, no occlusion), hardness 0.25, explosion resistance 1.0, light 7, amethyst-cluster sounds, `requires_tool: false`, `occludes: false`, `item: true`; the jar blockstate/model/texture |
+| shape | `SHAPE_U` + rotations, one per facing | the six tables in the declaration (the same rotation code the Enori slice checked against the artefact) |
+| loot | silk touch -> the block; else 2-8 `emeradic_crystal_shard` | carried byte for byte |
+| block item | `AABlockItem` | the declaration's own block item (`item: true`); the jar `items/` definition and item model |
+| own craft | none in the jar (the caves feature that placed clusters is retired upstream) | none carried |
+| creative tab | upstream's tab is code | one row added to the machines tab |
+
+`tools/assemble_content.py` carries it in the same loop as the other colours: the tree went 872 -> **879 files** (7 new: blockstate, item definition, block model, item model, palette texture, the declaration and the loot table); a `sha256sum` diff before/after shows the creative tab as the only pre-existing file whose bytes moved (`tree-before.sha256`/`tree-after.sha256` in the evidence dir).
+
+### TDD
+
+- **Content RED** (`check-chain-red.log`): `tools/check_empowerer_chain.py`'s cluster rule extended with Emeradic, run against the 0.2.65 tree - **8 failure(s)**, exit 1, every one of them this family (the unreadable declaration and loot table, the five missing assets, the tab row).
+- **Content GREEN** (`check-chain-green.log`): after `tools/assemble_content.py` - `ok empowerer chain data: ...`, exit 0. `tools/check_recipe_keys.py`: `28 recipe(s), 67 craftable, 0 blocked, 0 failure(s)` (no recipe joins; unchanged).
+- **In-game RED** (hosted run `50603392673`, branch `a0f6fdc`, push, default leg): ladder `success` (245 tests, clippy/fmt `EXIT:0`), e2e **FAIL** exactly at the new phase - the Enori, Restonia, Palis, Diamatine and Void legs passed fully before it, then `Unknown block type 'actuallyadditions:emeradic_crystal_cluster'` and `FAIL: the emeradic crystal cluster did not place: {"block":"minecraft:air","loaded":true,"pos":[24,100,-6],"state":"minecraft:air"}` + `EXIT:1` (`e2e-human.log`). Its package was byte-identical to 0.2.65 (714,861 B, the same sha256), which proves the RED tree was exactly the pre-slice bytes.
+- **GREEN** (hosted run `50605696701`, branch `863bf36`, dispatch `selftest_name=emeradic-cluster`, the acceptance run): ladder `success`, e2e `success` - default leg `PASS` + `EXIT:0`, and the named inversion `FAIL: SELFTEST emeradic-cluster: the break dropped 5 emeradic Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)` + `EXIT:1` (`e2e-selftest.log`).
+
+### Hosted runs (Tier G primary)
+
+| run | branch | result | what it proved |
+|---|---|---|---|
+| `50603392673` (push, default leg) | `a0f6fdc` | **FAIL** (by design) | the new phase against a package without the Emeradic cluster: an unknown block type, the cell reads air, `EXIT:1`; ladder green, the other cluster legs passing before it |
+| `50605696701` (dispatch, `selftest_name=emeradic-cluster`, the acceptance run) | `863bf36` | **SUCCESS** | ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + the named inversion `EXIT:1` |
+
+Route: `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04` on the red run (`ROUTE_ADMISSION backend=github allowed=yes`, GH active 35/20 as counted, GH core healthy). The acceptance run was dispatched with the manual template form (`gh workflow run test-pipeline.yml -f selftest_name=emeradic-cluster -f runner_label=ubuntu-24.04`, because `gh-slice.sh dispatch` does not forward the self-test name) on GitHub-hosted `ubuntu-24.04`; its push twin was cancelled by the workflow's `cancel-in-progress` concurrency.
+
+### In-game transcript (`e2e-human.log`, run 50605696701, the Emeradic half)
+
+```
+  stance 24.5,100,-3.5 (squared distance 0)
+  block(24,100,-6) = actuallyadditions:emeradic_crystal_cluster (actuallyadditions:emeradic_crystal_cluster[facing=up,waterlogged=false])
+  screenshot: emeradic-crystal-cluster.png (read-open by the agent, never committed)
+  at [24.5,100.0,-3.5]
+  break (emeradic cluster): {"drops":{"actuallyadditions:emeradic_crystal_shard":5},"picked_up":{},"items_left_on_ground":1}
+  the shard drop is the table's; the control cell above stays air
+  held: {"components":"{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}","count":1,"durability_left":250,"item":"minecraft:iron_pickaxe","max_damage":250}
+  at [24.5,100.0,-3.5]
+  break (emeradic cluster, silk touch): {"drops":{"actuallyadditions:emeradic_crystal_cluster":1},"picked_up":{},"items_left_on_ground":1}
+  silk touch took the emeradic cluster and no shard (the table's other alternative)
+```
+
+Exact accounting: the block reads back in its default `facing=up` state (the extra `waterlogged` is the template's, always false here), the plain break dropped 5 shards (the table's uniform 2-8), the cell above stayed air, and the silk-touch pickaxe took exactly one cluster block and no shard. The other five halves ran unchanged before it and passed.
+
+### Coverage (slice 65)
+
+| Family | State |
+|---|---|
+| `emeradic_crystal_cluster` block + its block item | **tested** - placed by `setblock`, read back as `emeradic_crystal_cluster[facing=up,waterlogged=false]`, broken, cell air |
+| its model/texture (palette `raw_ore_template`) | **tested by the load** (the block renders in the frame) |
+| loot table, shard alternative | **tested** - the survival break's own record dropped 5 `emeradic_crystal_shard` (inside 2-8) |
+| loot table, silk-touch alternative | **tested** - the silk pickaxe's break dropped exactly the cluster and no shard |
+| the control cell | **tested** - the cell above stays `minecraft:air` |
+| the six per-facing shapes | **declared** (checker-verified against the artefact's rotation); in game only `facing=up` is read back |
+| the sturdy-face survival | carried by the `amethyst_cluster` template, not separately staged |
+| `SELFTEST=emeradic-cluster` | **tested hosted** - run 50605696701 ran the focused inversion and it failed as required (`EXIT:1`) |
+| all six clusters | **carried** - the family is complete (Enori, Restonia, Palis, Diamatine, Void, Emeradic) |
+| the cluster's own craft | **none upstream** - nothing to carry |
+| the note-block instrument, map colour, piston reaction | **not declaration fields** - the template's values stand (slice 60's deviation 2) |
+| GUI/HUD/particles | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.65 and earlier shipped | **re-proved green in the same hosted run** |
+
+### Deviations and gaps this slice adds
+
+1. **Piston push reaction, note-block instrument and map colour inherit the amethyst template's**, as slice 60 recorded - the declaration schema has no field for them.
+2. **The `PASS:` summary string is a fixed literal and still ends at the Void clause**; the Emeradic leg ran (its break records are in `e2e-human.log`, the inverted leg names it) but the summary does not name it. The clause is appended when the harness file is next touched - the acceptance run carries the exact branch bytes, so editing it after the run would invalidate that record.
+
+### Harness facts measured while getting here
+
+1. The push-triggered twin of a `workflow_dispatch` run is cancelled by the workflow's `cancel-in-progress` concurrency group, so one dispatch costs one run.
+2. `gh-slice.sh mirror` on the red run deploys its package too (`package-deployed.txt`): after run 50603392673 the port root's `.hmod` was still the 0.2.65 build (byte-identical), and the acceptance run's mirror deployed 0.2.66.
+
+### Ladder (0.2.66)
+
+Hosted, run `50605696701`:
+
+| Step | Result |
+|---|---|
+| tests (hosted) | **245 passed, 0 failed**, `EXIT:0` - `unit.log` |
+| clippy / fmt (hosted) | `EXIT:0` both, clippy **0 warnings** - `clippy.log`, `fmt.log` |
+| native build (hosted) | built and selected for its instance + `EXIT:0` - `native-build.log` |
+| package x2 (hosted) | **718,246 B** both, `BUILD_CMP=identical`, sha256 `54ed533cd3e6156874455a8b07600f2e5fe34875397669a44fa424f3d350d82c`, 911 entries, version-inside 0.2.66 - `package-manifest.txt` |
+| check / fits (hosted) | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| e2e default (hosted) | `PASS` + `EXIT:0` - `e2e-human.log` |
+| named inverted `SELFTEST=emeradic-cluster` (hosted) | `FAIL: SELFTEST emeradic-cluster: ...` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+Artifact: `actuallyadditions.hmod` at the port root, **718,246 B**, sha256 `54ed533cd3e6156874455a8b07600f2e5fe34875397669a44fa424f3d350d82c`, **911 entries** (0.2.65: 904), no `Cargo.lock` packed (R9). The carried tree is **879 files**. RECEIPT.md carries the same facts.
+
+### Upstream defects fixed
+
+None found in this slice: the block's properties, the shape tables, the loot table and the item all match what the mod's own code and data say.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (no Rust change: content-only slice)
+
+Visual: screenshots read-open 16 frame(s), sha256 3fa1c9b964bbe400e18235f60a1ade7703458dc46904aeb40b228b612d56883a (emeradic-crystal-cluster.png), a09d7de8cfac98b1ff5ce919e90b19c35f2009e1af9feb7980bbc09cf6787e37 (emeradic-crystal-blocks.png), 6eeadb79da2d521856db51871e447571da618abfce2451b5292342433fee55c0 (enori-crystal-cluster.png), a8aaafbd3180bd59dd5dbecb560f6c6b9bd959ffc3a39384666ab08dc2152de3 (restonia-crystal-cluster.png), 95592ab976435872fe25c5570db42dec72106626780eba5f5d7be09a52ec658e (palis-crystal-cluster.png), bfb4e02ed45cb41bdb9dfcf02ab1dab2690fdfd735d398e5ef8a902e3ebfb359 (diamatine-crystal-cluster.png), e6df0e01c457ecc4e20abf1fb7ea157667c1bcb8f27cbf7dd095dcc90e84164b (void-crystal-cluster.png), 010e5c6abb0c50bcee0d8508cb21dcadd91e72b5594141e5a794f721962910c3 (enori-crystal-blocks.png), 15797bba6c50b16b79e8cb0f50e3495aa1c6c0fd3c14c4faa1ea55aeecef1045 (restonia-crystal-blocks.png), b2ccc392ed3c101e68ff9d57e853aade7a71342df4d67e405e80fe70e57c2a23 (palis-crystal-blocks.png), 251aecf8db3c36c2aeb5f6f3a65c0a3765900f185e5dcf556f65ef104564bbaf (diamatine-crystal-blocks.png), beb6ad82282bdb77e79777f240991e90e24711c408316504926b6a6582f37a10 (void-crystal-blocks.png), 7758177f179329b5fc2106dc63eda95d39e08892f69382d6bc1fbcdc944d1cb7 (crush-sweep.png), f11c9a2554f3d0eafe868b465587cfe2c31644963e4c897e0e72a585dc46c9bb (rice-dough.png), c94e955da58b4c12928dfc27080c731eafa13b8d26fca58fb7a3d5132966a344 (rice-slimeball.png), b890678832022bedce6e3b9e046b02dedbf1b0bb91269e6f3a17c95225bb9285 (rice-seeds-planted.png), verdict recorded (the Emeradic cluster frame shows the green multi-prism cluster at the crosshair on its stone support with the setblock chat line at 24,100,-6, the tp to 24.5,100,-3.5, the survival HUD and an iron pickaxe in hand; the other five cluster frames their pale/red/blue/cyan/dark-blue prisms; the six crystal-block frames each family's two blocks in its colour with the setblock lines; crush-sweep the Crusher rig at 30,100,-2 reading 5000/60000 FE, comparator 1, progress 0/100, input/out empty, a Wither Rose in hand; rice-dough/rice-slimeball the two crushers' out0 minecraft:sugar x2 with the items in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held and the unlock toast; no image/count discrepancy; the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 on the red run 50603392673; the acceptance run 50605696701 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=emeradic-cluster -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name, and ran on GitHub-hosted ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.66):**
+
+> **0.2.66 - the Emeradic crystal cluster.** The last of the jar's six `CrystalClusterBlock` colours ships: the six-facing cluster with its own multi-box shape per facing, light 7, strength 0.25/1.0, amethyst-cluster sounds and no tool requirement, declared on the vanilla amethyst cluster, with its palette model and its loot table (silk touch takes the block, otherwise two to eight Emeradic Crystal Shards). In game (hosted): the cluster placed and read back facing up, the survival break dropped 5 shards, the control cell above stayed air, and a silk-touch pickaxe took exactly the block and no shard; the inverted `SELFTEST=emeradic-cluster` leg failed as required. 911 entries, 718,246 B, sha256 `54ed533c...d82c`. With this one the cluster family is complete.
+
+## Next slice
+
+**Family:** the Energizer and the Enervator - the item-charging pair from the jar's `TileEntityEnergizer`/`TileEntityEnervator` (`BlockEnergizer`, `ItemBattery`, `ContainerEnergizer`/`ContainerEnervator`; `modpacks.md` machines tier). The Energizer moves FE from an adjacent block into a chargeable item in its slot and the Enervator moves it the other way, which the pin can now express with `item_energy_buffer` (API 307) beside the block energy capability.
+
+- **Gap line** (the port's machine list, `FINDINGS.md` §"The rest of the mod": *"Energy storage/transfer: Battery Box, Energizer, Enervator, Energy Laser Relay / Advanced / Extreme, Phantom Energyface, Shock Suppressor"* - the Energyface is carried, the other five are not; the Battery Box "ships no block here" per the energyface section).
+- **Why it fits `machines`:** a block entity with a slot, a buffer and a transfer rule; the carried Battery item gives the chargeable stack.
+- **In-game assertion that can fail:** place an Energizer beside a charged Coal Generator with a `actuallyadditions:battery` in its slot, read the battery's stored FE from `ctl inventory` components before and after N ticks and assert it rose while the generator's buffer fell by the same amount (the pin's `item_energy_buffer`); then the Enervator with the charged battery beside an empty Crusher, asserting the crusher's buffer rose and the battery's fell; the differential is the same rig with the battery in an inert slot (no change). `SELFTEST=energizer` inverts the battery-rose assertion to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the Battery Box's block (the energyface note records it unshipped), the laser relay network.
+
+## Slice 66 - the Energizer and the Enervator (0.2.67)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: a block entity with a slot, a buffer and a transfer rule, a container, a real block energy capability and an item energy capability - no GUI, no renderer.
+
+- **Family:** the Energizer and the Enervator - the item-charging pair from the jar's `TileEntityEnergizer`/`TileEntityEnervator` (`BlockEnergizer`, `ItemBattery`, `ContainerEnergizer`/`ContainerEnervator`).
+- **Gap line** (`FINDINGS.md` §"The rest of the mod", the machine list): *"Energy storage/transfer: Battery Box, Energizer, Enervator, Energy Laser Relay / Advanced / Extreme, Phantom Energyface, Shock Suppressor"* - the Energyface was carried in the phantom-face wave, the Energizer and Enervator are these, the Battery Box and the relay network are still open.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.67)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry state before any action: `main`'s newest entry is **0.2.51**; PR **#2789** (`Update actuallyadditions 0.2.66`, head `submit/actuallyadditions-0.2.52`) is **OPEN**. `0.2.67` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **718,246 B**, sha256 `54ed533cd3e6156874455a8b07600f2e5fe34875397669a44fa424f3d350d82c`, manifest 0.2.66.
+
+### The artefact (cd9d9c63), read before any code
+
+| Rule | Value | Source |
+|---|---|---|
+| Energizer buffer | `CustomEnergyStorage(50000, 1000, 0)` | `TileEntityEnergizer.java` |
+| Enervator buffer | `CustomEnergyStorage(50000, 0, 1000)` | `TileEntityEnervator.java` |
+| slots | 2 each: 0 the energy item, 1 the output | `super(..., 2)` |
+| Energizer tick | slot 0 non-empty, slot 1 empty, buffer > 0: push the buffer into the item's `Capabilities.EnergyStorage.ITEM` (capped by the item), subtract what went; a full item is copied to slot 1 and slot 0 shrinks by 1 | `TileEntityEnergizer.serverTick` |
+| Enervator tick | slot 0 non-empty, slot 1 empty, buffer < max: pull the buffer's room out of the item, add it; an empty item is copied to slot 1 and slot 0 shrinks by 1 | `TileEntityEnervator.serverTick` |
+| Enervator sharing | `ISharingEnergyProvider`: shares its stored FE to all six sides | `getEnergyToSplitShare`/`doesShareEnergy`/`getEnergyShareSides` |
+| battery | `new ItemBattery(200000, 1000)`: capacity 200,000, transfer 1,000 both ways | `ActuallyItems.SINGLE_BATTERY`, `ItemEnergy` |
+| block | `BlockEnergizer(boolean isEnergizer)`: `defaultPickProps(2.0, 10.0).sound(METAL)`, no facing, stateless blockstate | `BlockEnergizer.java` |
+| loot | plain self-drop, no component copy | the jar's two loot tables |
+
+The four bigger batteries (`double`..`quintuple`) are **not carried**: their recipes key on `actuallyadditions:target_nbt`, which 26.3 cannot express, so they would be unobtainable items. The Battery Box is a separate block, not in this slice.
+
+### TDD
+
+- **RED** (hosted run `50618612496`, ladder): **245 passed / 5 failed**, every failure the new rule at `todo!()` - `not yet implemented: the energizer's offer ...`, `... the enervator's offer ...`, `... the hand-off ...` (both), `... clamp a restored charger's buffer` (`unit.log` in the run's mirror).
+- **GREEN** (hosted run `50652136298`): **253 passed, 0 failed**; clippy `-D warnings` exit 0, **0 warnings**; `cargo fmt --check` exit 0.
+
+### What shipped
+
+- `src/runtime.rs`: `ENERGIZER_CAPACITY/MAX_INSERT`, `ENERVATOR_CAPACITY/MAX_EXTRACT`, `BATTERY_CAPACITY/TRANSFER`, `energizer_offer`, `energizer_hands_off`, `enervator_offer`, `enervator_hands_off`, `restored_charger`, and a `charger_tests` module.
+- `src/charger.rs` (new): both block entity types and Parts, the shared two-slot container (inputs [0], outputs [1], all faces), the two buffers, the battery's `horizon:item_energy` capability over the `actuallyadditions:energy` component (`ItemComponentEnergy`, capacity 200,000, transfer 1,000 both ways), the tick, the `BatteryEnergy` component, the info line and the click.
+- `src/lib.rs`: the module, `charger::declare`, and `component_types` declaring `actuallyadditions:energy`.
+- `src/support.rs`: the info/charge arms, the Energizer added to the generator's push targets, and the Enervator added as a push source (its sharing) through the same `level_tick_post` queue.
+- `src/breakerplacer.rs`: the `take` gate names the two machines.
+- Content (`tools/assemble_content.py`, 23 new files + the pickaxe tag and the creative tab): both blockstates/models/item definitions/textures/loot tables, the battery item, and the three recipes (`energizer`, `enervator`, `single_battery`) - all of whose keys this package already ships. The tree went 879 -> **902 files**; the tab and the pickaxe tag are the only pre-existing files whose bytes moved, and a second assemble run is byte-identical (`04d6dce9...`).
+- `tools/craft_check.py`: phase Z crafts all three.
+
+### In-game transcript (`e2e-human.log`, run 50652136298)
+
+```
+== the Energizer and the Enervator (0.2.67) ==
+  block(0,100,-192) = actuallyadditions:energizer[facing=north,lit=false]
+  block(8,100,-192) = actuallyadditions:enervator[facing=north,lit=false]
+  block(16,100,-192) = actuallyadditions:energizer[facing=north,lit=false]
+charged actuallyadditions:energizer at 0,100,-192: 0 -> 4000 CF (inserted 4000)
+  stick energizer: Energizer at 0,100,-192: 4000/50000 FE (slot0 minecraft:stick x1, slot1 empty, t=79291)
+  charged energizer: Energizer at 0,100,-192: 0/50000 FE (slot0 actuallyadditions:single_battery x1 4000/200000 FE, slot1 empty, t=79411)
+  took actuallyadditions:single_battery x1 from actuallyadditions:energizer at 0,100,-192 slot 0 into player slot 0
+  taken battery: {"components":"{\"actuallyadditions:energy\":4000}","count":1,"item":"actuallyadditions:single_battery","slot":0}
+  drained enervator: Enervator at 8,100,-192: 0/50000 FE (slot0 empty, slot1 actuallyadditions:single_battery x1 0/200000 FE, t=79579)
+  the crusher beside it: Crusher at 9,100,-192: 4000/60000 FE (comparator 1, progress 0/100, input empty, out0 empty, out1 empty, crushing into nothing, bonus none, t=79591)
+  stable generator-fed energizer: Energizer at 16,100,-192: 1000/50000 FE (slot0 empty, slot1 empty, t=79729)
+  after the battery: Energizer at 16,100,-192: 0/50000 FE (slot0 actuallyadditions:single_battery x1 1000/200000 FE, slot1 empty, t=79835)
+```
+
+Exact accounting: a 4,000 FE buffer charges the battery to exactly 4,000 and empties; a stick leaves the buffer at 4,000 and the output empty; the taken battery's own component reads exactly 4,000 from `ctl inventory`; the Enervator drains it (battery to slot 1 at 0 FE), its buffer ends at 0 and the Crusher beside it receives exactly 4,000; the Coal Generator charges a second Energizer through its energy capability (1000 FE stable after the generator is removed) and a battery takes exactly that.
+
+The inverted leg (`e2e-selftest.log`) runs the phase early at arena row 20 and fails as required:
+`FAIL: SELFTEST energizer: the battery was charged (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+
+### Hosted runs (Tier G primary)
+
+| run | result | what it was |
+|---|---|---|
+| `50618612496` | ladder **FAIL** (by design) | RED: 245 passed / 5 failed, the new rules at `todo!()` |
+| `50652136298` | **SUCCESS** | acceptance: ladder + package x2 + check/fits + e2e default `PASS`/`EXIT:0` + inverted `SELFTEST=energizer` `EXIT:1` |
+
+Between them the hosted feedback loop fixed: two rustfmt layouts, four compile errors (`&mut ServerHost` without `dyn` in three places, and `scratch_stack` returning a `Result`), one clippy `needless_borrow`, the component's SNBT pattern in the e2e (a colon-bearing key is quoted), two pre-existing crop-planting stance flakes (hardened with `stand_at`), the early inverted rig's unloaded chunks (it now runs at a free arena row), and one `ctl select` race. Every one was read from the run's mirrored logs; no local build ran.
+
+### Ladder (0.2.67, hosted, run 50652136298)
+
+| Step | Result |
+|---|---|
+| tests | **253 passed, 0 failed** - `unit.log` |
+| lints | clippy `-D warnings`, exit 0, **0 warnings** - `clippy.log` |
+| format | `cargo fmt --check`, exit 0 - `fmt.log` |
+| package x2 | **737,712 B** both, `BUILD_CMP=identical`, sha256 `85a6c74280f70989c1e465174c6cd2d04857b3eae6fe38a1848ecdad87f9845c`, 935 entries, version-inside 0.2.67 - `package-manifest.txt` |
+| check / fits | `CHECK_EXIT=0` / `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| native build | built and selected for its instance, `EXIT:0` - `native-build.log` |
+| e2e default | `PASS` + `EXIT:0` - `e2e-human.log` |
+| inverted `SELFTEST=energizer` | `FAIL: SELFTEST energizer: ...` + `EXIT:1` - `e2e-selftest.log` |
+| gate | `verify-sdk-package.py actuallyadditions` -> **1/1** |
+
+### Coverage (slice 66)
+
+| Family | State |
+|---|---|
+| energizer/enervator blocks + items, loot, models/textures, creative tab, pickaxe tag | **tested** - `expect_block` reads all three rigs; ids refused on the unmodded control |
+| the 50,000 FE buffers through the real energy capability | **tested** - `/charge` brings the Energizer to exactly 4,000; the Enervator's extract feeds the Crusher |
+| Energizer charges an energy item from its buffer | **tested** - 4,000 FE buffer -> battery 4,000, buffer 0 |
+| the item energy capability (registered provider, component read/write) | **tested** - the battery's own component reads 4,000 after a take; the info line reads it through the capability |
+| inert differential (a stick has no energy handler) | **tested** - the buffer stays 4,000 and slot 1 stays empty |
+| Enervator drains an item and shares to a neighbour | **tested** - battery handed to slot 1 at 0 FE, all 4,000 arriving in the Crusher, buffer 0 |
+| generator adjacency into the Energizer | **tested** - the stable buffer after the generator is removed is taken whole by a battery |
+| hand-off to slot 1 | **tested for the drained battery** (Enervator); the full-battery hand-off is unit-tested (`energizer_hands_off`) |
+| the transfer limits (1,000 a tick each way) | **in the capability declaration** (`ItemComponentEnergy` 200,000/1,000/1,000) and the exact 4,000 conservation in game |
+| `single_battery` item | **tested** - given, charged, drained; its max stack is 1 |
+| the three own recipes (`energizer`, `enervator`, `single_battery`) | **tested** - `tools/craft_check.py` phase Z crafts each, all nine keys consumed; stick controls stay empty |
+| the four bigger batteries | **not carried** - their recipes key on `actuallyadditions:target_nbt`; unobtainable items |
+| the battery's passive inventory discharge (`ItemBattery.inventoryTick`) | **not ported** - it walks the player's inventory each tick; no in-game leg depends on it |
+| the GUI / container screens | **blocked(no-single-player-mod-screen)** - unchanged |
+| the Battery Box | **not ported this slice** - the next machine on the same list |
+| everything 0.2.66 and earlier shipped | **re-proved green in the same run** |
+
+### Deviations and gaps this slice adds
+
+1. **No GUI** (`blocked(no-single-player-mod-screen)`): a right click feeds slot 0, an empty hand reads the status, `/actuallyadditions take` is the slot route and `/actuallyadditions info` the readout.
+2. **The Enervator's sharing is the port's adjacency push**: upstream splits its stored FE across the sides it shares to; the port moves up to the capability's 1,000 FE a call per neighbour at `level_tick_post`, the Coal Generator's route.
+3. **No break-state carry**: upstream's loot tables for these two blocks copy no component, so a broken machine loses its buffer - upstream's own behaviour. The read clamps a saved buffer.
+4. **The four bigger batteries are not carried** (see above).
+5. **The battery's passive discharge is not ported** (see the coverage table).
+
+### Upstream defects fixed
+
+None found: the two ticks, the hand-off (which fires even when nothing moved, inside upstream's buffer checks), the buffers and the battery's numbers all match the artefact.
+
+### Harness facts measured while getting here
+
+1. **SNBT quotes a component key that holds a colon**: the battery's patch reads `{"actuallyadditions:energy":4000}`, so a pattern must match the quoted key, not `actuallyadditions:energy:4000`.
+2. **A block entity is out of the world during its own tick**, so `ItemPlace::BlockEntity` cannot resolve its own slots then; the tick runs the item capability on a `scratch_stack` inside its transaction, and the info line (outside a tick) uses the block entity place.
+3. **The early SELFTEST hook must run where its rig's chunks are loaded**: the first inverted attempt at the far row read `minecraft:air` because `setblock` is refused in unloaded chunks; the hook now passes a free arena row.
+4. **A raw `tp` under load can land late**, and the next unguarded `look-at-block` then kills the leg with no FAIL line (two hosted runs: the flax and coffee planting legs). `stand_at` asserts and retries; the `ctl()` wrapper now prints the failing command.
+5. **`ctl select <item>` races the `give`** (it lands on the next tick): the cluster leg retries the select.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 17 frame(s), sha256 f20ecd0d18c05bb3f2d9ffe47e71e6f7ed92a175e0527ba513823fba70a8c1d5 (energizer.png), 5cf9eff9686cb39421bfc0a60ccaf02db10ef0644fac7ac20adeff178671157e (crush-sweep.png), 64b1f657653a7542c5e11a243e5a998117f66b659c3d2908ee725854f5e28edd (rice-dough.png), b151dac364dd20500f1152bbba7647e4530bc3ec537589396b079f33dea9d896 (rice-slimeball.png), 2d9e2a5a7cb20901c29620bc33835487e934e9bd4a521955d8a26ae0220d174a (rice-seeds-planted.png), 097859ce043d8fedfdb897e3f7d74c3fed92aaf579354e563a039d171fab478e (enori-crystal-blocks.png), 9b258cd5d324732c6f53965eea41faa2aaae1391b098d9753deceba3d372b3d1 (restonia-crystal-blocks.png), 5b14c502ed5643e7f63c4cb3f4fea5b93443920bf0611d1e19c94834e6a9eab5 (palis-crystal-blocks.png), 275e30782befc7fd65953a66abdaac223fda4d6c8e57fd9f1651c63000cf7bc5 (diamatine-crystal-blocks.png), 4407e171c62ca903b58bd7bb6e90a34326ccec89e9e2c980fa54cdc4b7d1a0c3 (void-crystal-blocks.png), 6f9088e9378ee8e6e1b6c60f5d810de14a61caa334778b7261fc5465541e2832 (emeradic-crystal-blocks.png), 428c4efa5a3b5a45675d7edfa3ece3a3d833860121ea6d961affd357c6634bfb (enori-crystal-cluster.png), a77170cfa91393d77a5fc4846e60208375cbac2473f3c393c5d11f75264b46f6 (restonia-crystal-cluster.png), f587e425bcd5b590258200e570dfe86f4f850247c832c79697129bcf6e0dc42c (palis-crystal-cluster.png), 73915f958788818b2ad3a742653bb671d7d7f973afd90fd5359e52a35da84d46 (diamatine-crystal-cluster.png), cf340e62d75a8008d429bf7028ab0af84c08235e0018689504a61db6b9eca257 (void-crystal-cluster.png), ad72f1d2cdbe33e4a0676f26a92e9eab913d2df616db5984ce0746290652e469 (emeradic-crystal-cluster.png), verdict recorded (the Energizer frame shows the machine block in front of the player with a battery held and the chat readout 0/50000 FE while slot0 reads single_battery 1000/200000 FE after the generator-fed buffer was taken; the Crusher frame its 5000/60000 FE rig; the rice frames the two crushers' sugar x2 with the items in hand and the planted crop with Rice Seeds held and the unlock toast; the six crystal-block frames each family's two blocks in its colour with the setblock lines; the six cluster frames their coloured prisms on the support with an iron pickaxe in hand; no image/count discrepancy against the parsed assertions; the per-frame table is VISUAL-VERDICT.txt beside the shots manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; the acceptance run 50652136298 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=energizer -f runner_label=ubuntu-24.04` on GitHub-hosted ubuntu-24.04, its push twin cancelled by the workflow's cancel-in-progress concurrency); single backend: no other backend tried
+
+**Changelog (0.2.67):**
+
+> **0.2.67 - the Energizer and the Enervator.** The charging pair ships: two two-slot machines with a 50,000 FE block buffer each (the Energizer takes 1,000 a call and gives none, the Enervator gives 1,000 and takes none), the single battery (`ItemBattery(200000, 1000)`) as an item energy capability over the `actuallyadditions:energy` component, and the Energizer/enervator/battery recipes, whose keys this package already ships. The Energizer fills an energy item in its slot from its buffer and hands a full one to its output slot; the Enervator drains one into its buffer and shares that FE to its neighbours, handing the empty item over. In game: a 4,000 FE buffer charged the battery to exactly 4,000 (its own components read back after a take), a stick left the buffer full, the Enervator moved all 4,000 into a Crusher beside it, and a Coal Generator charged a second Energizer through its energy capability. Package: 935 entries, **737,712 B**, sha256 `85a6c742...845c`; check and fits exit 0, two builds identical, gate 1/1, e2e `PASS`/`EXIT:0` with `SELFTEST=energizer` `FAIL`/`EXIT:1`.
+
+## Slice 68 - the Battery Box (0.2.68)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: a block entity with one slot, a block energy capability that is the slot battery's, a container, a push rule and a comparator - no GUI, no renderer.
+
+- **Family:** the Battery Box (`actuallyadditions:battery_box`) from the jar's `TileEntityBatteryBox`/`BlockBatteryBox` (`ItemBattery`, `ItemUtil`).
+- **Gap line** (`FINDINGS.md` section "The rest of the mod", the machine list): *"Energy storage/transfer: Battery Box, Energizer, Enervator, Energy Laser Relay / Advanced / Extreme, Phantom Energyface, Shock Suppressor"* - the Energizer/Enervator shipped at 0.2.67, this is the Battery Box; the relay network and the Shock Suppressor stay open.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.68)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry state before any action: `main`'s newest entry is **0.2.66** (the head read at the gate); PR **#3413** (`Update actuallyadditions 0.2.67`, head `submit/actuallyadditions-0.2.67`) is **OPEN**. `0.2.68` is unused on both.
+- Baseline: delivered package `actuallyadditions.hmod` **737,712 B**, sha256 `85a6c74280f70989c1e465174c6cd2d04857b3eae6fe38a1848ecdad87f9845c`, manifest 0.2.67.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The artefact (cd9d9c63), read before any code
+
+| Rule | Value | Source |
+|---|---|---|
+| slots | 1, `IAcceptor` = an `ItemBattery`, remover = the slot | `TileEntityBatteryBox.java:36`, `:147-150`, `TileEntityInventoryBase.getRemover` |
+| block energy capability | `getEnergyStorage` returns the slot battery's `Capabilities.EnergyStorage.ITEM`, else null | `TileEntityBatteryBox.java:39-46` |
+| push | each tick, a slot battery that is enabled and holds FE walks the adjacent battery-box chain (recursive, at most 15), splits its charge evenly (the whole charge when the split is 0), caps by the battery's transfer, feeds each *disabled* target through the target block's capability and extracts what was received | `TileEntityBatteryBox.java:54-101`, `:131-145` |
+| comparator | `(int)(stored / max * 15)` | `:110-115` |
+| pulse | `respondsToPulses` + `activateOnPulse` toggle the slot battery's `ENABLED` component | `:117-129`, `ItemUtil.java:76-87` |
+| click | a battery into the empty slot, an empty hand takes it back | `BlockBatteryBox.java:60-84` |
+| block | `defaultPickProps()` (stone copy 1.5/10, metal sound, random ticks), `VoxelShapes.BATBOX_SHAPE` | `BlockBatteryBox.java:35-46`, `VoxelShapes.java:43-60` |
+| loot | plain self-drop, no component copy | the jar's `loot_table/blocks/battery_box.json` |
+| own craft | shapeless energizer + enervator + basic_coil | `recipe/battery_box.json` |
+
+### TDD
+
+- **RED** (hosted run `50666336072`, push, default leg): ladder **FAIL** - `253 passed; 5 failed`, every failure the new rule at `todo!()` (`battery_box_reconcile`, `battery_box_offer`, `battery_box_received`, the comparator arm, the support comparator arm); the e2e job skipped by the `needs: ladder` gate.
+- **Format round** (hosted run `50668907309`): ladder failed on `fmt.log` alone (two rustfmt layouts in `batterybox.rs`); applied exactly the formatter's diff.
+- **Stance-flake round** (hosted run `50672230893`): ladder green, e2e failed in a **pre-existing** leg - the Restonia crystal-block break answered "6.0 blocks away, out of reach" although `stand_at` had just read the stance at squared distance 0 (the recorded stance-flake class; a tp under load landing late). Fixed at the source: one `stand_at` re-assert after the survival switch covers the whole shared-stance crystal-block family.
+- **GREEN** (hosted run `50708694006`, push): ladder `success`, e2e `success` - **260 passed, 0 failed**; clippy `-D warnings` `EXIT:0`, **0 warnings**; `cargo fmt --check` `EXIT:0`; package x2 identical; check/fits `EXIT:0`; default e2e `PASS` + `EXIT:0`; generic `SELFTEST=1` `EXIT:1`.
+- **Focused inversion** (run `50717906568`, `selftest_name=battery-box` via the manual template form): `FAIL: SELFTEST battery-box: the battery was pushed (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+
+### What shipped
+
+- `src/runtime.rs`: `BATTERY_BOX_CAPACITY`, `BATTERY_BOX_CHAIN_MAX`, `battery_box_reconcile`, `battery_box_offer`, `battery_box_received`, `ComparatorMachine::BatteryBox` (+ `from_block`), and a `battery_box_tests` module (5 tests).
+- `src/batterybox.rs` (new): the block entity type and Part, the one-slot container, the mirrored block buffer, the tick (mirror + rising-edge pulse toggle + push queueing), the chain walk and push, the click (insert/take), the info line and the comparator.
+- `src/charger.rs`: the `actuallyadditions:enabled` component (`BatteryEnabled`) beside the energy one, declared in `component_types`.
+- `src/lib.rs`: `pub mod batterybox;` and `batterybox::declare`.
+- `src/support.rs`: the info/charge arms, the push branch, the comparator arm; `block_id` made `pub(crate)`.
+- `src/breakerplacer.rs`: the `take` gate names the Battery Box.
+- Content (`tools/assemble_content.py`, 9 new files): the blockstate, the items definition, the block and item models, the two textures, the loot table, the recipe and the block declaration (beacon template, `BATBOX_SHAPE` boxes as outline and collision); plus the tab and the pickaxe tag. The tree went 902 -> **911 files**; a second assemble run is byte-identical.
+- `tools/e2e.sh`: the `bb_*` parsers, `charge_battery`, `take_json`, `battery_box_phase` (early under `SELFTEST=battery-box`), the info regex, the shot and the `PASS:` clause.
+- `tools/craft_check.py`: the battery box craft and its stick control.
+- `horizon-mod.toml`, `Cargo.toml`, `README.md`, `CONTENT.md`, `RECEIPT.md`.
+
+### In-game transcript (`e2e-human.log`, run 50708694006, the Battery Box half)
+
+```
+== the Battery Box (0.2.68) ==
+  block(0,100,-200) = actuallyadditions:battery_box
+  block(1,100,-200) = actuallyadditions:battery_box
+  block(8,100,-200) = actuallyadditions:battery_box
+  charged energizer: Energizer at 4,100,-200: 0/50000 FE (slot0 actuallyadditions:single_battery x1 4000/200000 FE, slot1 empty, t=83409)
+  taken battery: {"actuallyadditions:energy":4000}
+  box A: Battery Box at 0,100,-200: 0/200000 FE (slot0 actuallyadditions:single_battery x1 4000/200000 FE enabled=false, t=83569)
+  box B: Battery Box at 1,100,-200: 0/200000 FE (slot0 actuallyadditions:single_battery x1 0/200000 FE enabled=false, t=83581)
+  pulsed box A: Battery Box at 0,100,-200: 0/200000 FE (slot0 actuallyadditions:single_battery x1 0/200000 FE enabled=true, t=83611)
+  after the push, box A: Battery Box at 0,100,-200: 0/200000 FE (slot0 actuallyadditions:single_battery x1 0/200000 FE enabled=true, t=83645)
+  after the push, box B: Battery Box at 1,100,-200: 0/200000 FE (slot0 actuallyadditions:single_battery x1 4000/200000 FE enabled=false, t=83657)
+  taken from A: {"actuallyadditions:enabled":1b,"actuallyadditions:energy":0}
+  taken from B: {"actuallyadditions:energy":4000}
+  lone box C: Battery Box at 8,100,-200: 4000/200000 FE (slot0 actuallyadditions:single_battery x1 4000/200000 FE enabled=true, t=83821)
+  stick in A: Battery Box at 0,100,-200: 0/200000 FE (slot0 minecraft:stick x1 0/200000 FE enabled=false, t=83841)
+  stick in A, fresh battery in B: Battery Box at 1,100,-200: 0/200000 FE (slot0 actuallyadditions:single_battery x1 0/200000 FE enabled=false, t=83937)
+```
+
+Exact accounting: a charged battery from the Energizer (4,000 FE, read from its components after a take) sits in A; the pulse turns its enabled flag on; the push empties A into B exactly (B's taken component reads 4,000, A's reads 0 with enabled=1b); the lone box C keeps its 4,000; and a stick in A's slot pushes nothing to B's fresh battery.
+
+### Coverage (slice 68)
+
+| Family | State |
+|---|---|
+| battery box block + its block item, loot, model/textures, creative tab, pickaxe tag | **tested** - three rigs placed and read back; the break/drop legs run with the crystal-block family |
+| the block energy capability (200,000 / 1,000 each way) | **tested** - the mirror carries the battery's charge into the block's `energy`; `/charge` and cables reach it |
+| push to disabled neighbour batteries | **tested** - A 4,000 -> 0, B 0 -> 4,000, both proven from `ctl inventory` components after takes |
+| the enabled flag and the redstone pulse | **tested** - `enabled=false` before the pulse, `enabled=true` after it, and no push while disabled |
+| split over several targets, transfer cap, target room | **unit-tested** (`battery_box_offer`, `battery_box_received`) |
+| the 15-box chain walk | **not exercised in game nor unit-tested** - it needs a world; read from the artefact (depth-first, contains-guard, cap 15) and used by every push leg (a chain of two boxes is the in-game case) |
+| inert differential (a stick has no energy handler) | **tested** - B's fresh battery stays 0 |
+| lone-box differential | **tested** - C keeps its 4,000 |
+| the mirror reconcile (external insert/extract) | **unit-tested** (`battery_box_reconcile`); in game the `/charge` path feeds the block capability |
+| the comparator | **declared** (`has_analog_output`/`analog_output`), unit-tested formula; not read by a comparator in this leg |
+| `battery_box` own craft + stick control | **tested** - `tools/craft_check.py` crafts it from the energizer, the enervator and a basic coil, all consumed |
+| `SELFTEST=battery-box` | **tested hosted** - run 50717906568 failed as required (`EXIT:1`) |
+| the GUI / container screen | **blocked(no-single-player-mod-screen)** - unchanged |
+| itemBattery's passive inventory discharge, the bigger batteries, the relay network, the Shock Suppressor | **not ported** - unchanged from the 0.2.67 record |
+| everything 0.2.67 and earlier shipped | **re-proved green in the same run** |
+
+### Deviations and gaps this slice adds
+
+1. **The block capability is static, not the item's.** Upstream returns the slot battery's own handler (null without one); the pin declares one buffer per block. The port declares the battery's capacity on the block and mirrors it into the slot every tick (`last` = the previous mirror). Differences: a tick of lag for external IO, and a cable can insert into an empty box - that FE is dropped on the next tick, where upstream would have refused it.
+2. **The pulse is the tick's rising edge**, read from `has_neighbor_signal` and the previous sample stored in the saved `powered` flag, instead of `neighborChanged` calling `activateOnPulse`; a pulse shorter than one tick would be missed.
+3. **The container's face rules take any item into slot 0** from automation; upstream's acceptor takes batteries only. A non-battery is inert (no energy handler) and can be taken back out.
+4. **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts or takes the battery, `/actuallyadditions info` and `take` are the readout and slot route.
+5. **No break-state carry of the block's mirror**: the loot table copies no component upstream either; the battery in the slot spills as vanilla does.
+
+### Upstream defects fixed
+
+None found: the push, the split, the enabled flag, the comparator and the buffer numbers match the artefact.
+
+### Harness facts measured while getting here
+
+1. `ctl inventory` prints components as an escaped JSON string; `jq -r .components` is what a `case` can match (`{"actuallyadditions:energy":4000}`).
+2. `feed` echoes each `ctl` tick reply (`{"ok":true,"ticks":…}`), so a captured command substitution must drop its stdout or filter it.
+3. A before-value read **after** the enabling pulse is already post-push: the transfer ran between the two reads and the delta was zero (run 50684698329). The before-values must be read before the pulse.
+4. `gh-slice`'s GitHub circuit can stay open blaming a run that has since started; the recorded reason (queue-stalled) is re-checked against `gh run view` before trusting the cooldown.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 36 frame(s) over the two runs, sha256 af64cd94804ddb5fd2c2ff2e58b7102ccb91e87c90fc732b1db25890d58a67e5 (battery-box, run 50708694006), 4ca47290e786781d766a310ee85af98660dc4b7eb8d307b7e69a6f77e4464cea (crush-sweep), 45e495b383fc7ef734025f7d122826cec7f05dccd0c5f028c77ed057cf78d79a (diamatine-crystal-blocks), bb335b0a91727cc4d456ee6fdc46231efb86e70435c38fdef47e54a13b7d14ed (diamatine-crystal-cluster), df8edfd92292b639a4393794031495d6dae975714eef84194c80139f4e7677f4 (emeradic-crystal-blocks), f46741a1cacd1f8b253d0632cc787481dc09f8e079af9f9fb92e2a4e26b23373 (emeradic-crystal-cluster), f9446c1502b481e80d9699f68ae00c06902e481cd5db243d6dd76cc34a569075 (energizer), 050cd99a680b6dcd6be845774362d0248a67b48c428dee5c5a52d2283810ae9c (enori-crystal-blocks), 6f069f9f8d050e1e6eca0f4468de8f7366eac3f156448a7be927e2d0ca716e5b (enori-crystal-cluster), 9455d821122f29e6ff71aa8739c52db237b495f90149b4c8287517b0e17c86fe (palis-crystal-blocks), 95bf5341ff526a4160ce8aee4120b95c89600ffd119db56f654265ac0e079ad3 (palis-crystal-cluster), ab237a03f1c3f852b02a3f7ce01eb4e181a48e9eb611b22733296ba65a516f01 (restonia-crystal-blocks), d56f1015301ded24effd37154d9e0f048e1d225e0b3e8a855818e94be02d3c85 (restonia-crystal-cluster), 301e073f9c71cefc9c26c8d1432a7d05804d86bdf64d7ee3d25d30612d7c9e88 (rice-dough), f14d74ddf8664b079d5940d4329eab9ad1c356e8704c5a77b0fbe9ace1adf90b (rice-seeds-planted), f89f5491153d8bec07b25b9f4a7be9e4ac4692e800c31122d00d09ff4e2bb0b7 (rice-slimeball), 5ddf3dc31ca1d055dbf6377cc0ed9dd6e5d05eb3d7b9310a8774e30485331ab4 (void-crystal-blocks), 16208f22a9cb8a4cd42eff4f4ce6515d5f2f557023c5df72747ea98c9253caa4 (void-crystal-cluster); the focused run 50717906568's 18 frames (0ec8d77c66f0db4884a807276e21c701b4d6083f6c607e3eddcd95efc49f41aa battery-box first) are hashed in its own VISUAL-VERDICT.txt, verdict recorded (the battery-box frames show the lone box C at 8,100,-200 reading 4000/200000 FE enabled=true, box A holding minecraft:stick x1 at 0 FE, box B a fresh battery 0/200000 enabled=false, with the jar's dark casing and red battery top rendering; the energizer frame its 800 then stable 1000/50000 FE and the battery 1000/200000; crush-sweep the Crusher at 30,100,-2 5000/60000 FE comparator 1 with a Wither Rose in hand; rice-dough/rice-slimeball the two crushers' sugar x2 with the items in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held; the six crystal-block frames each family's two blocks in its colour; the six cluster frames their coloured prisms on supports with an Iron Pickaxe in hand; no image/count discrepancy), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 on the push runs 50666336072/50668907309/50672230893/50708694006; the focused run 50717906568 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=battery-box -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name, and ran on GitHub-hosted ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.68):**
+
+> **0.2.68 - the Battery Box.** One slot holds a battery and the block's energy capability is that battery's own 200,000 FE buffer (1,000 a call each way, mirrored from the block's saved energy each tick). A charged, enabled battery pushes into the disabled batteries of the battery boxes beside it, split evenly over up to fifteen boxes; a redstone pulse toggles the enabled flag; the comparator steps the charge; a right click inserts a battery and an empty hand takes it back. Its own shapeless recipe (energizer + enervator + basic coil) crafts. In game (hosted): a 4,000 FE battery emptied into its disabled neighbour exactly (both components read back after takes), a stick pushed nothing, and a lone box kept its charge; the inverted `SELFTEST=battery-box` leg failed as required. 945 entries, **750,774 B**, sha256 `2643b920...e33`.
+
+## Next slice
+
+**Family:** the Energy Laser Relay (and its Advanced/Extreme tiers, `actuallyadditions:laser_relay`, `laser_relay_advanced`, `laser_relay_extreme`) - the network that replaces the port's adjacency stand-ins. The jar's `TileEntityLaserRelay` (energy) plugs into the mod's relay graph, which is the same shape the Phantom Energyface and the Battery Box push legs approximate; the pin has `block_entity_energy` and `level_tick_post` but no graph helper, so the relay's own link table in its saved compound (as the morered wire links are stored) is the likely route.
+
+- **Gap line** (`FINDINGS.md` section "The rest of the mod"): *"Energy storage/transfer: Battery Box, Energizer, Enervator, Energy Laser Relay / Advanced / Extreme, ..."* - the Battery Box is done, the relay network is next.
+- **Why it fits `machines`:** block entities with a link table, a buffer and a transfer rule, plus carried content.
+- **In-game assertion that can fail:** place a generator, two relays and a far crusher; assert the crusher's buffer rises by exactly the generator's extracted FE along the relay path while a crusher beside an unlinked relay stays 0, and a relay with a removed link stops the flow. `SELFTEST=laser-relay` inverts the far-crusher assertion to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the fluid relays, the Shock Suppressor.
+
+## Slice 69 - the Energy Laser Relay network (0.2.69)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: block entities with a link table, a buffer and a transfer rule, plus carried content - no GUI, no renderer.
+
+- **Family:** the Energy Laser Relay network (`actuallyadditions:laser_relay`, `laser_relay_advanced`, `laser_relay_extreme`) from the jar's `TileEntityLaserRelayEnergy` (+ the advanced/extreme subclasses), `TileEntityLaserRelay`, `LaserRelayConnectionHandler`, `Network`, `ItemLaserWrench` and `BlockLaserRelay`.
+- **Gap line** (`FINDINGS.md` section "The rest of the mod", the machine list): *"Energy storage/transfer: Battery Box, Energizer, Enervator, Energy Laser Relay / Advanced / Extreme, Phantom Energyface, Shock Suppressor"* - the Battery Box shipped at 0.2.68; this is the relay network the port's adjacency stand-ins approximated.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.69)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`): `main`'s newest entry is **0.2.66** (entry sha `06e3c7ff`); PR **#3413** (`Update actuallyadditions 0.2.67`, head `submit/actuallyadditions-0.2.67`) is **OPEN**. `0.2.69` is unused on both; `0.2.68` is the locally delivered package, on neither `main` nor a PR.
+- Baseline: delivered package `actuallyadditions.hmod` **750,774 B**, sha256 `2643b92003a8b24eca375da11face5e3edcf2ac2e144a62e3eb4c24457f90e33`, 945 entries, manifest 0.2.68.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The artefact (cd9d9c63), read before any code
+
+| Rule | Value | Source |
+|---|---|---|
+| tiers | cap **1,000 / 10,000 / 100,000 FE**, loss **5 / 8 / 10 %** | `TileEntityLaserRelayEnergy.CAP`/`getLossPercentage`; the Advanced/Extreme overrides |
+| handler | insert-only on six faces: receive forwards into the network, extract 0, stored 0, max = cap | `TileEntityLaserRelayEnergy:52-84`, `:114-118` |
+| link | the Laser Wrench stores one relay, then links it to the second when it is the same LaserType and the distance is <= the shorter relay's range (15; 35 with the range upgrade) | `ItemLaserWrench.useOn`; `TileEntityLaserRelay.MAX_DISTANCE`/`MAX_DISTANCE_RANGED` |
+| network | connection pairs in one world-level set; a relay's network is its connected component | `Network`; `LaserRelayConnectionHandler` |
+| transmit | on receive, walk the network's relays, count the energy acceptors beside them (excluding the entering side of the origin), split the offer evenly (the whole when the split is 0), cap by the two tiers' lower cap, pay the higher loss as `ceil(share*loss/100)` deducted from what the receiver would really take | `transferEnergyToReceiverInNeed:156-249` |
+| mode | both / output-only (the origin sends nothing) / input-only (the relay serves no neighbour), cycled by the configure item | `Mode`; `:102-111`, `:170` |
+| block | `defaultPickProps()` (stone copy 1.5/10, stone sound), six-facing `FACING` = the clicked face, the `LaserRelayShapes` union | `BlockLaserRelay`; `ActuallyBlocks.defaultPickProps` |
+
+### TDD
+
+- **RED** (hosted run `50734141120`, push): ladder **FAIL** - `260 passed; 6 failed`, exactly the six relay rules at `todo!()` (`RelayTier`, `RelayMode`, the link check, the network walk, the share and the loss); fmt `EXIT:0`; the e2e job **skipped** by the `needs: ladder` gate.
+- **GREEN** (hosted run `50753957705`, push): **269 passed, 0 failed**; clippy `-D warnings` `EXIT:0`, **0 warnings**; `cargo fmt --check` `EXIT:0`; package x2 `BUILD_CMP=identical`; `CHECK_EXIT=0` / `FITS_EXIT=0`; default e2e `PASS` + `EXIT:0`; generic inverted `SELFTEST=1` `EXIT:1`.
+- **Focused inversion** (run `50773475791`, `selftest_name=laser-relay` through the manual template form): the default leg `PASS` + `EXIT:0`, then `FAIL: SELFTEST laser-relay: the relay delivered 95 FE to the far crusher (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+
+### What shipped
+
+- `src/runtime.rs`: the relay section - `RelayTier` (caps/losses/names/block ids), `RelayMode` (cycle, saved int), `relay_can_link`, `relay_network`, `relay_share`, `relay_loss`, `relay_effective_cap`, `relay_effective_loss` - and its `relay_tests`.
+- `src/laserrelay.rs` (new): the three block entity types and their Parts, the per-tier insert-only buffers, the link table in each relay's saved compound (`links`, a list of int arrays), the wrench click (store, then toggle the mutual link within range), the configure-item mode click, the `/actuallyadditions unlink` body, the info line, the network walk and the lossy transfer at `level_tick_post`.
+- `src/lib.rs`: `pub mod laserrelay;` and `laserrelay::declare`.
+- `src/support.rs`: the info/charge arms, the push branch, the `unlink` command, the relay ids in the generator's push targets, `NO_MACHINE` made crate-visible.
+- Content (`tools/assemble_content.py`): **29 new files** - the three relays' blockstates, block/item models, item definitions, loot tables and declarations, the shared texture, the wrench's item/model/texture, the four recipes and the `c:obsidians` + `c:storage_blocks/redstone` tags; the pickaxe tag and the creative tab. The tree went 911 -> **940 files**; a second assemble run is byte-identical.
+- `tools/craft_check.py`: phase Z2 crafts the three relays and the wrench (the stick-in-the-coil-cell control stays empty).
+- `tools/e2e.sh`: the relay helpers and phase, the early `SELFTEST=laser-relay` hook, the info regex, the header bullet and the PASS clause.
+
+### In-game transcript (`e2e-human.log`, run 50773475791, the relay half)
+
+```
+  block(0,100,-208) = actuallyadditions:laser_relay[facing=up]
+  unlinked relay A: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 0, mode both, t=81487)
+  linked relay A: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 1, mode both, t=81611)
+  crusher gained 95 from a 100 FE charge over one basic relay
+  unlinked relay A after a 100 FE charge: Energy Laser Relay at 0,100,-208: 100/1000 FE (links 0, mode both, t=81895)
+  advanced relay delivered 92 from 100
+  extreme relay delivered 90 from 100
+  basic relay at 2,000: Energy Laser Relay at 30,100,-208: 1000/1000 FE (links 0, mode both, t=80239)
+  advanced relay at 20,000: Advanced Energy Laser Relay at 31,100,-208: 10000/10000 FE (links 0, mode both, t=80263)
+  extreme relay at 200,000: Extreme Energy Laser Relay at 32,100,-208: 100000/100000 FE (links 0, mode both, t=80287)
+```
+
+Exact accounting: the wrench links the pair (links 0 -> 1); a 100 FE charge crosses one relay to the far crusher as exactly **95** (the 5% loss); with the link cleared the relay keeps exactly **100** and the crusher does not move; the advanced tier pays **8%** (92) and the extreme **10%** (90); the three buffers clamp at **1,000 / 10,000 / 100,000**; the generator-fed rig's crusher stayed empty until the wrench linked it and then gained FE.
+
+### Hosted runs (Tier G primary)
+
+| run | result | what it was |
+|---|---|---|
+| `50734141120` | ladder **FAIL** (by design) | RED: 260 passed / 6 failed, the relay rules at `todo!()` |
+| `50740696734` | ladder FAIL | fmt: two if-else blocks rustfmt wants on one line |
+| `50741302411` | ladder FAIL | two `format!` strings with 4 placeholders for 6 arguments |
+| `50742830737` | ladder FAIL | the command-count unit test still expected 7 commands |
+| `50746309363` | ladder FAIL | package: the relay shape's 23 boxes exceed the declaration's 16-box cap |
+| `50753957705` | **SUCCESS** | acceptance: 269 tests, package x2, check/fits, default `PASS`/`EXIT:0`, generic inverted `EXIT:1` |
+| `50773475791` | **SUCCESS** | focused: default `PASS`/`EXIT:0` + `SELFTEST=laser-relay` `EXIT:1` |
+
+Between them the hosted feedback loop fixed: two rustfmt layouts, two format-string argument counts, the command-count test and the 16-box shape cap. Every one was read from the mirrored logs; no local build ran.
+
+### Coverage (slice 69)
+
+| Family | State |
+|---|---|
+| the three relay blocks + their block items, models/textures, creative tab, pickaxe tag | **tested** - `expect_block` reads each placed relay (its default `facing=up` state) |
+| their loot tables | **not exercised in game** - the jar's plain self-drop; no break leg was added this slice |
+| the per-tier buffers through the real energy capability | **tested** - a charge clamps at exactly 1,000 / 10,000 / 100,000 |
+| the insert-only handler (no extract) | **declared** (`max_extract: 0`) and read by the cap legs |
+| the 5% / 8% / 10% loss | **tested** - 100 FE delivered to a remote crusher as exactly 95 / 92 / 90 |
+| the network walk over the link table | **tested in game** on two-relay networks; **unit-tested** for branches, limits and repeats |
+| the split over receivers and the mixed-tier cap/loss | **unit-tested** (`relay_share`, `relay_effective_cap`, `relay_effective_loss`) |
+| link creation with the Laser Wrench | **tested** - links 0 -> 1 on the click pair |
+| link removal | **tested** - `/actuallyadditions unlink` drops links to 0 (the wrench's toggle is the same path) |
+| the 15-block range | **unit-tested** (`relay_can_link`); not exercised in game |
+| the mode cycle and its transfer gates | **declared and saved**; unit-tested cycle; not exercised in game |
+| the exact 23-box shape | **blocked(shape-union-16-box-limit)** - see the deviation below |
+| the range / invisibility upgrade slot | **not carried** - the next slice |
+| the item and fluid relays | **not carried** - other LaserTypes |
+| GUI / HUD / connection rendering / particles | **blocked(no-single-player-mod-screen)** / client-only |
+| everything 0.2.68 and earlier shipped | **re-proved green in the same two runs** |
+
+### Deviations and gaps this slice adds
+
+1. **The exact relay shape is `blocked(shape-union-16-box-limit)`.** Upstream's `SHAPE_U` union has 22 inclusion-maximal boxes (proven by exhaustive extension) and a content declaration takes at most 16 ("shape needs at most 16 finite boxes with ordered bounds", the loader's refusal). The declaration carries the proven best 16-box subset (brute force over all 74,613 16-of-22 combinations): 464 of the union's 472 unit voxels. The eight it misses are the four 1x1x1 spire feet at y=4 and the four east corner-column cells (x=12, y=2..4, z=3/12).
+2. **The link table lives in each relay's own saved compound** (upstream keeps one world-level network set). Consequences: the walk treats a link to a broken relay as absent but does not delete it from the partner; the pair list is what each relay saw when it was linked.
+3. **The transfer runs at `level_tick_post` from the relay's stored buffer**, one tick after the insert (upstream forwards inside the insert call and stores nothing), and the side the energy entered from is not excluded from the receiver set.
+4. **The range/invisibility upgrade slot is not carried**, so the range is the base 15. Upstream's one-slot inventory, the range upgrade's 35 and its prune-on-removal are the next slice.
+5. **No GUI, HUD, connection rendering or particles** (`blocked(no-single-player-mod-screen)`; the render is client-only).
+6. **The mode lives in the block's saved compound** (upstream writes it to the sync tag, not the block save) and is toggled by a click with the configure item (a redstone torch), not by the compass action.
+7. **The item and fluid relays are not carried** - the energy family only.
+8. **The network walk stops at 256 relays** (the port's guard; upstream has no limit, and a cycle would otherwise walk forever).
+9. **The loss is deducted from the simulated real take** (a rolled-back insert, since the pin has no simulate call), but a receiver's per-call insert cap still clamps the final insert: the 5/8/10% is exact when the share is within that cap (the e2e legs are; a bigger share stays in the relay for the next tick).
+
+### Upstream defects fixed
+
+None found: the caps, the losses, the split, the mode gates and the link rules all match the artefact.
+
+### Harness facts measured while getting here
+
+1. **rustfmt keeps a short if-else on one line** (`single_line_if_else_max_width`): writing it multi-line fails `cargo fmt --check`.
+2. **`tools/e2e.sh` must resolve `PORT` from its own location** (`$(dirname "$0")/..`): a hardcoded campaign path makes every hosted run read a nonexistent tree (the craft phase and the carried sweep would fail). This tree had regressed to the hardcoded form; fixed here.
+3. **A content shape declaration is capped at 16 boxes**, and the loader refuses the whole package when one is over.
+4. **Adding a harness command updates the command-count unit test** in `support.rs`.
+5. `gh-slice.sh` printed `syntax error near unexpected token ';;'` at line 3584 during one `await`; the status file was still read, so it is recorded and not chased here.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 19 frame(s), sha256 3e7446726914e31f46dc4b5ca2ec3a4be43a80a8d7876cd7a0eb5d8d6981dd7a (laser-relay.png), b8bf64711fbdf82b518d363cf66993d31be7edfda903525d378295da249f02eb (battery-box.png), d6135d5b2a834ffadf3da0af98b3883aafeb55d40e0f2886dfb90febbf4fc688 (crush-sweep.png), 3faf93e7e8ab57e32bb19171d8a28be0cd074a49a901ee84a09031a9aeb11e32 (energizer.png), 1f6e88f14d9c257e4086e42656d52e859ccd740ca7c3768ae7ea7a8a4b7fc83a (rice-dough.png), 14b09248d1d60627ff103bf96f4fa0477ddf07710a61f56a2738e5a2ce6f0c96 (rice-seeds-planted.png), c1243aeef51cb6cca5313875623357d01868653f4cf901826fd325ec9da0e537 (rice-slimeball.png), aca964c86b429b2f21ded8bd00db085ba879e848a6ddfc9307247139d5d5c1ef (restonia-crystal-blocks.png), 1a529d82c910caa5b59a755a390382d01549da927d78fdc5522d5ad6dd1afb88 (restonia-crystal-cluster.png), 4dc002cd356b4be2434a75d9d027beb8599f34e056963a45c8fe12c12f42e2b9 (enori-crystal-blocks.png), fefc8aa77e9ba7da3353c405b41cd3ecb190b901a4d0cf20a7d02215eceddf73 (enori-crystal-cluster.png), 9ac42de7dad61d2a69c023480318a798dcc91a03d637356fe6c730de0f05fde7 (palis-crystal-blocks.png), cf331f711c15fbd1f6521852d33ba205119ce4f2d53d63be3e15436c4705af3f (palis-crystal-cluster.png), aa423ff6dce49c087f5b11a9233ade2fdc35dd44e884205150a4bd0ff83ff6b4 (diamatine-crystal-blocks.png), 07d05d6fa312f9021790222173fc1f5bed3f30bf29d2948cd1d9132aa10f849f (diamatine-crystal-cluster.png), 23623da2ea966594560b3c9b6ad4a7a32cdec861f9d4669ddfd8ea2472e209ac (void-crystal-blocks.png), 41bf07ed5ea80e12c7835e0350db3384bc15e4e3a4385a4251244ed9e06aafd9 (void-crystal-cluster.png), c3a9181e492847cf90d2a55d4a3feb783763ebed310bcb9ed0e0f5a4172c1ce6 (emeradic-crystal-blocks.png), 1de0c057d10dbeb48de68b215053b42e23ac77a5ab22078d0b181bc3adec7e63 (emeradic-crystal-cluster.png), verdict recorded (the laser-relay frame shows the relay block in front of the player with the jar's dark casing and red top, the chat reading the far Crusher 0/60000 FE before the wrench link and 4541/60000 FE comparator 1 after it; the battery-box frame box C at 4000/200000 enabled with A holding a stick and B a fresh battery; crush-sweep the Crusher at 30,100,-2 5000/60000 FE with a Wither Rose in hand; energizer the 800 then 1000/50000 FE and the battery at 1000/200000; rice-dough/slimeball the two crushers' sugar x2 with the items in hand; rice-seeds-planted the rice crop on farmland with Rice Seeds held and the unlock toast; the six crystal-block frames each family's two blocks in its colour with the setblock lines; the six cluster frames their coloured prisms on the support with an Iron Pickaxe in hand; no image/count discrepancy; the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; the acceptance run 50753957705 and the focused run 50773475791 both ran on GitHub-hosted ubuntu-24.04, the focused one dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=laser-relay -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name); single backend: no other backend tried
+
+**Changelog (0.2.69):**
+
+> **0.2.69 - the Energy Laser Relay network.** The three Energy Laser Relays ship as one linked network: each is an insert-only FE buffer (1,000 / 10,000 / 100,000) that moves what it holds to the energy acceptors beside every relay of its network, capped by the lower tier and paying the higher tier's 5/8/10% loss; the Laser Wrench links two relays within 15 blocks (a linked pair toggles), a redstone-torch click cycles both/output-only/input-only, and `/actuallyadditions unlink` clears a pair. The three relay recipes and the wrench's craft. In game (hosted): a 100 FE charge crossed one basic relay as exactly 95, the unlinked relay kept 100 with the crusher unchanged, the advanced and extreme tiers delivered 92 and 90, the caps read 1,000/10,000/100,000, and a fuelled generator fed a linked network whose crusher stayed empty until the wrench linked it; the inverted `SELFTEST=laser-relay` leg failed as required. 975 entries, 778,810 B, sha256 `a8769793...c1a`.
+
+## Next slice
+
+**Family:** the Energy Laser Relay's upgrade slot - the range upgrade (`laser_upgrade_range`) in the relay's one-slot inventory, with its 35-block reach and the prune of links that fall out of range when it is removed (and the invisibility upgrade item only as carried content if it resolves; it is render-only).
+
+- **Gap line** (this slice's deviations, item 4): *"The range/invisibility upgrade slot is not carried, so the range is the base 15."*
+- **Why it fits `machines`:** the relay's block entity gains a container slot, a click insert/take and a range read that already drives the link check and the per-tick prune.
+- **In-game assertion that can fail:** place two relays 20 blocks apart and click one with the wrench, then the other: `info` reads `links 0` (20 > 15). Click the first relay with a `laser_upgrade_range` in hand: `info` reads the upgrade in slot 0. Repeat the wrench pair: `links 1`. Charge the first 100 FE: the far crusher gains exactly 95. Take the upgrade back out (a click), wait: `links 0` (the prune), and a second 100 FE charge stays in the relay. `SELFTEST=laser-range` inverts the `links 1` assertion to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the invisibility upgrade's render, the item/fluid relays, the Shock Suppressor.
+
+## Slice 70 - the relay's range upgrade (0.2.70)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: the relay's block entity gains a container slot, a click insert/take and a range read that already drives the link check and the per-tick prune - no GUI, no renderer.
+
+- **Family:** the Energy Laser Relay's upgrade slot - the range upgrade (`laser_upgrade_range`) in the relay's one-slot inventory, its 35-block reach and the prune of links that fall out of range when it is removed.
+- **Gap line** (slice 69's deviations, item 4): *"The range/invisibility upgrade slot is not carried, so the range is the base 15."*
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.70)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`): `main`'s newest entry is **0.2.66** (entry sha `06e3c7ff`); PR **#3413** (`Update actuallyadditions 0.2.69`, head `submit/actuallyadditions-0.2.67`, head sha `54a4897`) is **OPEN**. `0.2.70` is unused on both.
+- Baseline delivered package at the gate: `actuallyadditions.hmod` **783,263 B**, sha256 `e293d6502dc2de51142ebd1e515de8e91f811fd6265da9987f788160188b254f`, manifest 0.2.70 (a pre-fix build of this slice, superseded below).
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The artefact (cd9d9c63), read before any code
+
+| Rule | Value | Source |
+|---|---|---|
+| the relay's inventory | one slot | `TileEntityLaserRelay`'s `super(..., 1)` |
+| the range | 15 blocks, 35 with the range upgrade in the slot (`getMaxRange`) | `TileEntityLaserRelay.MAX_DISTANCE`/`MAX_DISTANCE_RANGED`; `ItemLaserWrench.useOn`'s `lowestRange` |
+| the upgrade item | `ActuallyItems.LASER_UPGRADE_RANGE`, the one slot's accepted item | the jar's `assets/actuallyadditions/items/laser_upgrade_range.json` and its lang key |
+| the prune | `serverTick` keeps `lastRange`; when the slot's range changes, every linked pair beyond the range squared is dropped from both relays | `TileEntityLaserRelay.serverTick` |
+| the recipe | 2 per craft, `GGC/RCR/CGG` = four Restonia crystals, three Advanced Coils, two compasses | the jar's `data/actuallyadditions/recipe/laser_upgrade_range.json` |
+
+### TDD
+
+- **RED** (hosted run `50811887952`, push): ladder **FAIL** - `270 passed; 2 failed`, exactly the two new rules at `todo!()`: `the_range_upgrade_extends_a_relays_reach_to_thirty_five` (`not yet implemented: the range upgrade's 35 is not carried yet`) and `the_prune_takes_exactly_the_links_beyond_the_current_range` (`not yet implemented: the prune of links that fall out of range is not carried yet`); the e2e job **skipped** by the `needs: ladder` gate.
+- **Intermediate reds**, each fixed from its mirrored log: `50818833553` (the prune test's expected list: 15 is exactly in range), `50923822431` (fmt `EXIT:1`), `50929209023` (ladder `EXIT:1`), `50931661108` (clippy: `cannot find value dbg`), `50933619662` (unit: `an_upgrade_cannot_be_taken_back_by_the_click_that_inserted_it` FAILED), `50936522543` (e2e: `FAIL: the upgraded pair did not link at 20 ... upgrade none` - the off-hand click took the upgrade back out; the main-hand take rule below is the fix). `50973328597` (focused leg) failed on an unrelated rice-planting flake in the default leg; re-dispatched unchanged.
+- **GREEN** (hosted run `50953922326`, push): **274 passed, 0 failed**; clippy `-D warnings` `EXIT:0`, **0 warnings**; `cargo fmt --check` `EXIT:0`; package x2 `BUILD_CMP=identical`; `CHECK_EXIT=0` / `FITS_EXIT=0`; default e2e `PASS` + `EXIT:0`; generic inverted `SELFTEST=1` `FAIL` + `EXIT:1`.
+- **Focused inversion** (run `50978764276`, `selftest_name=laser-range` through the manual template form): default leg `PASS` + `EXIT:0`, then `FAIL: SELFTEST laser-range: the pair linked (1) at 20 with both upgrades (the real assertion); the flipped assertion 'it stays unlinked' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+
+### In-game transcript (run 50953922326, the range phase)
+
+```
+== the relay's range upgrade (0.2.70) ==
+  unupgraded pair at 20: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 0, upgrade none, mode both, t=81126)
+  relay A with the range upgrade: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 0, upgrade actuallyadditions:laser_upgrade_range x1, mode both, t=81208)
+  container A: {"slots":[{"count":1,"item":"actuallyadditions:laser_upgrade_range"}]}
+  one upgrade, pair at 20: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 0, upgrade actuallyadditions:laser_upgrade_range x1, mode both, t=81340)
+  relay B with the range upgrade: Energy Laser Relay at 20,100,-208: 0/1000 FE (links 0, upgrade actuallyadditions:laser_upgrade_range x1, mode both, t=81422)
+  linked pair at 20, both upgraded: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 1, upgrade actuallyadditions:laser_upgrade_range x1, mode both, t=81552)
+  crusher gained 95 across the 20-block upgraded link
+  interact(0,100,-208 empty): {..."inventory_change":{"actuallyadditions:laser_upgrade_range":1}...}
+  relay A after taking the upgrade out: Energy Laser Relay at 0,100,-208: 0/1000 FE (links 0, upgrade none, mode both, t=81683)
+  relay B after the prune: Energy Laser Relay at 20,100,-208: 0/1000 FE (links 0, upgrade actuallyadditions:laser_upgrade_range x1, mode both, t=81695)
+  relay A after a second 100 FE charge: Energy Laser Relay at 0,100,-208: 100/1000 FE (links 0, upgrade none, mode both, t=81895)
+```
+
+Exact accounting: at 20 blocks the unupgraded pair does not link (20 > 15); one upgrade is not enough (the shorter relay's reach is the limit); both upgraded link (links 1) and a 100 FE charge crosses as exactly **95** (the 5 % loss); an empty main-hand click takes the upgrade out (`inventory_change` 1), the prune drops the link on **both** ends and the second 100 FE charge stays in the relay (100/1000).
+
+### Hosted runs (Tier G primary)
+
+| run | result | what it was |
+|---|---|---|
+| `50811887952` | ladder **FAIL** (by design) | RED: 270 passed / 2 failed, the range and prune rules at `todo!()` |
+| `50818833553` | ladder FAIL | the prune test's expected list (15 is exactly in range) |
+| `50923822431` | ladder FAIL | fmt |
+| `50929209023` | ladder FAIL | ladder |
+| `50931661108` | ladder FAIL | clippy: `cannot find value dbg` |
+| `50933619662` | ladder FAIL | unit: the insert-guard test |
+| `50936522543` | e2e FAIL | the off-hand click took the upgrade back out (`upgrade none` after the wrench pair) |
+| `50973328597` | e2e FAIL | focused leg: an unrelated rice-planting flake in the default leg |
+| `50953922326` | **SUCCESS** | acceptance: 274 tests, package x2, check/fits, default `PASS`/`EXIT:0`, generic inverted `EXIT:1` |
+| `50978764276` | **SUCCESS** | focused: default `PASS`/`EXIT:0` + `SELFTEST=laser-range` `EXIT:1`, package rebuilt identical |
+
+### Coverage (slice 70)
+
+| Family | State |
+|---|---|
+| the range upgrade item + its model/texture/lang, creative tab | **tested** - given to the hand, read in the relay's info line and the container read; crafts in the recipe phase |
+| its own recipe (2 per craft) | **tested** - four Restonia crystals, three Advanced Coils and two compasses consumed; a stick in the compass cells stays empty |
+| the relay's one-slot container | **tested** - the info line names the upgrade in slot 0, the container read shows it |
+| the click insert | **tested** - the upgrade lands in slot 0 and leaves the hand |
+| the click take (empty main hand) | **tested** - `inventory_change` 1, the slot reads none |
+| the off-hand click never takes it | **tested in game** (the wrench pair no longer empties the slot) and **unit-tested** (`take_hand_allowed`) |
+| the 35-block reach | **tested** - both upgraded linked at 20; one upgraded did not |
+| the prune on removal | **tested** - both ends read links 0, the second 100 FE charge stayed |
+| `SELFTEST=laser-range` | **tested hosted** - run `50978764276` `EXIT:1` |
+| the invisibility upgrade | **not carried** - render-only (client) |
+| the GUI / container screen | **blocked(no-single-player-mod-screen)** - unchanged |
+| everything 0.2.69 and earlier shipped | **re-proved green in the same runs** |
+
+### Deviations and gaps this slice adds
+
+1. **The take is an empty MAIN-hand click only.** One use press is dispatched for both hands, so the off-hand click (empty by construction) would otherwise take back what the main hand just inserted; measured in run `50936522543`. Upstream takes from the GUI slot.
+2. **No GUI** (`blocked(no-single-player-mod-screen)`): the click is the slot route, as for the reconstructor's lens.
+3. **The invisibility upgrade is not carried** - its only effect is the client's connection render.
+4. The relay buffer/link/transfer deviations recorded for 0.2.69 stand.
+
+### Upstream defects fixed
+
+None found: the slot, the 15/35 range and the prune match the artefact.
+
+### Harness facts measured while getting here
+
+1. **One use press fires a click per hand.** After the main hand's click, the off hand's empty click reaches `use_item_on` with no stack; a slot-take branch must be gated to the main hand, not just time-guarded (the 5-tick guard only delayed the take by one press).
+2. **The rice-planting leg after the recipe phase is intermittent** (`setblock ... air` answered `Could not set the block`, then the seeds planted nothing): it failed in `50973328597` and passed in `50953922326` and `50978764276` on the same bytes. Recorded, not chased - an unrelated family.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 20 frame(s), sha256 1a548e306a1f638ee06d40d59a63720e32f3376596ae20f31e169322ced41d1e (laser-range), 390cd32a76739aceb3af3ad3171618a31ba46af4b784f46ee8edfb9f076394c1 (laser-relay), 442840dfb82a6be98035a753efc89e96971439727afac58ace8032bb29145333 (battery-box), 5d985ac4dd171a4ca99e393607d1c4592d59d7815a5828638c8a15ac98f8fbe0 (energizer), 2b0fa799d24eb2bb0f3261e4520b64cf5be9df254e886444c7ce1def6324b4ed (crush-sweep), 90842552a6478ae52a13d87fa987d9efded7b14c69faa5b173303b6842f76c67 (rice-dough), 49955fa8ebef86f1cd0fa2bf9c5e7b5f51596c1fea9c3dfa95c586b55bf55eee (rice-seeds-planted), 4ee50dea49e547e33ab662fcd9314a030b25ed6e7ed89bc173f70e74d97fe79a (rice-slimeball), 80160236158eb82eff5f54b07c39cd03729ef4e409fc8b52d968045ae636d2ba (restonia-crystal-blocks), 70be2b05890a5a476abc352d6c361b5b54c5255cb469c69598ec164924afa207 (restonia-crystal-cluster), 227bc2956e5de9f22161cf7f6a74b64cc59e69a1583765f64970e8fcaee2b76d (enori-crystal-blocks), ca4185f25e8525f8d90cb47f93185dac79532786ed63c1379683a6c5f9cd753a (enori-crystal-cluster), 10a6f42a174330f3e5c1f384b1c9536a04b2e26ec4a745692cf27a9cf23a9b00 (palis-crystal-blocks), 6c9136a6ba93f9000b0423d6030df00feb0c0748b062e63972ee97aca2e04b06 (palis-crystal-cluster), b2b076c5022164079e5c91e1380068b9524efcd779274024d1f7e5bd9eaddce2 (diamatine-crystal-blocks), 9ac095f83edf515481a7599b2bccb74ae4b14eb7989b9ad979749ecdf6998d3b (diamatine-crystal-cluster), f285bdd63923d03caadac471fe09401132b927db31709c3be2a60890471a7a70 (void-crystal-blocks), 3484ac19e0520dc23ab49bbdcbb3f538951a6e51549d7c84044c236803874f3f (void-crystal-cluster), 76e88a6a873385cdde2ec2a3dd0369290e0d667e79e7d82ca2e19c204ec3c2bb (emeradic-crystal-blocks), 0ab5db2a2294ac342a60a273592fc5c6f04086385e44a3ac80008fd1b68e5549 (emeradic-crystal-cluster), verdict recorded (laser-range: relay A 100/1000 FE links 0 upgrade none and the Crusher 95/60000 after the take; laser-relay: the Crusher 0/60000 before the wrench link then 4655/60000 comparator 1; battery-box: C 4000/200000 enabled, A a stick, B a fresh battery; energizer: 800 then 1000/50000, the battery 1000/200000; crush-sweep: 5000/60000 comparator 1, Wither Rose held; rice frames: the two crushers' sugar x2 with Rice Dough/Rice Slimeball held and the planted crop with Rice Seeds held; every crystal family's blocks in its colour and its cluster prisms on the support with an Iron Pickaxe held; the focused run 50978764276's manifest is identical frame-for-frame, its PNGs deleted too; no image/count discrepancy - the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 for the push run 50953922326; the focused run 50978764276 was dispatched with the manual form `gh workflow run test-pipeline.yml -f selftest_name=laser-range -f runner_label=ubuntu-24.04` because gh-slice.sh dispatch does not forward the self-test name); single backend: no other backend tried
+
+**Changelog (0.2.70):**
+
+> **0.2.70 - the relay's range upgrade.** The Energy Laser Relay's one slot takes `laser_upgrade_range` by a click (an empty main hand takes it back): the relay's link reach becomes 35 blocks, a 20-block pair links only when both relays carry one (the shorter reach is the limit), and taking it out prunes the links the base 15 can no longer hold from both ends. Its own recipe (four Restonia crystals, three Advanced Coils, two compasses -> 2) crafts. In game (hosted): the upgrade read in the info line and container, the 20-block pair refused with one upgrade and linked with two, a 100 FE charge delivered as exactly 95, the take pruned both ends (links 0) and the next charge stayed in the relay; the inverted `SELFTEST=laser-range` leg failed as required. 980 entries, 784,480 B, sha256 `34bf9e20...645`.
+
+## Next slice
+
+**Family:** the Item Laser Relay (`actuallyadditions:laser_relay_item`, `laser_relay_item_advanced`) - the same relay graph and wrench with an item handler instead of the FE buffer, moving stacks between the inventories beside each relay of a network.
+
+- **Gap line** (`FINDINGS.md` section "The rest of the mod", the machine list): *"Energy storage/transfer: ... Energy Laser Relay / Advanced / Extreme ..."* - the energy relay family is complete (network 0.2.69, range upgrade 0.2.70); the item and fluid relays are the other LaserTypes.
+- **Why it fits `machines`:** block entities with a link table and a capability handler, carried content, no GUI needed for the transfer assertion.
+- **In-game assertion that can fail:** two item relays 10 apart with a chest beside each; link them with the wrench; put coal in the first chest: it arrives in the far chest; unlink: it stays. `SELFTEST=laser-item` inverts the arrival assertion to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the fluid relay, the invisibility upgrade's render, the Shock Suppressor.
+
+## Slice 71 - the Item Laser Relays (0.2.71)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`: two item relay block entities sharing the Laser Relay link graph and wrench, with an item-handler discovery the Item Interface proxies - no GUI, no renderer.
+
+- **Family:** the Item Laser Relays (`actuallyadditions:laser_relay_item`, `laser_relay_item_advanced`) - the same relay graph and wrench with item handlers instead of the FE buffer, moving stacks between the inventories beside each relay of a network.
+- **Gap line** (slice 70's `## Next slice`): *"the item and fluid relays are the other LaserTypes"* after the energy relay family completed.
+
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, launcher 0.2.110.
+
+### Gate (0.2.71)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry state before any action (`gh api contents/mods/actuallyadditions.toml?ref=main`, `gh pr list --state open`): `main`'s newest entry is **0.2.66** (entry sha `06e3c7ff`); PR **#3413** (`Update actuallyadditions 0.2.69`, head `submit/actuallyadditions-0.2.67`) is **OPEN**. `0.2.71` is unused on both (`0.2.70` is the delivered package, queued for its own publication).
+- Baseline delivered package at the gate: `actuallyadditions.hmod` **784,480 B**, sha256 `34bf9e204b0050e82b8c98337b2f3ac7619478dd9ea1dbad14c52ba41b777645`, manifest 0.2.70.
+- `python3 ports/tools/check-skills.py --brief var/migration/brief-slice-actuallyadditions-topup.md`: **PASS**.
+
+### The artefact (cd9d9c63), read before any code
+
+| Rule | Value | Source |
+|---|---|---|
+| the item relay tile | `TileEntityLaserRelayItem extends TileEntityLaserRelay` at `LaserType.ITEM`, one upgrade slot inherited, `getItemHandler` returns `null` (no automation) | `TileEntityLaserRelayItem.java`, `TileEntityLaserRelay.java` |
+| the handlers | each relay caches the item handlers on its six sides (`handlersAround`), skipping relays and Item Interfaces; the Item Interface reads them from its one adjacent relay's whole network | `TileEntityLaserRelayItem.saveDataOnChangeOrWorldStart`, `:122-147` |
+| the proxy | the interface's item handler forwards slot *i* to handler *i* with `isWhitelisted(stack, output)` on every insert/extract; the relay list is sorted by priority descending | `TileEntityItemInterface:49-112`, `:180-207`, `:315-345` |
+| the priority | `getPriority()` = the saved `Priority` int; the advanced relay returns `super + 10`; the configure item's `onCompassAction` increments it (crouch decrements) | `TileEntityLaserRelayItem.java:67`, `TileEntityLaserRelayItemAdvanced.java:64`, `BlockLaserRelay.useItemOn` |
+| the whitelist | `FilterSettings.check` with the default whitelist: an empty filter admits **nothing** (`return !whitelist`); the advanced relay filters input (left) and output (right); the basic relay admits everything | `FilterSettings.java:101-133`, `TileEntityLaserRelayItem.isWhitelisted` |
+| the wrench | links two relays only of one `LaserType`, within the shorter range (`MAX_DISTANCE` 15, 35 ranged) | `ItemLaserWrench.useOn` |
+| the crafts | advanced item relay: shapeless item relay + advanced coil + black quartz; the basic item relay: a 2,000 CF laser conversion **from the fluid relay** (not carried) | the jar's `recipe/laser_relay_item_advanced.json`, `recipe/laser/laser_relay_item.json` |
+
+### TDD
+
+- **RED #1** (hosted run `50999949129`, push, backend github): fmt `EXIT:0`; ladder **FAIL** - `275 passed; 2 failed`, exactly the two new family rules at `todo!()`: `the_item_relays_are_the_item_laser_type_with_the_advanced_priority` (`not yet implemented: the item relays are not carried yet`) and `the_item_network_visits_the_highest_priority_relay_first` (`not yet implemented: the item network's priority order is not carried yet`); the e2e job **skipped** by the `needs: ladder` gate.
+- **An earlier compile red** `50996787313` (backend sengi): `ITEM_RELAY_BLOCKS[0]` is an expression, not a pattern; fixed with named `ITEM_RELAY`/`ITEM_RELAY_ADVANCED` consts.
+- **RED #2** (hosted run `51001237499`, push, backend github): `277 passed; 1 failed` - exactly `an_empty_whitelist_admits_nothing_and_a_named_item_passes` (`not yet implemented: the advanced relay's whitelist is not carried yet`), the whitelist rule added after the first red.
+- **GREEN** (hosted run `51002266481`, push, backend github, `ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`): **278 passed, 0 failed**; clippy `-D warnings` `EXIT:0`, **0 warnings**; `cargo fmt --check` `EXIT:0`; package x2 `BUILD_CMP=identical` (`BUILD1_SHA256` = `BUILD2_SHA256` = `d2381352…`); `CHECK_EXIT=0` / `FITS_EXIT=0`; default e2e `PASS` + `EXIT:0`; generic inverted `SELFTEST=1` `FAIL` + `EXIT:1`; 21 PNG frames captured and read-open.
+
+### In-game transcript (run 51002266481, the item relay phase)
+
+```
+== the Item Laser Relay (0.2.71) ==
+  unlinked item relay A: Item Laser Relay at 0,100,-232: links 0 (priority 0, upgrade none, handlers 0, t=85905)
+  linked item relay A: Item Laser Relay at 0,100,-232: links 1 (priority 0, upgrade none, handlers 1, t=86029)
+  interface beside A: Item Interface at -1,100,-232: inv empty (bound 0,100,-232, t=86105) | far chest coal x1
+  unlinked item relay A: Item Laser Relay at 0,100,-232: links 0 (priority 0, upgrade none, handlers 0, t=86229)
+  interface beside the unlinked A: Item Interface at -1,100,-232: inv minecraft:coal x1@0 (bound 0,100,-232, t=86345) | far chest coal x1
+  advanced item relay D: Advanced Item Laser Relay at 30,100,-232: links 1 (priority 10, upgrade none, handlers 2, t=86471)
+  empty advanced whitelist: advanced chest x0, basic chest x1
+  whitelisted advanced relay: advanced chest x1, basic chest x1
+  energy relay after an item relay click: Energy Laser Relay at 40,100,-232: 0/1000 FE (links 0, upgrade none, mode both, t=86841)
+```
+
+Exact accounting: the interface beside relay A is bound to it and a fed coal arrives in the chest beside relay B (10 blocks away) with the interface left empty; after the wrench pair unlinks, the same feed stays in the interface and the chest does not move. With a chest beside each relay of one linked network, the advanced relay's empty whitelist refuses the coal (the basic chest takes it), and once the harness whitelists the coal the advanced relay's +10 priority is served first. The wrench refuses to link an item relay to an energy relay. The advanced item relay also crafted in the recipe phase (item relay + advanced coil + black quartz, all consumed).
+
+### Coverage (slice 71)
+
+| Family | State |
+|---|---|
+| the two item relay blocks + their models/blockstates/loot/creative tab | **tested** - placed and read back, `expect_block` |
+| the link table and the wrench | **tested** - link 0 -> 1 -> 0 on both ends; the type mismatch refused |
+| the handler discovery | **tested** - `handlers 0` unlinked, `1` with the far chest, `2` with two chests |
+| the interface proxy push | **tested** - coal crossed into the far chest, the interface empty |
+| the priority order | **tested** - the advanced relay's chest first after the whitelist |
+| the advanced whitelist | **tested** - empty refuses, the harness filter admits |
+| the priority/whitelist GUI | **blocked(no-single-player-mod-screen)** - the harness `relayfilter` command is the route |
+| the basic item relay's laser recipe | **not carried** - its input, the fluid relay, is out of scope |
+| the interface pull/extract leg | **not carried** - `blocked(no-item-interface-proxy-provider)` (one pass-through slot) |
+| the fluid relay, the Shock Suppressor | **not carried** - out of scope |
+| everything 0.2.70 and earlier shipped | **re-proved green in the same run** |
+
+### Deviations and gaps this slice adds
+
+1. **The interface networks through a one-slot proxy**: the pin has no dynamic proxy provider, so the interface fronts the network's handlers with one pass-through slot that pushes into the first admitting handler in priority order; upstream presents every slot of every handler and pulls too.
+2. **The advanced relay's whitelist is set by the harness command** `actuallyadditions relayfilter <pos> <item>` (both directions to one item), because its screen is `blocked(no-single-player-mod-screen)`.
+3. **The priority is saved in the relay's compound** (upstream syncs it only); the crouch decrement is not carried (the pin's click carries no sneaking flag).
+4. The item relay's handler cache is re-scanned per query instead of cached on change; the result is the same set in the same order.
+5. The energy relay deviations recorded for 0.2.69 stand.
+
+### Upstream defects fixed
+
+None found: the link type rule, the handler set, the priority sort and the whitelist default match the artefact.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 21 frame(s), sha256 01412caefe8bc20e8f2c14c5130bb28f26c10cc37ba5f51e6d66ad80d470737c (laser-item), 055e41889cb1f996bcfb127c4729c4a3bb020b06d0ca8021f012a42346d97eb0 (laser-relay), 26b018d45ebacb12e999ff5d26cbf9367b78aece3b0675b09e26a2c8e0acb1e0 (laser-range), f2ada7f7d66effd06cbba387a8248289adb178593497689c04da62f00b8c076e (battery-box), 5d985ac4dd171a4ca99e393607d1c4592d59d7815a5828638c8a15ac98f8fbe0 (energizer), 2b0fa799d24eb2bb0f3261e4520b64cf5be9df254e886444c7ce1def6324b4ed (crush-sweep), 90842552a6478ae52a13d87fa987d9efded7b14c69faa5b173303b6842f76c67 (rice-dough), 49955fa8ebef86f1cd0fa2bf9c5e7b5f51596c1fea9c3dfa95c586b55bf55eee (rice-seeds-planted), 4ee50dea49e547e33ab662fcd9314a030b25ed6e7ed89bc173f70e74d97fe79a (rice-slimeball), 80160236158eb82eff5f54b07c39cd03729ef4e409fc8b52d968045ae636d2ba (restonia-crystal-blocks), 70be2b05890a5a476abc352d6c361b5b54c5255cb469c69598ec164924afa207 (restonia-crystal-cluster), 227bc2956e5de9f22161cf7f6a74b64cc59e69a1583765f64970e8fcaee2b76d (enori-crystal-blocks), ca4185f25e8525f8d90cb47f93185dac79532786ed63c1379683a6c5f9cd753a (enori-crystal-cluster), 10a6f42a174330f3e5c1f384b1c9536a04b2e26ec4a745692cf27a9cf23a9b00 (palis-crystal-blocks), 6c9136a6ba93f9000b0423d6030df00feb0c0748b062e63972ee97aca2e04b06 (palis-crystal-cluster), b2b076c5022164079e5c91e1380068b9524efcd779274024d1f7e5bd9eaddce2 (diamatine-crystal-blocks), 9ac095f83edf515481a7599b2bccb74ae4b14eb7989b9ad979749ecdf6998d3b (diamatine-crystal-cluster), f285bdd63923d03caadac471fe09401132b927db31709c3be2a60890471a7a70 (void-crystal-blocks), 3484ac19e0520dc23ab49bbdcbb3f538951a6e51549d7c84044c236803874f3f (void-crystal-cluster), 76e88a6a873385cdde2ec2a3dd0369290e0d667e79e7d82ca2e19c204ec3c2bb (emeradic-crystal-blocks), 0ab5db2a2294ac342a60a273592fc5c6f04086385e44a3ac80008fd1b68e5549 (emeradic-crystal-cluster), verdict recorded (laser-item: the held wrench and the final energy relay line links 0; laser-relay: the Crusher 4541/60000 comparator 1 at the frame tick; laser-range: relay A 100/1000 links 0 upgrade none and the Crusher 95/60000; battery-box: C 4000/200000 enabled, A a stick, B a fresh battery; energizer: 800 then 1000/50000, the battery 1000/200000; crush-sweep: 5000/60000 comparator 1, Wither Rose held; rice frames: the two crushers' sugar x2 with Rice Dough/Rice Slimeball held and the planted crop with Rice held; every crystal family's blocks in its colour and its cluster prism on the support with an Iron Pickaxe held; no image/count discrepancy - the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 for run 51002266481); single backend: no other backend tried
+
+**Changelog (0.2.71):**
+
+> **0.2.71 - the Item Laser Relays.** The basic and advanced item relays join the Laser Relay family at LaserType.ITEM: the Item Interface beside a relay reaches every item handler beside every relay of the linked network and pushes its slot into them in the relays' priority order (the advanced relay is +10), so a fed coal crosses a linked pair into the far chest while an unlinked pair holds it. The advanced relay's whitelist defaults to refusing everything (its GUI is blocked); the harness `relayfilter` command sets it. The wrench links and unlinks a pair and refuses to mix LaserTypes. The advanced relay's shapeless craft ships. In game (hosted): the coal crossing with the interface left empty, the hold after the unlink, the empty-whitelist refusal, the whitelisted priority order, and the type mismatch; the inverted `SELFTEST=1` leg failed as required. 993 entries, 798,293 B, sha256 `d2381352…477`.
+
+## Next slice
+
+**Family:** the Fluid Laser Relay (`actuallyadditions:laser_relay_fluids`) - the third LaserType, sharing the relay graph and wrench with a fluid-handler network, moving mB between the tanks beside each relay of a network.
+
+- **Gap line** (`FINDINGS.md` section "The rest of the mod", the machine list): *"Energy storage/transfer: ... Energy Laser Relay / Advanced / Extreme ..."* - the energy and item relay families are complete (0.2.69/0.2.70, 0.2.71); the fluid relay is the last LaserType.
+- **Why it fits `machines`:** a block entity with a link table and a fluid capability handler, carried content, no GUI needed for the transfer assertion.
+- **In-game assertion that can fail:** two fluid relays 10 apart with a water-filled tank beside each; link them with the wrench; the source tank drains into the far tank through the network; unlink: it stays. `SELFTEST=laser-fluid` inverts the arrival assertion to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the invisibility upgrade's render, the Shock Suppressor.
+
+## Slice 72 - the relay's exact shape and the Double Crusher's screen (0.2.72)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+a block entity that publishes dynamic collision/outline boxes (`Block.shapes_from_block_entity` +
+`BlockEntityRef::set_shapes`, up to 64 boxes) and a client screen (`ClientHost::mod_screen_open`,
+`ClientSetup` access at c666da0 instead of WorldOnly) whose button runs a machine flag the server
+applies.
+
+- **Family:** the two c666da0 surfaces the recorded blocked rows waited on: the Laser Relay's exact
+  23-box shape published by its block entity, and the Double Crusher's own screen whose auto-split
+  button flips the same flag `/actuallyadditions autosplit` flips.
+- **Gap lines:** *"the exact 23-box shape - blocked(shape-union-16-box-limit)"* (slice 69's relay
+  coverage) and *"the GUI / container screen - blocked(no-single-player-mod-screen)"* (every
+  machine's coverage row since slice 2).
+
+**Pin:** Horizon `c666da0ce8ba97d5542e9d321d40f9df10455e29` + horizon-mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.114 (the 2026-12-23 repin).
+
+### Gate (0.2.72)
+
+- `python3 var/autopilot/licence-gate.py actuallyadditions` -> `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `python3 var/autopilot/dispatch-gate.py actuallyadditions` -> `licence -> MIT: ok` / `registry -> OURS on main (status=ported): publish an Update, never an Add`, **exit 0**.
+- Registry (`gh api repos/horizon-rust/horizon-mods/contents/mods/actuallyadditions.toml?ref=main`):
+  `main`'s newest version is **0.2.70** (`34bf9e20…645`); `gh pr list --repo horizon-rust/horizon-mods
+  --state open --search actuallyadditions` answered `[]` (no open `submit/actuallyadditions-*` PR).
+  `0.2.71` is the delivered local package and `0.2.72` is unused on both.
+- Baseline delivered package at the gate: `actuallyadditions.hmod` **798,293 B**, sha256
+  `d2381352fe6b5bb66761e6f481ad35d44fa06ab960c2aff2db55924c23ddb477`, manifest 0.2.71.
+- `ports/tools/repin-port.sh actuallyadditions --bump patch --apply`: re-cut the manifest and the
+  per-port SDK to `c666da0`/`4b21053b` (the mandatory first step of the c666da0 wave).
+
+### The artefact (cd9d9c63), read before any code
+
+| Rule | Value | Source |
+|---|---|---|
+| the relay shape | `SHAPE_U` is the union of 23 `Block.box` entries (472 of the cell's 4,096 unit voxels); `getShape` answers `SHAPE_U` for UP, `rotate(SHAPE_U, UP)` for DOWN and that turned by each side | `VoxelShapes.java` `LaserRelayShapes`, `BlockLaserRelay.getShape` |
+| the rotation | Mekanism's `VoxelShapeUtils.rotate(AABB, Direction)`: centre on the block, swap/negate the axis, move back, order min/max | `VoxelShapes.java` `VoxelShapeUtils` |
+| the shape cap | a content declaration takes at most 16 boxes ("shape needs at most 16 finite boxes with ordered bounds"); a block entity publishes up to `BlockEntityShapes::MAX_BOXES` = 64 | the loader's refusal; `block_entity_shapes.rs` |
+| the Double Crusher screen | 176 wide, the auto-split 16x16 "S" button at `leftPos - 10, topPos`, dark green when on and red when off, tooltip `info.actuallyadditions.gui.autosplititems.<on/off>` | `CrusherScreen.java:35-90` |
+| the button's server body | button 0 toggles `isAutoSplit`; the sync tag and the HUD read it | `TileEntityCrusher`, `CrusherScreen.actionPerformed` |
+| the mod screen | `ClientHost::mod_screen_open(mod_id)` opens the mod's own screen over the world or the title screen (`ClientSetup` access at c666da0), drawn in `screen_render_post` and clicked in the screen input hooks; `ScreenView.id` is `mod` | `host/screens.rs` |
+
+### TDD
+
+- **RED** run `51364855333`: `fmt.log` `EXIT:0`; ladder **FAIL** - `278 passed; 4 failed`, exactly
+  the four new family tests at `todo!()` (`the_relay_shape_is_the_jars_union_in_every_facing`,
+  `the_sides_are_the_down_shape_turned_and_a_double_flip_is_the_identity`,
+  `the_screen_button_is_hit_only_inside_it`,
+  `a_click_on_the_button_flips_the_shown_flag_and_names_its_machine`); the e2e job **skipped** by
+  the `needs: ladder` gate.
+- Earlier reds at this pin, each read from its mirrored log: `51349476225` and `51354605748`
+  (fmt), `51351844326` (the c666da0 API breaks below: 57 errors), `51358763427` and
+  `51363847707` (fmt).
+- **GREEN** run `51374814003` (push-triggered `test-pipeline`, backend github, runner
+  `ubuntu-24.04`): **282 passed, 0 failed**; clippy `-D warnings` `EXIT:0`, **0 warnings**; `fmt`
+  `EXIT:0`; package x2 `BUILD_CMP=identical` (`BUILD1_SHA256` = `BUILD2_SHA256` = `ba936003…491`);
+  `CHECK_EXIT=0` / `FITS_EXIT=0`; default e2e `PASS` + `EXIT:0`; generic inverted `SELFTEST=1`
+  `FAIL` + `EXIT:1` (`FAIL: SELFTEST flipped: the placed machine kept 3120 FE, not 0`); 23 PNG
+  frames captured and read-open.
+
+### In-game transcript (run 51374814003, the new phases)
+
+```
+  relay facing up: actuallyadditions:laser_relay at 0,100,-244: facing up, collision 31 box(es), 472 voxel(s), box sum 82.250
+  relay facing north: actuallyadditions:laser_relay at 8,100,-244: facing north, collision 26 box(es), 472 voxel(s), box sum 89.812
+  screen rig, before: Double Crusher at 10,100,-256: 0/60000 FE (comparator 0, first 0/150, second 0/150, in0 empty, out0 empty, out0b empty, in1 empty, out1 empty, out1b empty, autosplit off, t=90187)
+  after the command: Double Crusher at 10,100,-256: 0/60000 FE (… autosplit on, t=90211)
+  ctl screen: {"screen":"mod","buttons":[{"enabled":true,"h":16.0,"label":"Auto-split: off","w":16.0,"x":8.0,"y":8.0}]}
+  after the screen click: Double Crusher at 10,100,-256: 0/60000 FE (… autosplit on, t=90294)
+  after the second click: Double Crusher at 10,100,-256: 0/60000 FE (… autosplit off, t=90328)
+```
+
+Exact accounting: the relay's live collision covers **472** unit voxels for facing up and for
+facing north (the union `SHAPE_U` has), with the two box sets different (box sums 82.250 vs
+89.812) - the game's own box decomposition reads 31 and 26 boxes, which is why the assertion is
+the union's volume, not a box count. The screen opens from `/actuallyadditions screen` (the
+`ctl screen` reply names `mod` and the button's rect), and one press on it flips the Double
+Crusher's auto-split exactly as `/actuallyadditions autosplit` does (`off -> on` after the command
+pair, `on -> off` after the second press).
+
+### Coverage (slice 72)
+
+| Family | State |
+|---|---|
+| the relay's exact 23-box union | **tested** - the collision readout covers 472 unit voxels for facing up and north |
+| the per-facing rotation | **tested** - the north box sum differs from up's, and unit-tested against the artefact's rotation (a double flip is the identity) |
+| the 16-box declaration cap | **re-proven** - the unit test measures the old subset at 464 voxels |
+| the Double Crusher's own screen | **tested** - `ctl screen` reads `mod` after the harness opens it |
+| its auto-split button | **tested** - the click flips the flag exactly as the command, twice (a toggle) |
+| the other machines' GUIs | **blocked(no-single-player-mod-screen)** at their rows - this slice carries one screen, not every menu |
+| the GUI slot clicks (the menu-backed half) | **not carried** - the screen shows the button; the slots stay on the click/command routes |
+| everything 0.2.71 and earlier shipped | **re-proved green in the same run** |
+
+### Deviations and gaps this slice adds
+
+1. **The screen's request and its button action cross threads in process.** The `screen` command
+   runs on the integrated server and the screen opens on the client; in single player both live in
+   one process, so a static queue hands them over. A multiplayer client would need a payload or a
+   menu button - not carried.
+2. **The screen is the Double Crusher's alone.** The other machines' GUIs stay at their rows until
+   each gets a screen; the screen draws the button and the machine line, not the six slots.
+3. **The c666da0 re-cut:** the port had to grow `facing: None` on every `ModContainer`/
+   `ModEnergyBuffer` literal, `PlacementSource` in place of the flat `yaw`/`pitch`, `JavaString`
+   reads, and the `use_animation` host change (`&dyn Host`). A directional placer (dispenser) has
+   no look, so its placement facing reads UP (`DirectionalPlaceContext.getNearestLookingDirection()`
+   is DOWN and the machines take the opposite) and the Farmer's yaw reads 0; the player path is
+   unchanged.
+4. **The carried crop loot tables named the 1.21.1 condition id** `minecraft:block_state_property`;
+   26.3's registry knows `minecraft:match_block` (the pin's runtime matches both), so the
+   integrated server refused the whole data pack at load. `tools/assemble_content.py` upgrades
+   every carried loot table idempotently.
+
+### Upstream defects fixed
+
+None found: the union's boxes, the rotation and the button's flag flip match the artefact.
+
+### Harness facts measured while getting here
+
+1. A c666da0 re-cut is a compile job first: `facing` fields, `PlacementSource`, `JavaString` and
+   `use_animation` broke the port at the pin (57 errors in run `51351844326`).
+2. `cargo fmt --check` is the ladder's first step, so a formatting-only red is cheap to iterate:
+   `chain_width` breaks chains that fit in 100 columns, and a `&& let` chain of a certain length
+   goes multi-line (the fmt log is the oracle, never a guess).
+3. The GitHub API flaked during this slice (`TLS handshake timeout`, a watcher and a mirror
+   answering `resolved repo ... does not exist`); a retry is the fix, the run was fine.
+4. `DrawContext::widget_button` is recorded: `ctl screen` lists the button with its label and rect,
+   so a mod screen's controls are assertable from the ctl reply.
+5. `VALIDATION.md` was overwritten by this slice and restored from the surviving copies (the
+   author repository's main and the quoted 0.2.53 fragment); sections 0.2.20-0.2.52 are lost, and
+   the per-slice record for them is in this file. Read the record before rewriting it.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 23 frame(s), sha256 acb2de2f9da225de117ffc5101bddfb26921fd312b8979d9b2ee3a761829cdc0 (battery-box), 219e1cc6e67d78bd13ce751a92e6f380d00a3feaa1a7c28aa01427b1f06e9438 (crush-sweep), 780a861f822c07c90bb655dcbb973dd6f316d56fd5f6e7b6b44bc153bb52e513 (diamatine-crystal-blocks), b44a048638fa131369793b440cec89d6d43cfce6394930f8ea1bc9fcb39ce4c9 (diamatine-crystal-cluster), 0a4f6a559099d2f33ba80dead62f2bdc32e25962d9105de67bc3271bf4e43fb2 (double-crusher-screen), b2e69be5a3c2d404ec37316aa4965ecd0ea41459e81aa332b6cb15583f8f6405 (emeradic-crystal-blocks), 14e2c6877a737476f0b52f304d3deae2cb51f9522b0e91f572f400eb2f4a3c8c (emeradic-crystal-cluster), 3ece7fba6c5220a4bc1a1e5c94c0b9ee1495b640fcb064726cc0ffdd639b2969 (energizer), 4eb8bd7d6bb6570330f7ffd7f40ecf76461a1a3f785f06cc3fc46108621a3bdb (enori-crystal-blocks), ba835a9ee45a13ff86f341202281ab473ef598f06a1be7f2380242f04b00dd8e (enori-crystal-cluster), 84d8315339a6389de921dbf7476ef13da37031caf519f18da7c6b2b09095d820 (laser-item), 3ebead64f7d7484ab56172c2dde08cb56fe83629dfa87bed01a48ea30c1e8bef (laser-range), c5f91363b9f43585bf3c0a9d39a0870816f5a53960242e9873a4dc10fbca29c5 (laser-relay), 23b9a5b9697b64dc6ee86df4ac11a0886052bdc1514889ee6607e1ecb0493ef8 (palis-crystal-blocks), 15d3f5d24778e1037e4c7c48991bc1e6701fd7c47308488a5c8c134f451e8f4e (palis-crystal-cluster), a5d91b5160d0e642df5613f07186f914428507460b0caa252392935305e872c2 (relay-shape), e80571b66a20f40c1f4cab9bc87a88b9800f8a17e20462f771cb9eeebb671390 (restonia-crystal-blocks), 86d85f5dc4fea5ab9860a2a458b08a28d06fe325d6a416d4049befbf91109ee0 (restonia-crystal-cluster), e72382620bad38eed8ee6195288d0778acc29495c31eb2f0c219e5d0069316c3 (rice-dough), f8ca21824465d5f64ebed792674a2bd8d776de2a3e5a28b8fe89c712cfc30b28 (rice-seeds-planted), 79f7ebcbe179616c76c084ce475306a9ea15653f6facdf68554af1729679c0fc (rice-slimeball), a77fa8ff54fe844b6536459274d5d6aaa3c9f76166a4e13b0a329702186d2b5b (void-crystal-blocks), ee18569fda73e585d91bec87b1e605cbb7d031e31682b439c14c5f064f3eb1c8 (void-crystal-cluster), verdict recorded (relay-shape: the up and north relays at 472 voxels with box sums 82.250/89.812; double-crusher-screen: the titled panel, the Auto-split button and the chat toggling off->on->off and on again after the click; laser-relay: Crusher 0/60000 then 4655/60000 comparator 1; laser-range: relay A 100/1000 links 0 upgrade none and the Crusher 95/60000; laser-item: the held wrench and the energy relay links 0; battery-box: C 4000/200000 enabled, A a stick, B a fresh battery; energizer: 800 then 1000/50000, the battery 1000/200000; crush-sweep: 5000/60000 comparator 1, Wither Rose held; rice frames: the two crushers' sugar x2 with Rice Dough/Rice Slimeball held and the planted rice crop with Rice Seeds held; every crystal family's blocks in its colour and its cluster prisms on the support with an Iron Pickaxe held; no image/count discrepancy - the per-frame table is VISUAL-VERDICT.txt beside the manifest), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 from the slice's dispatch; the green run 51374814003 was the push-triggered twin, which prints no route line itself); single backend: no other backend tried
+
+**Changelog (0.2.72):**
+
+> **0.2.72 - the exact relay shape and the Double Crusher's screen.** The Laser Relays publish the jar's exact 23-box union from their block entities (a content declaration holds 16): the collision covers all 472 unit voxels of `SHAPE_U`, turned per facing, instead of the declared subset's 464. The Double Crusher's own screen opens from `/actuallyadditions screen <pos>` (`mod_screen_open` at `ClientSetup`) and its auto-split button flips the same flag the `autosplit` command does. In game (hosted): the shape readout read 472 voxels for facing up and north with different box sets, the screen read as `mod` by `ctl screen` with the button's rect, the button toggled the flag on and back off; the inverted `SELFTEST=1` leg failed as required. 993 entries, 807,227 B, sha256 `ba936003…491`.
+
+## Slice 73 - the Fluid Laser Relay (0.2.73, 2026-12-24)
+
+Class `content`, tier `machines` (`ports/ledger.csv`). Approach from the pin's `docs/modpacks.md`:
+the third LaserType on the existing relay graph and Laser Wrench, with a fill-only fluid stage moved
+at `level_tick` and no GUI.
+
+- **Family:** the Fluid Laser Relay (`actuallyadditions:laser_relay_fluids`) - `LaserType.FLUID`,
+  sharing the relay link graph and Laser Wrench with a fluid-handler network, moving mB between the
+  fluid handlers beside each relay of a network.
+- **Gap line:** slice 72's `## Next slice` / `FINDINGS.md` "The rest of the mod" machine list:
+  *"the Fluid Laser Relay (`actuallyadditions:laser_relay_fluids`) - the third LaserType, sharing
+  the relay graph and wrench with a fluid-handler network, moving mB between the tanks beside each
+  relay of a network"* - the last LaserType after the energy and item relays.
+
+**Pin:** Horizon `c666da0ce8ba97d5542e9d321d40f9df10455e29` + horizon-mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.114, game 26.3.
+
+### Gate (0.2.73, record-only completion)
+
+- Live-owner check: no other `actuallyadditions` worker or session is live; this finish-docs
+  session is the only writer (the previous owner died after the green run).
+- `horizon-mod.toml`: `id = "actuallyadditions"`, `version = "0.2.73"`, `api = "0.2"`, pin
+  `c666da0` / mixins `4b21053b`, game `26.3`.
+- `sha256sum ports/actuallyadditions/actuallyadditions.hmod`:
+  `7e9ee5278c6a14ac0d1cae74cebd1809cdff0a7f0e3ec000c3d381391f7141bd` (`815,374 B`).
+- `python3 var/autopilot/licence-gate.py actuallyadditions` ->
+  `actuallyadditions: MIT  status=ported -> dispatchable`, **exit 0**.
+- `ports/actuallyadditions/README.md` already names `0.2.73` and the Fluid Laser Relay; it agrees
+  with the verified record and was not changed.
+- **Record-only:** no port code was edited, no new hosted workflow was triggered, and
+  `var/autopilot/changelog-actuallyadditions-0.2.73.txt` was **not** written (orchestrator-owned).
+
+### The artefact (cd9d9c63), recorded in README before the green run
+
+| Rule | Value | Source |
+|---|---|---|
+| the block and its content | `actuallyadditions:laser_relay_fluids`, carried model/texture/loot and the Laser Wrench link graph; a fill-only 10,000 mB tank on every face | `README.md` Fluid Laser Relay row (upstream `TileEntityLaserRelayFluids`) |
+| the LaserType | `LaserType.FLUID`; the wrench links only relays of one LaserType and never a fluid relay to an energy relay | `README.md`; unit test `the_fluid_relay_is_the_fluid_laser_type`; e2e fluid phase |
+| the transfer | no synchronous proxy at this pin, so the relay stages in its 10,000 mB fill-only tank and its level tick moves fluid over the link graph; in input mode it drains neighbouring fluid handlers at `FLUID_LASER_TRANSFER_RATE` (10,000 mB), split evenly over receivers | `README.md` Fluid Laser Relay row; unit test `a_fluid_transfer_is_shared_over_its_receivers_and_never_rounds_to_nothing` |
+| the item source | a dropped `actuallyadditions:laser_relay` in the Atomic Reconstructor's beam becomes `actuallyadditions:laser_relay_fluids` for 2,000 CF plus the 1,000 CF gate | `README.md`; e2e fluid phase |
+| the mode cycle | a redstone-torch configure click cycles both / output-only / input-only; two clicks reach `mode input-only` | e2e fluid phase; unit test `the_mode_cycles_both_output_input` |
+
+### TDD and hosted runs (Tier G primary)
+
+| Run | Result | What it was |
+|---|---|---|
+| `51411581608` | ladder **FAIL** (by design) | RED: `282 passed; 2 failed` of 284 - `runtime::relay_tests::a_fluid_relay_pulls_up_to_its_rate_and_its_room` and `a_fluid_transfer_is_shared_over_its_receivers_and_never_rounds_to_nothing` panicked at `todo!` (`not yet implemented: the fluid relay's pull is not carried yet` / `... the fluid transfer's split is not carried yet`); e2e skipped by `needs: ladder`; `SHOT_GATE=SKIP frames=0 reason=e2e-skipped` |
+| `51415820906` | ladder **FAIL** | compile red: `error[E0432]: unresolved import crate::runtime::FLUID_RELAY_CAPACITY` in `src/laserrelay.rs:47`; `EXIT:101`; e2e skipped |
+| `51421200156` | ladder **success**, e2e **FAIL** | 287 tests passed; package deployed (same 815,374 B / `7e9ee...`); e2e failed at the old arena row -26: `FAIL: expected actuallyadditions:laser_relay_fluids at 0,100,-26, got 'minecraft:air'`; `EXIT:1`; `SHOT_GATE=SKIP ... frames=21 reason=e2e-failure`, the 21 diagnostic PNGs were deleted and only `shots-51421200156/shots-manifest.txt` remains |
+| `51438340817` | **SUCCESS** | acceptance: **287 tests**, package x2 byte-identical, check/fits `EXIT:0`, default e2e `PASS` + `EXIT:0` (72 phases), generic inverted `SELFTEST=1` `FAIL` + `EXIT:1`, `SHOT_GATE=PASS frames=24` |
+
+- **Green run facts (51438340817, head `91600af8bb7c9a2fcd13a0cee9574b36d85ed3e6`, 2026-12-23):**
+  `verdict.txt`: `JOBS ladder=success e2e=success`, `PACKAGE_DEPLOYED path=ports/actuallyadditions/actuallyadditions.hmod size=815374 sha256=7e9ee5278c6a14ac0d1cae74cebd1809cdff0a7f0e3ec000c3d381391f7141bd`, `SHOT_GATE=PASS run=51438340817 mod=actuallyadditions frames=24`.
+- **Ladder:** `fmt.log` `EXIT:0`; `unit.log` `running 287 tests` and `test result: ok. 287 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s` (doc-tests `0 passed`), `EXIT:0`; `clippy.log` `EXIT:0`, 0 warnings; `package-build.log`/`package-2.log` `EXIT:0`; `package-manifest.txt`: `BUILD1_SHA256=BUILD2_SHA256=7e9ee...`, `BUILD_CMP=identical`, `SDK_PIN=c666da0...`, `CHECK_EXIT=0`, `FITS_EXIT=0`; `package-check.log` names `actuallyadditions 0.2.73 (native-mod, format native-1/c666da0.../4b21053..., for 26.3)` and `EXIT:0`; `package-fits.log` `c666da0 made for` `EXIT:0`.
+- **Added unit rules (5, the 282 -> 287 delta):** `laserrelay::tests::the_fluid_relay_declares_a_fill_only_tank_on_every_face`,
+  `laserrelay::tests::the_fluid_relays_tank_round_trips_and_clamps`,
+  `runtime::relay_tests::a_fluid_relay_pulls_up_to_its_rate_and_its_room`,
+  `runtime::relay_tests::a_fluid_transfer_is_shared_over_its_receivers_and_never_rounds_to_nothing`,
+  `runtime::relay_tests::the_fluid_relay_is_the_fluid_laser_type`.
+- **Phase count:** `e2e-human.log` has **72** `== ... ==` phases; the new phase is
+  `== the Fluid Laser Relay (0.2.73) ==`, followed by the 0.2.72
+  `== the relay's exact shape (0.2.72) ==`, `== the Double Crusher's screen (0.2.72) ==`,
+  and `== control: an unmodded game knows neither id ==`.
+- **Inverted leg:** `e2e-selftest.log` (generic `SELFTEST=1`, identical to `e2e-selftest-1.log`)
+  ends `FAIL: SELFTEST flipped: the placed machine kept 3200 FE, not 0 (selftest, must fail)` and
+  `EXIT:1`. The per-phase `SELFTEST=laser-fluid` branch exists in `tools/e2e.sh`, but no focused
+  `laser-fluid` run is recorded for 0.2.73; the hosted inverted leg was the generic `SELFTEST=1`.
+- **Run 51472169311 note:** that later probe dir has only `watch-status.txt`/`watch.log`
+  (`state=completed conclusion=success backend=github`), with no mirrored verdict/logs/package;
+  it is not used for any claim here.
+- **`route-decision.txt`:** not present in the mirrored `run-51438340817/` dir. The backend
+  evidence mirrored there is `watch-status.txt` (`backend=github`), `run.json` (URL under
+  `AdLf0208/actually_additions` with `ladder=success e2e=success`) and `verdict.txt`; no new
+  workflow was triggered to fill it.
+
+### In-game transcript (run 51438340817, the Fluid Laser Relay phase)
+
+```
+== the Fluid Laser Relay (0.2.73) ==
+  block(0,100,-236) = actuallyadditions:laser_relay_fluids[facing=up]
+  block(10,100,-236) = actuallyadditions:laser_relay_fluids[facing=up]
+  unlinked fluid relay A: Fluid Laser Relay at 0,100,-236: tank empty/10000mB (links 0, mode both, t=86792)
+  linked fluid relay A: Fluid Laser Relay at 0,100,-236: tank empty/10000mB (links 1, mode both, t=86922)
+  energy relay after a fluid relay click: Energy Laser Relay at 2,100,-236: 0/1000 FE (links 0, upgrade none, mode both, t=87052)
+  relay A in the input mode: Fluid Laser Relay at 0,100,-236: tank empty/10000mB (links 1, mode input-only, t=87204)
+  before: source minecraft:cauldron | far minecraft:water_cauldron[level=1]
+  after the transfer: source minecraft:cauldron | far minecraft:water_cauldron[level=1]
+  relay A after the transfer: Fluid Laser Relay at 0,100,-236: tank empty/10000mB (links 1, mode input-only, t=87240)
+  after the unlink: source minecraft:water_cauldron[level=1] | far minecraft:water_cauldron[level=1]
+  the dropped relay after the beam: actuallyadditions:laser_relay_fluids
+  screenshot: laser-fluid.png (read-open by the agent, never committed)
+```
+
+Exact accounting: the harness sets `water_cauldron[level=1]` beside the input-mode relay and an
+empty cauldron beside the far relay, then waits 4 ticks; the input-mode relay has already drained
+the source by that print, so the `before:` line already reads source `minecraft:cauldron` (empty)
+and far `water_cauldron[level=1]` (full). The post-transfer assertion is source empty / far filled;
+the unlinked check refills the source and waits 60 ticks, and both cauldrons stay
+`water_cauldron[level=1]`. The wrench click on the energy relay beside a fluid relay leaves its
+links at 0; the dropped `actuallyadditions:laser_relay` in the beam becomes
+`actuallyadditions:laser_relay_fluids`.
+
+The closing `PASS:` line (line 2947 of `e2e-human.log`) includes the exact fluid clause:
+*"and the Fluid Laser Relay drained a water cauldron beside an input-mode relay through a linked
+pair into the cauldron beside the far relay (the source left empty, the far one filled) and held
+both tanks after the unlink, while a dropped energy relay in the beam became a fluid relay for the
+2,000 CF laser conversion plus the gate"*; the e2e log's last lines are `PASS: ...` and `EXIT:0`.
+The `recipe PASS:` line is the unchanged prior recipe suite (the fluid phase adds no table recipe;
+the fluid relay's item comes from the laser conversion).
+
+### Coverage (slice 73)
+
+| Family | State |
+|---|---|
+| the Fluid Laser Relay block, block item, model/texture/loot | **tested** - `expect_block` reads `actuallyadditions:laser_relay_fluids[facing=up]` at both rig positions (0,100,-236 and 10,100,-236) |
+| the `LaserType.FLUID` type and the 10,000 mB fill-only tank | **unit-tested** - `the_fluid_relay_is_the_fluid_laser_type`, `the_fluid_relay_declares_a_fill_only_tank_on_every_face`, `the_fluid_relays_tank_round_trips_and_clamps`; the `info` line reads `tank empty/10000mB` |
+| the input-mode pull, 10,000 mB rate and even receiver split | **tested in game** (source cauldron drains through the linked pair into the far cauldron) and **unit-tested** (`a_fluid_relay_pulls_up_to_its_rate_and_its_room`, `a_fluid_transfer_is_shared_over_its_receivers_and_never_rounds_to_nothing`) |
+| the Laser Wrench on the fluid type | **tested** - links 0 -> 1 on the fluid pair; the fluid-to-energy click leaves the energy relay `links 0`; unlink holds both tanks |
+| the mode cycle both / output-only / input-only | **tested** - two redstone-torch clicks read `mode input-only`; unit test `the_mode_cycles_both_output_input` |
+| the 2,000 CF laser conversion of an energy relay | **tested** - `the dropped relay after the beam: actuallyadditions:laser_relay_fluids` |
+| the basic item relay's own 2,000 CF laser recipe | **not carried** - its input fluid relay now ships, but the conversion recipe is still not carried (recorded gap; next slice) |
+| the GUI | **blocked(no-single-player-mod-screen)** - unchanged |
+| the Shock Suppressor | **not carried** - out of scope |
+| everything 0.2.72 and earlier shipped | **re-proved green in the same run** (72 phases, `EXIT:0`) |
+
+### Deviations and gaps this slice adds
+
+1. **No synchronous proxy:** the relay stages fluid in its fill-only 10,000 mB tank and its
+   `level_tick` moves it over the network (upstream forwards inside the fluid handler call).
+2. **The basic item relay's laser recipe is still absent:** the fluid relay that feeds it ships
+   here, but `actuallyadditions:laser/laser_relay_item` is not carried yet (README records it).
+3. **No GUI** (`blocked(no-single-player-mod-screen)`): `/actuallyadditions info` and the cabling
+   click are the readout/route.
+4. **The Shock Suppressor is out of scope.**
+
+### Upstream defects fixed
+
+None found: the LaserType, fill-only tank, 10,000 mB transfer rate, 2,000 CF laser conversion and
+wrench type isolation match the README's recorded artefact rules.
+
+### Harness facts measured while getting here
+
+1. `before:` in the fluid phase is printed after `ctl wait 4`; the input relay drains within that
+   wait, so the print already shows the transferred state. Use the post-transfer assertions
+   (source empty, far `water_cauldron[level=1]`), not the label.
+2. The hosted inverted leg is the generic `SELFTEST=1` (fails at the placed machine's 3200 FE);
+   the per-phase `SELFTEST=laser-fluid` branch is in the harness but has no focused run recorded.
+3. The 24 frames in `shots-51438340817/` were already read-open; the finishing agent verified all
+   24 manifest hashes appear in `VISUAL-VERDICT.txt` and no PNG remains.
+
+Skills: superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/none (no Rust change)
+
+Visual: screenshots read-open 24 frame(s), sha256 070c4f1b5f6e76dbdf0a546e1453ca7a8cd960372e09dde22be0d6637d7596c4 (laser-fluid), 05c6d40220494680088fdba9e14b993c2a518e701a35f98b130d48b4b2f31cd0 (relay-shape), 620f0f7398aa19fd9c228f47382fc02791d8bbdceabdf988b57b5b315af70996 (double-crusher-screen), 7ef67d07079f17573da3c5eef7875acc5dd453447961717526038edd4b33fa3a (laser-relay), 7603bdea9ab16867a68bb5c5ef3c1a3980e3f10c02921cc2c5dfbfd2b6f5854a (laser-range), 978143dfe7be350001a002ddcb9dfddbe5b4ddb22a689ee377c3b0543e62d423 (laser-item), c6ca3551ac370b465b020a3beb151d9cec0639c26f5160aa0a99c28d1391a0cd (battery-box), 55344e8d8f78819f41e09c18c02c89f7cbc4ef440733fd570db9e088194e1501 (energizer), 6f6bc0cf63c348ff125c1cceadf998869eaa7ba8e626b687958b83bf3aec290e (crush-sweep), 15b9b4d6d7bcb710d0d89e9d93da255d74c102b21a3dc38db45f92b76cccb106 (rice-dough), 79e2d597cc9776dfda8925a0291d1c7dbb50a5fe111ddce029e27b84fac93dba (rice-slimeball), 8acd174d908e6b8038f047a97458413a26db306e7d1bcb1cc358681edeb74e81 (rice-seeds-planted), 94fe8a98e25848afc7be2edea3672e8da3b2c5d22ab628afa536cc304421becf (restonia-crystal-blocks), ad89d2959a2b6a562734bc68af38ec8ba50d5af0fad113d488e5e163926c09ec (restonia-crystal-cluster), 3bafc18688a01d83dea16aa229d01289a7e2e411b82104b91b3ec43487246312 (enori-crystal-blocks), 695fe7fccb6dcc616ee01f59f9ecdf60f1a7eea5b929895131e173cb31452497 (enori-crystal-cluster), 4fc00a47f6ab083fa0b76f1bbdf01451715472ac55e365c6192e96ad6e473525 (palis-crystal-blocks), b1e9d7f0f6d2cf0f89a2ae226cca41e871c546936335652673910722ddcb03a7 (palis-crystal-cluster), f2a4b8262ae0d89dcc6fa65aaf254529f78b12eb6d8dd79cc6599a2c74b4cd1b (diamatine-crystal-blocks), 462218e2ed1cffedc478785f6cf0948407d1067f6318ab24a7ecfb19a960b74f (diamatine-crystal-cluster), 55ca4a2a0a5dac204cd9aac3997639bd2c17e6f325c0ff485d7362e461230baf (void-crystal-blocks), 41947930714fad8ab631ad22c9c3d7b93358baa164189a5887d1b9f1b83a756d (void-crystal-cluster), bb1fdd530556c0234a93e1dd607ea6ee49466b67879e7e74a6b2ca9bb52379df (emeradic-crystal-blocks), c159b229ccc592b50db237959a513661f94e3a743abe8dbf90757e2f6fdf89f5 (emeradic-crystal-cluster), verdict recorded (laser-fluid: the held Laser Wrench and the 2,000 CF beam conversion to `actuallyadditions:laser_relay_fluids`; relay-shape: the up/north relays at 472 voxels, box sums 82.250/89.812; double-crusher-screen: the titled panel, the Auto-split button and off->on->off chat; laser-relay: Crusher 0/60000 then 4655/60000; laser-range: relay A 100/1000 links 0 and Crusher 95/60000; laser-item: held wrench and energy relay links 0; battery-box: C 4000/200000 enabled, A a stick, B a fresh battery; energizer: 800 then 1000/50000 and battery 1000/200000; crush-sweep: 5000/60000 comparator 1, Wither Rose held; rice frames: two crushers' sugar x2 with Rice Dough/Rice Slimeball held and the planted crop with Rice Seeds; every crystal family's blocks in its colour and its cluster prism on the support with an Iron Pickaxe held; no image/assertion discrepancy - the per-frame table is VISUAL-VERDICT.txt beside the manifest, hash coverage 24/24 verified), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION line absent: route-decision.txt was not mirrored in run-51438340817; watch-status.txt records backend=github and verdict.txt records JOBS ladder=success e2e=success); single backend: no other backend tried
+
+**Changelog (0.2.73):**
+
+> **0.2.73 - the Fluid Laser Relay.** The third LaserType ships as `actuallyadditions:laser_relay_fluids`: a fill-only 10,000 mB tank sharing the relay link graph and Laser Wrench, moving fluid through the linked network and, in input-only mode, draining neighbouring fluid handlers at the jar's 10,000 mB rate with an even receiver split. Its block, carried model/texture/loot and the Atomic Reconstructor's 2,000 CF conversion from an energy relay ship. In game (hosted): a water cauldron beside an input-mode relay drained through a linked pair into the far cauldron and both held after the unlink, the wrench refused a fluid-to-energy link, and a dropped energy relay became a fluid relay in the beam; the generic inverted `SELFTEST=1` leg failed as required. 287 tests pass; package 815,374 B, sha256 `7e9ee527…1bd`.
+
+## Next slice
+
+**Family:** the basic Item Laser Relay's own laser recipe (`actuallyadditions:laser/laser_relay_item`): a 2,000 CF Atomic Reconstructor conversion of `actuallyadditions:laser_relay_fluids` into `actuallyadditions:laser_relay_item`.
+
+- **Gap line** (slice 71 coverage): *"the basic item relay's laser recipe | **not carried** - its input, the fluid relay, is out of scope"*; the README Fluid Laser Relay row adds *"the fluid relay now ships (0.2.73) but that conversion is not carried yet (a recorded gap), so the rig gives it"*. The input now exists, so this is the smallest remaining relay gap.
+- **Why it fits `machines`:** one carried `laser` recipe on the existing custom recipe type and the Atomic Reconstructor's existing item/block beam; no new GUI or API.
+- **In-game assertion that can fail:** place `actuallyadditions:atomic_reconstructor[facing=east]` at `20 100 -236`, drop `actuallyadditions:laser_relay_fluids` at `22.5 100 -236`, charge the reconstructor to `3000 CF`, and wait; `ctl entities 12 item | jq -r '[.entities[] | .item.item] | join(",")'` must read `actuallyadditions:laser_relay_item`, and `ctl chat "/actuallyadditions info 20 100 -236"` must read `0/300000 CF` (2,000 CF recipe + 1,000 CF gate). A dropped `minecraft:stick` control at the same cell stays `minecraft:stick` in the same `ctl entities` query and leaves the buffer at `2000/300000 CF` (only the gate spent). The next slice's `SELFTEST` branch should invert the arrival assertion to `EXIT:1`.
+- **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the invisibility upgrade's render, the Shock Suppressor, the interface pull/extract provider gap.

@@ -84,6 +84,7 @@ pub fn long_range_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
+        facing: None,
     }
 }
 
@@ -407,7 +408,7 @@ impl BlockPart for LongBreakerPart {
         if block != LONG_RANGE_BREAKER {
             return None;
         }
-        let facing = crate::runtime::facing_for_placement(event.context.yaw, event.context.pitch);
+        let facing = crate::support::placement_facing(event.context);
         Some(Some(level.block_state_id(&format!(
             "{block}[facing={}]",
             facing.name()

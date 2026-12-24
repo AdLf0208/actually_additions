@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:furnace",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 10.0,
+    "sounds": "minecraft:iron_block",
+    "requires_tool": true
+  },
+  "item": true
+}

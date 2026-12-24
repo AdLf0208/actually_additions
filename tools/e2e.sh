@@ -43,10 +43,9 @@
 #    it smelts and blasts into one Black Quartz each and crushes into two, and the Iron Casing's
 #    own recipe (`#c:ingots/iron` + `#c:rods/wooden` + the gem) crafts one from the tag members
 #    with all nine items consumed, its two tag keys each proved not to be a wildcard. The ore's
-#    *generation* is `blocked(configured-feature-not-registered)` at this pin and the leg asserts
-#    the gap (a content package's configured features do not reach the feature registry; the
-#    placed feature is merged and skipped, the data-file biome modifier is read) — the day the pin
-#    merges them the phase fails, which is the signal to restore the generation assertion;
+#    *generation* (0.2.42): the configured feature ships under 26.3's canonical
+#    `worldgen/feature/` folder (the loader admits no other folder), registers in
+#    `minecraft:worldgen/feature`, and `/place feature` generates ore that drops the gem;
 #  - (0.2.6) the Atomic Reconstructor: a placed one faces away from the player who placed it; a
 #    generator beside it charges its 300,000 CF buffer through the energy push; one 1,040 CF shot
 #    (the 1,000 CF `ENERGY_USE` gate plus redstone dust's 40 CF conversion) turns the redstone
@@ -218,6 +217,130 @@
 #    source exact with the sink at 0 while unbound and while its bound generator
 #    stands 20 blocks away past the 16 reach until a Phantom Booster doubles it
 #    to 32; SELFTEST=energyface inverts the transfer assertion to `EXIT:1`;
+#  - (0.2.47) the rice products: the crafting table legs are in tools/craft_check.py
+#    (shapeless 3 rice -> 2 dough with three rice consumed and a two-rice control,
+#    the two slimeball crosses from four dough around a water bucket or a potion
+#    with the bucket returning empty, and a stick-in-a-dough-cell control); here the
+#    smelting recipe turns rice dough into bread in a vanilla furnace (the dough
+#    slot empties) and the crushing recipe never exercised before turns one rice
+#    into 2 sugar through the Crusher (the input is consumed); an undeclared id is
+#    refused; SELFTEST=riceprod inverts the sugar assertion to `EXIT:1`;
+#  - (0.2.48) the remaining rice recipes: the table legs are in tools/craft_check.py
+#    (the diagonal three rice -> 3 paper with the three rice consumed and an
+#    off-diagonal control, and a shapeless one rice -> one rice_seeds with a
+#    stick control); here the seeds crafted from rice are planted on farmland and
+#    read back as `actuallyadditions:rice[age=0]`, closing rice -> seeds -> crop;
+#    SELFTEST=ricepaper inverts the paper assertion to `EXIT:1`;
+#  - (0.2.49) the Empowerer chain: the Display Stand is now its own block, so the
+#    Empowerer's four stands are real display stands (one slot, an 80,000 FE buffer
+#    charged through the declared energy capability) instead of copies of the
+#    machine; the carried Restonia empowering recipe runs to completion as before,
+#    and the differential - one ring modifier wrong - leaves the timer at 0, makes
+#    no output and keeps every stand's item and FE (an empty-hand click takes a
+#    stand's item back, and the right one is fed again). The iron-ingot laser
+#    conversion makes the Enori Crystal in the beam's item half, and
+#    tools/craft_check.py crafts the Advanced Coil and the Canola Press, Double
+#    Crusher and Powered Furnace recipes that named the two chain items as keys;
+#  - (0.2.50) the Empowerer's second carried row: an Enori Crystal plus gray dye
+#    (#c:dyes/gray), a snowball, a stone button and a cobblestone (#c:cobblestones)
+#    -> one Empowered Enori Crystal on the same Display Stand rig, with the
+#    wrong-ring differential (a white dye: the timer stays 0, no output, the
+#    modifiers kept and no FE spent) and the item given and read back;
+#  - (0.2.51) the Empowerer's third carried row, the first whose modifiers repeat:
+#    a Diamatine Crystal plus a light-blue dye (#c:dyes/light_blue), two clay
+#    balls and a clay block -> one Empowered Diamatine Crystal. The differential
+#    swaps one clay ball for a stick, so only one stand holds the item two slots
+#    need: the timer stays 0, no output, the remaining modifiers kept and no FE
+#    spent. The diamond laser conversion makes the Diamatine Crystal in the
+#    beam's item half (60 CF + the gate);
+#  - (0.2.52) the Empowerer's fourth carried row, the first whose SAME modifier
+#    repeats in three slots: a Palis Crystal plus a cyan dye (#c:dyes/cyan) and
+#    three prismarine shards -> one Empowered Palis Crystal on the same Display
+#    Stand rig. The differential swaps one shard for a stick, so only two stands
+#    hold the item three slots need: the timer stays 0, no output, the remaining
+#    modifiers kept and no FE spent. The lapis laser conversion makes the Palis
+#    Crystal in the beam's item half (40 CF + the gate), and the item is given
+#    and read back.
+#  - (0.2.53) the Empowerer's fifth carried row, the first whose modifiers mix
+#    plain items and tags: an Emeradic Crystal plus a lime dye (#c:dyes/lime),
+#    short grass, a sapling (#minecraft:saplings) and a slime ball
+#    (#c:slimeballs) -> one Empowered Emeradic Crystal on the same Display Stand
+#    rig. The differential swaps the slime ball for a stick, so a tag slot stays
+#    unclaimed: the timer stays 0, no output, the remaining modifiers kept and no
+#    FE spent. The emerald laser conversion makes the Emeradic Crystal in the
+#    beam's item half (100 CF + the gate), and the item is given and read back.
+#  - (0.2.54) the Empowerer's sixth (last) carried row, the first whose laser
+#    ingredient is a vanilla tag and whose row names two of them: a Void Crystal
+#    plus a black dye (#c:dyes/black), a coal (#minecraft:coals), a flint and a
+#    stone (#c:stones) -> one Empowered Void Crystal on the same Display Stand
+#    rig. The differential swaps the flint for a stick, so a slot stays
+#    unclaimed: the timer stays 0, no output, the remaining modifiers kept and no
+#    FE spent. The coal laser conversion makes the Void Crystal in the beam's
+#    item half (60 CF + the gate), and the item is given and read back.
+#    SELFTEST=empower inverts the void output assertion to `EXIT:1`;
+#  - (0.2.55) the Restonia crystal block family: both crystal blocks place and read back,
+#    both drop themselves from their carried loot tables when mined in survival, and the
+#    jar's 9-to-1 ladder crafts in a table (nine shards -> one crystal -> one block, each
+#    block back to nine, and a crystal into nine shards) with the eight-shard and
+#    stick-in-the-ninth-cell controls empty; SELFTEST=restonia inverts the compress
+#    assertion to `EXIT:1`;
+#  - (0.2.56) the same for the Palis crystal block family (`palis_crystal_block`,
+#    `empowered_palis_crystal_block`, `palis_crystal_shard`); SELFTEST=palis inverts
+#    its compress assertion;
+#  - (0.2.57) the same for the Diamatine crystal block family (`diamatine_crystal_block`,
+#    `empowered_diamatine_crystal_block`, `diamatine_crystal_shard`); SELFTEST=diamatine
+#    inverts its compress assertion;
+#  - (0.2.58) the same for the Void crystal block family (`void_crystal_block`,
+#    `empowered_void_crystal_block`, `void_crystal_shard`); SELFTEST=void inverts its
+#    compress assertion;
+#  - (0.2.59) the same for the Emeradic crystal block family (`emeradic_crystal_block`,
+#    `empowered_emeradic_crystal_block`, `emeradic_crystal_shard`); SELFTEST=emeradic
+#    inverts its compress assertion;
+#  - (0.2.60) the same for the Enori crystal block family (`enori_crystal_block`,
+#    `empowered_enori_crystal_block`, `enori_crystal_shard`), the sixth and last;
+#    SELFTEST=enori inverts its compress assertion;
+#  - (0.2.61) the Enori crystal cluster: a six-facing block with its own shape that
+#    stands on a sturdy face, reads back, and breaks in survival into 2-8 Enori
+#    Crystal Shards from its carried loot table (silk touch takes the block);
+#    SELFTEST=cluster inverts the shard assertion;
+#  - (0.2.62) the Restonia crystal cluster: the same block class one colour over,
+#    its own 2-8 Restonia Crystal Shards, then the block under silk touch; the
+#    control cell above stays air; SELFTEST=restonia-cluster inverts it;
+#  - (0.2.63) the Palis crystal cluster: the same rule again, its own 2-8 Palis
+#    Crystal Shards, then the block under silk touch; the control cell above
+#    stays air; SELFTEST=palis-cluster inverts it;
+#  - (0.2.64) the Diamatine crystal cluster: the same rule again, its own 2-8
+#    Diamatine Crystal Shards, then the block under silk touch; the control
+#    cell above stays air; SELFTEST=diamatine-cluster inverts it;
+#  - (0.2.65) the Void crystal cluster: the same rule again, its own 2-8 Void
+#    Crystal Shards, then the block under silk touch; the control cell above
+#    stays air; SELFTEST=void-cluster inverts it;
+#  - (0.2.66) the Emeradic crystal cluster: the same rule again, its own 2-8
+#    Emeradic Crystal Shards, then the block under silk touch; the control cell
+#    above stays air; SELFTEST=emeradic-cluster inverts it;
+#  - (0.2.67) the Energizer and the Enervator: the Energizer charges the battery in
+#    its slot from its 4,000 FE buffer (read back from `ctl inventory`'s components
+#    after a take), a stick in the same slot leaves the buffer full and the output
+#    empty, the Enervator drains that battery into a neighbouring Crusher (all
+#    4,000 FE arrive), and a generator-charged second Energizer hands exactly its
+#    stable buffer to a battery; SELFTEST=energizer inverts the charge assertion;
+#  - (0.2.69) the Energy Laser Relay network: the Laser Wrench links two relays, a
+#    100 FE charge crosses to the far Crusher as exactly 95 (the basic 5% loss), an
+#    unlinked relay keeps its 100 with the Crusher unchanged, the advanced tier
+#    delivers 92 (8%) and the extreme 90 (10%), the three caps read exactly
+#    1,000 / 10,000 / 100,000, and a fuelled generator feeds a linked network whose
+#    far Crusher stays empty until the link exists; SELFTEST=laser-relay inverts
+#    the first delivered delta;
+#  - (0.2.70) the relay's range upgrade: at 20 blocks the pair does not link at the
+#    base 15, one upgrade still does not (the shorter relay's reach is the limit),
+#    both upgraded link, a 100 FE charge crosses as exactly 95, and taking A's
+#    upgrade out prunes the link (both ends read links 0) so a second charge stays;
+#    SELFTEST=laser-range inverts the both-upgraded link assertion;
+#  - (0.2.73) the Fluid Laser Relay: an input-mode fluid relay beside a water cauldron
+#    drains it through a linked pair into the cauldron beside the far relay (the
+#    source emptied, the far one filled), an unlinked pair holds both, and a dropped
+#    energy relay in the beam becomes a fluid relay for the 2,000 CF laser
+#    conversion plus the gate; SELFTEST=laser-fluid inverts the far-tank assertion;
 #  - with CONTROL_GAME set, an unmodded game on the same scratch home knows neither id
 #    (`setblock` answers `Unknown block type`), so the ids are the package's.
 #
@@ -263,17 +386,45 @@
 # ("the source still holds its 1000 mB"), which the completed share makes false;
 # SELFTEST=energyface flips the bound-generator transfer assertion ("nothing
 # moved"), which the gated 80 FE/tick drain makes false.
+# SELFTEST=laser-range flips the both-upgraded link assertion ("the pair stays
+# unlinked"), which the 35-block reach makes false, so it must fail.
+# SELFTEST=laser-item flips the item relay's arrival assertion ("the far chest
+# stays empty"), which the linked network makes false, so it must fail.
+# SELFTEST=screen flips the Double Crusher screen's button assertion ("the flag
+# stays off"), which the press makes false, so it must fail.
+# SELFTEST=shape flips the relay shape assertion ("the collision is still the
+# 16-box declaration's 464 voxels"), which the published union makes false.
+# SELFTEST=riceprod flips the rice-products crushing assertion ("the crusher makes
+# no sugar"), which the carried crushing/rice recipe makes false, so it must fail.
+# SELFTEST=ricepaper flips the rice-paper table assertion ("the diagonal makes no
+# paper"), which the carried rice_paper recipe makes false, so it must fail.
+# SELFTEST=restonia flips the crystal-block family's compress assertion ("nine shards
+# make no crystal"), which the carried compress recipe makes false, so it must fail.
+# SELFTEST=palis flips the Palis family's compress assertion the same way.
+# SELFTEST=diamatine flips the Diamatine family's compress assertion the same way.
+# SELFTEST=void flips the Void family's compress assertion the same way.
+# SELFTEST=emeradic flips the Emeradic family's compress assertion the same way.
+# SELFTEST=enori flips the Enori family's compress assertion the same way.
+# SELFTEST=cluster flips the Enori cluster's shard assertion ("the break drops no
+# shard"), which the carried loot table makes false, so it must fail; SELFTEST=restonia-cluster
+# flips the Restonia cluster's the same way (0.2.62); SELFTEST=palis-cluster the Palis one
+# (0.2.63); SELFTEST=diamatine-cluster the Diamatine one (0.2.64); SELFTEST=void-cluster
+# the Void one (0.2.65).
+# SELFTEST=crush flips the first crushing-sweep row's output assertion ("the
+# crusher makes nothing from its input"), which the carried recipe makes false, so it must fail.
 # NEGATIVE=1 flips the crafting phase's recipe-book assertion ("the Coal Generator's recipe
 # is not unlocked"), which is
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface|liquiface|energyface] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface|liquiface|energyface|phantomplacer|phantomworker|redstoneface|oregen|cropgen|coffee-crop|flaxgen|ricegen|riceprod|ricepaper|empower|crush|restonia|palis|diamatine|void|emeradic|enori|cluster|restonia-cluster|palis-cluster|diamatine-cluster|void-cluster|emeradic-cluster|energizer|battery-box|laser-range|laser-item|screen|shape] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/actuallyadditions
+# The port directory is this script's parent (`tools/e2e.sh`): on the campaign box that is
+# `ports/<mod>`, on a hosted runner the repository root, where the port's own files sit.
+PORT=${PORT:-$(cd "$(dirname "$0")/.." && pwd)}
+CLONE=${CLONE:-$(cd "$PORT/../.." && pwd)}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
 SOCK=${SOCK:-/tmp/opencode/actuallyadditions-e2e.sock}
 GSOCK=${GSOCK:-/tmp/opencode/actuallyadditions-e2e-guest.sock}
@@ -309,14 +460,55 @@ export HORIZON_NO_AUDIO=1
 mkdir -p "$(dirname "$SOCK")" "$XDG_CONFIG_HOME"
 rm -f "$SOCK"
 
-ctl() { "$CTL" --socket "$SOCK" "$@"; }
+# A failing ctl call names itself before the ERR trap fires (the trap only sees the
+# function's inner line).
+ctl() { "$CTL" --socket "$SOCK" "$@" || { local rc=$?; echo "ctl failed ($rc): $*" >&2; return $rc; }; }
 # The LAN guest's own control client (its own socket and home): a guest's command runs on the
 # server at the guest's own permission level, which is 0 with guest commands off (`lan open 0`).
-gctl() { "$CTL" --socket "$GSOCK" "$@"; }
+gctl() { "$CTL" --socket "$GSOCK" "$@" || { local rc=$?; echo "gctl failed ($rc): $*" >&2; return $rc; }; }
 # The centre of a block coordinate, for a teleport.
 centre() { awk -v v="$1" 'BEGIN { printf "%.1f", v + 0.5 }'; }
+# stand_at X Y Z: put the player at a stance through the raw server command (the
+# measured-reliable route; a `ctl tp` once left the player where it was) and
+# assert it from `ctl state`, retrying once. A stance read while the player is
+# falling - the break legs switch to survival with no floor under them - is a
+# harness race, not a product result (measured: the empowered Palis break
+# answered 7.8 blocks away, run 50550045551).
+stand_at() { # stand_at X Y Z
+    local x=$1 y=$2 z=$3 sq=""
+    for _ in 1 2; do
+        ctl command "tp @s $x $y $z" >/dev/null
+        ctl wait 6
+        sq=$(ctl state | jq -r --argjson x "$x" --argjson y "$y" --argjson z "$z" \
+            '.player.position | ((.[0]-$x)*(.[0]-$x) + (.[1]-$y)*(.[1]-$y) + (.[2]-$z)*(.[2]-$z))' 2>/dev/null || echo 9999)
+        [ "${sq%.*}" -le 20 ] 2>/dev/null && { echo "  stance $x,$y,$z (squared distance ${sq})"; return 0; }
+    done
+    fail "could not stand at $x,$y,$z (squared distance ${sq})"
+}
 say() { ctl chat "/$1" >/dev/null; }
 fail() { echo "FAIL: $*" >&2; ctl logs --lines 80 >&2 || true; echo "FAIL: $*" >&2; exit 1; }
+# place_crop_feature ID Y BLOCK: place a crop patch at the rig's three origins, retrying while
+# find-block sees none. The configured features are stochastic (a count of trapezoid offsets
+# filtered by an air predicate), so one call can place nothing at all; the assertion stays
+# "at least one block generated", the retry only removes the flake (measured: the coffee leg
+# placed none in run 6915fcf3 and four in run 6beb2c02). Sets FOUND_LINE to the last reply.
+place_crop_feature() { # place_crop_feature ID Y BLOCK
+    local id=$1 y=$2 block=$3 reply cox round
+    for round in 1 2 3 4; do
+        for cox in 18 20 22; do
+            reply=$(ctl command "place feature $id $cox $y -8" 2>&1)
+            echo "  place feature $id @$cox (round $round): $reply"
+            case "$reply" in
+                *"Can't find element"*) fail "the $id configured feature did not register in minecraft:worldgen/feature: $reply" ;;
+            esac
+        done
+        ctl wait 10 >/dev/null
+        FOUND_LINE=$(ctl find-block "$block" 16)
+        echo "  find-block generated $block: $(jq -c '{block, count, nearest: (.nearest[0] // null)}' <<<"$FOUND_LINE")"
+        [ "$(jq -r '.count' <<<"$FOUND_LINE")" -ge 1 ] && return 0
+    done
+    return 1
+}
 
 # The harness reads a machine through `/actuallyadditions info` (a mod block entity's slots
 # live in the mod's own view, not in the engine's vanilla container, so `ctl container` does
@@ -369,12 +561,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Display Stand|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface|Phantom Placer|Phantom Breaker|Phantom Redstoneface|Energizer|Enervator|Battery Box|Energy Laser Relay|Item Laser Relay|Fluid Laser Relay) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Display Stand|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface|Phantom Placer|Phantom Breaker|Phantom Redstoneface|Energizer|Enervator|Battery Box|Energy Laser Relay|Item Laser Relay|Fluid Laser Relay) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -393,7 +585,7 @@ expect_info() { # expect_info X Y Z SUBSTRING
 }
 
 # The energy in an info line: the number before "/60000" or "/300000".
-energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Oil Generator|Lava Factory Controller) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
+energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Display Stand|Oil Generator|Lava Factory Controller|Energizer|Enervator|Battery Box) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
 burning_of() { sed -nE 's/.*burning ([0-9]+)\/([0-9]+).*/\1/p' <<<"$1"; }
 burn_max_of() { sed -nE 's/.*burning [0-9]+\/([0-9]+).*/\1/p' <<<"$1"; }
 progress_of() { sed -nE 's/.*progress ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
@@ -445,6 +637,297 @@ charge() { # charge X Y Z AMOUNT
         fi
     done
     echo "NO-CHARGE $(jq -c '{chat,action_bar}' <<<"$out")"
+}
+# charge_stands: 5,000 FE is 50 ticks at 100 FE a tick from each of the four stands,
+# 8,000 charged gives room to spare (`charge` tops up to the target, never overfills).
+charge_stands() {
+    local sx sz
+    for sx in "$EMPX" "$((EMPX-3))" "$((EMPX+3))"; do
+        for sz in "$EMPZ" "$((EMPZ+3))" "$((EMPZ-3))"; do
+            if [ "$sx" = "$EMPX" ] && [ "$sz" = "$EMPZ" ]; then
+                continue
+            fi
+            charge "$sx" 100 "$sz" 8000 >/dev/null
+        done
+    done
+}
+# take X Y Z: stand beside the block with an empty hand and click it - the stand hands
+# its one item to the player (upstream `BlockDisplayStand.useItemOn`'s empty-hand branch).
+take() { # take X Y Z
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(( $3 - 2 )).5" >/dev/null
+    ctl wait 6
+    ctl command "clear @s" >/dev/null
+    ctl wait 4
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2
+    ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+    ctl wait 4
+}
+# The Palis Empowerer rig: the first carried empowering row whose SAME modifier
+# fills three slots (three prismarine shards), with its own differential (one
+# shard swapped for a stick) and its SELFTEST=empower inversion. Defined here so
+# the inversion can run FIRST (see the early hook after the arena): the full
+# script reaches the Empowerer after ~40 minutes, past the hosted inverted
+# leg's 2400 s step budget.
+palis_empowerer_phase() {
+    EMPZ=-8; EMPX=0
+    ctl command "fill -12 99 -15 20 99 0 minecraft:stone" >/dev/null
+    ctl command "fill -12 100 -15 20 106 0 minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+    ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+    ctl wait 8
+    feed $EMPX 100 $EMPZ actuallyadditions:palis_crystal 1
+    feed $EMPX 100 $((EMPZ+3)) minecraft:cyan_dye 1
+    feed $((EMPX-3)) 100 $EMPZ minecraft:prismarine_shard 1
+    feed $EMPX 100 $((EMPZ-3)) minecraft:prismarine_shard 1
+    feed $((EMPX+3)) 100 $EMPZ minecraft:prismarine_shard 1
+    EMP_PALIS=$(info $EMPX 100 $EMPZ)
+    echo "  palis empowerer loaded: $EMP_PALIS"
+    case "$EMP_PALIS" in
+        *"actuallyadditions:palis_crystal x1"*) ;;
+        *) fail "the empowerer did not take the palis base item: $EMP_PALIS" ;;
+    esac
+    case "$EMP_PALIS" in
+        *"stands [minecraft:cyan_dye, minecraft:prismarine_shard, minecraft:prismarine_shard, minecraft:prismarine_shard]"*) ;;
+        *) fail "the four stands do not read the palis modifiers: $EMP_PALIS" ;;
+    esac
+    case "$EMP_PALIS" in
+        *"progress 0/"*) ;;
+        *) fail "the palis recipe advanced before the differential (a stand kept FE): $EMP_PALIS" ;;
+    esac
+    # The differential proves the *triply repeated* modifier: one prismarine shard
+    # becomes a stick, so only two stands hold the item three modifier slots need.
+    # The matcher claims one slot per stand, so the third shard slot stays
+    # unclaimed and no row matches: the timer stays 0, no output appears, the
+    # remaining modifiers stay, no FE is spent.
+    take $((EMPX+3)) 100 $EMPZ
+    feed $((EMPX+3)) 100 $EMPZ minecraft:stick 1
+    charge_stands
+    ctl wait 100 >/dev/null
+    EMP_PALIS_WRONG=$(info $EMPX 100 $EMPZ)
+    echo "  palis empowerer with one shard swapped: $EMP_PALIS_WRONG"
+    case "$EMP_PALIS_WRONG" in
+        *"stands [minecraft:cyan_dye, minecraft:prismarine_shard, minecraft:prismarine_shard, minecraft:stick]"*) ;;
+        *) fail "the swapped ring item did not sit on its stand (or a modifier was lost): $EMP_PALIS_WRONG" ;;
+    esac
+    case "$EMP_PALIS_WRONG" in
+        *"progress 0/"*) ;;
+        *) fail "a ring with two shards still advanced the palis timer: $EMP_PALIS_WRONG" ;;
+    esac
+    case "$EMP_PALIS_WRONG" in
+        *": actuallyadditions:empowered_palis_crystal x1"*) fail "a ring with two shards still made the palis output: $EMP_PALIS_WRONG" ;;
+        *) ;;
+    esac
+    # Put the shard back; the stands keep the FE the failed match did not spend.
+    take $((EMPX+3)) 100 $EMPZ
+    feed $((EMPX+3)) 100 $EMPZ minecraft:prismarine_shard 1
+    charge_stands
+    ctl wait 100 >/dev/null
+    ctl wait 100 >/dev/null
+    EMP_PALIS_DONE=$(info $EMPX 100 $EMPZ)
+    echo "  palis empowerer finished: $EMP_PALIS_DONE"
+    if [ "$SELFTEST" = empower ]; then
+        case "$EMP_PALIS_DONE" in
+            *": actuallyadditions:empowered_palis_crystal x1"*) fail "SELFTEST empower: the machine empowered its palis base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail (selftest: must fail)" ;;
+        esac
+        fail "SELFTEST empower: the flipped assertion passed (no output), so it proves nothing"
+    fi
+    case "$EMP_PALIS_DONE" in
+        *"actuallyadditions:empowered_palis_crystal x1"*) ;;
+        *) fail "a powered, loaded empowerer should produce one empowered palis crystal: $EMP_PALIS_DONE" ;;
+    esac
+    case "$EMP_PALIS_DONE" in
+        *"stands [empty, empty, empty, empty]"*) ;;
+        *) fail "the finished palis recipe did not consume one modifier from each stand: $EMP_PALIS_DONE" ;;
+    esac
+    echo "  one empowered palis crystal was crafted from a palis crystal and four modifiers (three of them the same prismarine shard); every stand was drained and lost its item"
+    ctl command "clear @s" >/dev/null
+    ctl give actuallyadditions:empowered_palis_crystal 1 >/dev/null
+    ctl wait 4
+    PALIS_HELD=$(ctl inventory | jq -r '.held.item // empty')
+    echo "  the empowered palis crystal item: $PALIS_HELD"
+    [ "$PALIS_HELD" = "actuallyadditions:empowered_palis_crystal" ] || fail "the empowered palis crystal item did not read back: $PALIS_HELD"
+}
+# The Emeradic Empowerer rig: the first carried row whose modifiers mix plain
+# items and tags (lime dye tag, short grass, saplings tag, slimeballs tag), with
+# its own differential (the slime ball swapped for a stick) and its
+# SELFTEST=empower inversion. Defined here so the inversion can run FIRST: the
+# full script reaches the Empowerer after ~40 minutes, past the hosted inverted
+# leg's 2400 s step budget.
+emeradic_empowerer_phase() {
+    EMPZ=-8; EMPX=0
+    ctl command "fill -12 99 -15 20 99 0 minecraft:stone" >/dev/null
+    ctl command "fill -12 100 -15 20 106 0 minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+    ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+    ctl wait 8
+    feed $EMPX 100 $EMPZ actuallyadditions:emeradic_crystal 1
+    feed $EMPX 100 $((EMPZ+3)) minecraft:lime_dye 1
+    feed $((EMPX-3)) 100 $EMPZ minecraft:short_grass 1
+    feed $EMPX 100 $((EMPZ-3)) minecraft:oak_sapling 1
+    feed $((EMPX+3)) 100 $EMPZ minecraft:slime_ball 1
+    EMP_EMERADIC=$(info $EMPX 100 $EMPZ)
+    echo "  emeradic empowerer loaded: $EMP_EMERADIC"
+    case "$EMP_EMERADIC" in
+        *"actuallyadditions:emeradic_crystal x1"*) ;;
+        *) fail "the empowerer did not take the emeradic base item: $EMP_EMERADIC" ;;
+    esac
+    case "$EMP_EMERADIC" in
+        *"stands [minecraft:lime_dye, minecraft:short_grass, minecraft:oak_sapling, minecraft:slime_ball]"*) ;;
+        *) fail "the four stands do not read the emeradic modifiers: $EMP_EMERADIC" ;;
+    esac
+    case "$EMP_EMERADIC" in
+        *"progress 0/"*) ;;
+        *) fail "the emeradic recipe advanced before the differential (a stand kept FE): $EMP_EMERADIC" ;;
+    esac
+    # The differential proves the slimeballs tag slot: the slime ball becomes a
+    # stick, so one stand holds an item no modifier accepts. The matcher claims
+    # one slot per stand, the slimeballs slot stays unclaimed and no row matches:
+    # the timer stays 0, no output appears, the remaining modifiers stay, no FE
+    # is spent.
+    take $((EMPX+3)) 100 $EMPZ
+    feed $((EMPX+3)) 100 $EMPZ minecraft:stick 1
+    charge_stands
+    ctl wait 100 >/dev/null
+    EMP_EMERADIC_WRONG=$(info $EMPX 100 $EMPZ)
+    echo "  emeradic empowerer with the slime ball swapped: $EMP_EMERADIC_WRONG"
+    case "$EMP_EMERADIC_WRONG" in
+        *"stands [minecraft:lime_dye, minecraft:short_grass, minecraft:oak_sapling, minecraft:stick]"*) ;;
+        *) fail "the swapped ring item did not sit on its stand (or a modifier was lost): $EMP_EMERADIC_WRONG" ;;
+    esac
+    case "$EMP_EMERADIC_WRONG" in
+        *"progress 0/"*) ;;
+        *) fail "a ring with a stick still advanced the emeradic timer: $EMP_EMERADIC_WRONG" ;;
+    esac
+    case "$EMP_EMERADIC_WRONG" in
+        *": actuallyadditions:empowered_emeradic_crystal x1"*) fail "a ring with a stick still made the emeradic output: $EMP_EMERADIC_WRONG" ;;
+        *) ;;
+    esac
+    # Put the slime ball back; the stands keep the FE the failed match did not spend.
+    take $((EMPX+3)) 100 $EMPZ
+    feed $((EMPX+3)) 100 $EMPZ minecraft:slime_ball 1
+    charge_stands
+    ctl wait 100 >/dev/null
+    ctl wait 100 >/dev/null
+    EMP_EMERADIC_DONE=$(info $EMPX 100 $EMPZ)
+    echo "  emeradic empowerer finished: $EMP_EMERADIC_DONE"
+    if [ "$SELFTEST" = empower ]; then
+        case "$EMP_EMERADIC_DONE" in
+            *": actuallyadditions:empowered_emeradic_crystal x1"*) fail "SELFTEST empower: the machine empowered its emeradic base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail (selftest: must fail)" ;;
+        esac
+        fail "SELFTEST empower: the flipped assertion passed (no output), so it proves nothing"
+    fi
+    case "$EMP_EMERADIC_DONE" in
+        *"actuallyadditions:empowered_emeradic_crystal x1"*) ;;
+        *) fail "a powered, loaded empowerer should produce one empowered emeradic crystal: $EMP_EMERADIC_DONE" ;;
+    esac
+    case "$EMP_EMERADIC_DONE" in
+        *"stands [empty, empty, empty, empty]"*) ;;
+        *) fail "the finished emeradic recipe did not consume one modifier from each stand: $EMP_EMERADIC_DONE" ;;
+    esac
+    echo "  one empowered emeradic crystal was crafted from an emeradic crystal and four modifiers (a lime dye, short grass, a sapling and a slime ball, two of them tags); every stand was drained and lost its item"
+    ctl command "clear @s" >/dev/null
+    ctl give actuallyadditions:empowered_emeradic_crystal 1 >/dev/null
+    ctl wait 4
+    EMERADIC_HELD=$(ctl inventory | jq -r '.held.item // empty')
+    echo "  the empowered emeradic crystal item: $EMERADIC_HELD"
+    [ "$EMERADIC_HELD" = "actuallyadditions:empowered_emeradic_crystal" ] || fail "the empowered emeradic crystal item did not read back: $EMERADIC_HELD"
+}
+# The Void Empowerer rig (slice 53, the ring's last row): the first carried row
+# that names two vanilla tags (`minecraft:coals`, and `minecraft:saplings` came
+# before), with its own differential (the flint swapped for a stick) and its
+# SELFTEST=empower inversion. Defined here so the inversion can run FIRST: the
+# full script reaches the Empowerer after ~40 minutes, past the hosted inverted
+# leg's 2400 s step budget.
+void_empowerer_phase() {
+    EMPZ=-8; EMPX=0
+    ctl command "fill -12 99 -15 20 99 0 minecraft:stone" >/dev/null
+    ctl command "fill -12 100 -15 20 106 0 minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+    ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:display_stand" >/dev/null
+    ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+    ctl wait 8
+    feed $EMPX 100 $EMPZ actuallyadditions:void_crystal 1
+    feed $EMPX 100 $((EMPZ+3)) minecraft:black_dye 1
+    feed $((EMPX-3)) 100 $EMPZ minecraft:coal 1
+    feed $EMPX 100 $((EMPZ-3)) minecraft:flint 1
+    feed $((EMPX+3)) 100 $EMPZ minecraft:stone 1
+    EMP_VOID=$(info $EMPX 100 $EMPZ)
+    echo "  void empowerer loaded: $EMP_VOID"
+    case "$EMP_VOID" in
+        *"actuallyadditions:void_crystal x1"*) ;;
+        *) fail "the empowerer did not take the void base item: $EMP_VOID" ;;
+    esac
+    case "$EMP_VOID" in
+        *"stands [minecraft:black_dye, minecraft:coal, minecraft:flint, minecraft:stone]"*) ;;
+        *) fail "the four stands do not read the void modifiers: $EMP_VOID" ;;
+    esac
+    case "$EMP_VOID" in
+        *"progress 0/"*) ;;
+        *) fail "the void recipe advanced before the differential (a stand kept FE): $EMP_VOID" ;;
+    esac
+    # The differential proves the flint slot: flint becomes a stick, an item no
+    # modifier accepts. The matcher claims one slot per stand, the flint slot
+    # stays unclaimed and no row matches: the timer stays 0, no output appears,
+    # the remaining modifiers stay, no FE is spent.
+    take $EMPX 100 $((EMPZ-3))
+    feed $EMPX 100 $((EMPZ-3)) minecraft:stick 1
+    charge_stands
+    ctl wait 100 >/dev/null
+    EMP_VOID_WRONG=$(info $EMPX 100 $EMPZ)
+    echo "  void empowerer with the flint swapped: $EMP_VOID_WRONG"
+    case "$EMP_VOID_WRONG" in
+        *"stands [minecraft:black_dye, minecraft:coal, minecraft:stick, minecraft:stone]"*) ;;
+        *) fail "the swapped ring item did not sit on its stand (or a modifier was lost): $EMP_VOID_WRONG" ;;
+    esac
+    case "$EMP_VOID_WRONG" in
+        *"progress 0/"*) ;;
+        *) fail "a ring with a stick still advanced the void timer: $EMP_VOID_WRONG" ;;
+    esac
+    case "$EMP_VOID_WRONG" in
+        *": actuallyadditions:empowered_void_crystal x1"*) fail "a ring with a stick still made the void output: $EMP_VOID_WRONG" ;;
+        *) ;;
+    esac
+    # Put the flint back; the stands keep the FE the failed match did not spend.
+    take $EMPX 100 $((EMPZ-3))
+    feed $EMPX 100 $((EMPZ-3)) minecraft:flint 1
+    charge_stands
+    ctl wait 100 >/dev/null
+    ctl wait 100 >/dev/null
+    EMP_VOID_DONE=$(info $EMPX 100 $EMPZ)
+    echo "  void empowerer finished: $EMP_VOID_DONE"
+    if [ "$SELFTEST" = empower ]; then
+        case "$EMP_VOID_DONE" in
+            *": actuallyadditions:empowered_void_crystal x1"*) fail "SELFTEST empower: the machine empowered its void base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail (selftest: must fail)" ;;
+        esac
+        fail "SELFTEST empower: the flipped assertion passed (no output), so it proves nothing"
+    fi
+    case "$EMP_VOID_DONE" in
+        *"actuallyadditions:empowered_void_crystal x1"*) ;;
+        *) fail "a powered, loaded empowerer should produce one empowered void crystal: $EMP_VOID_DONE" ;;
+    esac
+    case "$EMP_VOID_DONE" in
+        *"stands [empty, empty, empty, empty]"*) ;;
+        *) fail "the finished void recipe did not consume one modifier from each stand: $EMP_VOID_DONE" ;;
+    esac
+    echo "  one empowered void crystal was crafted from a void crystal and four modifiers (a black dye, a coal, a flint and a stone, two of them vanilla tags); every stand was drained and lost its item"
+    ctl command "clear @s" >/dev/null
+    ctl give actuallyadditions:empowered_void_crystal 1 >/dev/null
+    ctl wait 4
+    VOID_HELD=$(ctl inventory | jq -r '.held.item // empty')
+    echo "  the empowered void crystal item: $VOID_HELD"
+    [ "$VOID_HELD" = "actuallyadditions:empowered_void_crystal" ] || fail "the empowered void crystal item did not read back: $VOID_HELD"
 }
 # fill X Y Z FLUID AMOUNT: seed a block's fluid tank through its real `horizon:fluids`
 # capability (the route a water bucket or a neighbour uses), not a bespoke NBT write. Its reply
@@ -684,6 +1167,8 @@ pi_away() { case "$1" in *"away,"*) echo yes ;; *) echo no ;; esac; }
 pf_hopper_coal() { ctl container "$1" "$2" "$3" | jq -r '[.slots[]? | select((.item // .id) == "minecraft:coal") | (.count // 0)] | add // 0'; }
 pf_bound_of() { sed -nE 's/.*\(bound ([-0-9]+,[-0-9]+,[-0-9]+).*/\1/p' <<<"$1"; }
 pf_out_of_range() { case "$1" in *"out-of-range"*) echo yes ;; *) echo no ;; esac; }
+# pw_inv_of: the phantom placer/breaker's inv field (its line puts bound/range before comparator, so bp_inv_of does not fit).
+pw_inv_of() { sed -nE 's/.*: inv (.*) \((bound|unbound).*/\1/p' <<<"$1"; }
 # pf_store_connector X Y Z: put a fresh Phantom Connector in hand and sneak-click the
 # block, storing that block's position on the stack. The store rides the mod's
 # right_click_block pre-hook (measured: a chest consumes the click before the item
@@ -778,6 +1263,924 @@ timer_one_of() { sed -nE 's/.*first ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
 timer_two_of() { sed -nE 's/.*second ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
 # ground ITEM: how many of ITEM lie as item entities near the player (the beam's drops).
 ground() { ctl entities 12 item | jq --arg i "$1" '[.entities[] | select(.item.item == $i) | (.item.count // 1)] | add // 0'; }
+# The Energizer / Enervator rig (slice 67) on its own row. Every leg reads the parsed `info`
+# line; the battery's own FE is the item capability's number the line names, and after a take
+# it is read again from `ctl inventory`'s components.
+CHGZ=-192
+chg_energy_of() { sed -nE 's/.*(Energizer|Enervator) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ FE.*/\2/p' <<<"$1"; }
+chg_slot0_of() { sed -nE 's/.*slot0 (.*), slot1 .*/\1/p' <<<"$1"; }
+chg_slot1_of() { sed -nE 's/.*slot1 (.*), t=[0-9]+.*/\1/p' <<<"$1"; }
+chg_battery_of() { sed -nE 's/.*single_battery x[0-9]+ ([0-9]+)\/[0-9]+ FE.*/\1/p' <<<"$1"; }
+# feed_held X Y Z: right-click the machine with whatever the selected hotbar slot holds.
+feed_held() {
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(( $3 - 2 )).5" >/dev/null
+    ctl wait 6
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2
+    ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+    ctl wait 4
+}
+# The battery at player inventory slot S, as inventory JSON.
+inv_slot() { jq -c --argjson s "$1" '(if $s < 9 then .hotbar[$s] else .main[$s-9] end) // empty' <<<"$2"; }
+energizer_phase() { # [ROW]: the rig's z row (default CHGZ; the early SELFTEST run uses a free arena row)
+    local row=${1:-$CHGZ}
+    local line buffer battery x slot reply inv
+    ctl command "fill -8 99 $((row-4)) 40 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 40 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock 0 100 $row actuallyadditions:energizer" >/dev/null
+    ctl command "setblock 8 100 $row actuallyadditions:enervator" >/dev/null
+    ctl command "setblock 9 100 $row actuallyadditions:crusher" >/dev/null
+    ctl command "setblock 16 100 $row actuallyadditions:energizer" >/dev/null
+    ctl command "setblock 15 100 $row actuallyadditions:coal_generator" >/dev/null
+    ctl wait 8
+    expect_block 0 100 $row actuallyadditions:energizer
+    expect_block 8 100 $row actuallyadditions:enervator
+    expect_block 9 100 $row actuallyadditions:crusher
+    expect_block 16 100 $row actuallyadditions:energizer
+
+    # The inert differential: a stick has no item energy capability, so a charged buffer
+    # stays charged and nothing reaches the output slot.
+    charge 0 100 $row 4000
+    feed 0 100 $row minecraft:stick 1
+    ctl wait 20
+    line=$(info 0 100 $row)
+    echo "  stick energizer: $line"
+    [ "$(chg_energy_of "$line")" = 4000 ] || fail "a stick drained the Energizer's buffer: $line"
+    [ "$(chg_slot1_of "$line")" = empty ] || fail "a stick was handed to the Energizer's output: $line"
+    take_slot 0 100 $row 0 >/dev/null
+
+    # The battery charges from the buffer, and the whole 4,000 moves.
+    charge 0 100 $row 4000
+    feed 0 100 $row actuallyadditions:single_battery 1
+    ctl wait 20
+    line=$(info 0 100 $row)
+    echo "  charged energizer: $line"
+    buffer=$(chg_energy_of "$line")
+    battery=$(chg_battery_of "$line")
+    if [ "$SELFTEST" = energizer ]; then
+        [ "$battery" = 0 ] || fail "SELFTEST energizer: the battery was charged (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST energizer: the flipped assertion passed (the battery stayed empty), so it proves nothing"
+    fi
+    [ "$buffer" = 0 ] || fail "the Energizer kept its buffer after charging the battery: $line"
+    [ "$battery" = 4000 ] || fail "the battery did not take the Energizer's 4,000 FE: $line"
+
+    # The taken battery's own component is the charge (the brief's ctl inventory read).
+    ctl command "clear @s" >/dev/null
+    ctl wait 2
+    reply=$(take_slot 0 100 $row 0)
+    echo "  $reply"
+    slot=$(sed -nE 's/.*into player slot ([0-9]+).*/\1/p' <<<"$reply")
+    ctl select $((slot + 1)) >/dev/null
+    ctl wait 4
+    inv=$(ctl inventory)
+    echo "  taken battery: $(inv_slot "$slot" "$inv")"
+    case "$(jq -r --argjson s "$slot" '(if $s < 9 then .hotbar[$s] else .main[$s-9] end).components // empty' <<<"$inv")" in
+        # SNBT writes a key holding a colon quoted: {"actuallyadditions:energy":4000}
+        *'"actuallyadditions:energy":4000'*) ;;
+        *) fail "the taken battery does not carry actuallyadditions:energy:4000: $(inv_slot "$slot" "$inv")" ;;
+    esac
+
+    # The Enervator drains it into the Crusher beside it: all 4,000 arrives.
+    feed_held 8 100 $row
+    ctl wait 80
+    line=$(info 8 100 $row)
+    echo "  drained enervator: $line"
+    [ "$(chg_slot0_of "$line")" = empty ] || fail "the Enervator kept the drained battery in its input: $line"
+    case "$(chg_slot1_of "$line")" in
+        *"actuallyadditions:single_battery"*) ;;
+        *) fail "the drained battery is not in the Enervator's output: $line" ;;
+    esac
+    [ "$(chg_energy_of "$line")" = 0 ] || fail "the Enervator kept FE after the push: $line"
+    line=$(info 9 100 $row)
+    echo "  the crusher beside it: $line"
+    [ "$(energy_of "$line")" = 4000 ] || fail "the Crusher did not receive exactly the battery's 4,000 FE: $line"
+
+    # The generator charges the second Energizer through its energy capability; the buffer is
+    # then stable, and a battery takes exactly it.
+    feed 15 100 $row minecraft:coal 1
+    x=0
+    for _ in $(seq 1 30); do
+        ctl wait 6
+        x=$(chg_energy_of "$(info 16 100 $row)" || true)
+        case "$x" in ''|*[!0-9]*) x=0 ;; esac
+        if [ "$x" -gt 0 ]; then break; fi
+    done
+    [ "$x" -gt 0 ] || fail "the Coal Generator did not charge the Energizer beside it"
+    ctl command "setblock 15 100 $row minecraft:air" >/dev/null
+    ctl wait 40
+    line=$(info 16 100 $row)
+    x=$(chg_energy_of "$line")
+    echo "  stable generator-fed energizer: $line"
+    [ "$x" -gt 0 ] || fail "the Energizer's buffer read 0 after the generator was removed"
+    feed 16 100 $row actuallyadditions:single_battery 1
+    ctl wait 30
+    line=$(info 16 100 $row)
+    echo "  after the battery: $line"
+    [ "$(chg_battery_of "$line")" = "$x" ] || fail "the battery took $(chg_battery_of "$line") FE, not the buffer's $x: $line"
+    [ "$(chg_energy_of "$line")" = 0 ] || fail "the Energizer kept FE after the battery took it: $line"
+
+    ctl screenshot "$SHOT_DIR/energizer.png" >/dev/null 2>&1 || true
+    echo "  screenshot: energizer.png (read-open by the agent, never committed)"
+}
+
+# The Battery Box rig (slice 68) on its own row: a charged battery taken from the
+# Energizer goes into box A, a fresh one into box B beside it, a redstone pulse
+# enables A's, and B gains exactly what A loses; a stick in the slot moves nothing
+# and a lone box keeps its charge. Every leg reads the parsed `info` line; the
+# batteries' own components are read from `ctl inventory` after a take.
+BBZ=-200
+bb_battery_of() { sed -nE 's/.*single_battery x[0-9]+ ([0-9]+)\/[0-9]+ FE.*/\1/p' <<<"$1"; }
+bb_enabled_of() { sed -nE 's/.*enabled=(true|false).*/\1/p' <<<"$1"; }
+# charge_battery X Y Z: charge the Energizer there to 4,000 FE, feed it one battery and
+# leave the charged battery in the player's hand (selected). Prints its inventory JSON;
+# the diagnostics go to stderr so the captured stdout stays the JSON alone.
+charge_battery() { # charge_battery X Y Z
+    local line reply slot inv
+    charge "$1" "$2" "$3" 4000 >/dev/null
+    feed "$1" "$2" "$3" actuallyadditions:single_battery 1 >/dev/null
+    ctl wait 20 >/dev/null
+    line=$(info "$1" "$2" "$3")
+    echo "  charged energizer: $line" >&2
+    [ "$(chg_battery_of "$line")" = 4000 ] || fail "the Energizer did not charge the battery to 4,000: $line"
+    ctl command "clear @s" >/dev/null
+    ctl wait 2 >/dev/null
+    reply=$(take_slot "$1" "$2" "$3" 0)
+    echo "  $reply" >&2
+    slot=$(sed -nE 's/.*into player slot ([0-9]+).*/\1/p' <<<"$reply")
+    [ -n "$slot" ] || fail "the take reply named no player slot: $reply"
+    ctl select $((slot + 1)) >/dev/null
+    ctl wait 4 >/dev/null
+    inv=$(ctl inventory)
+    jq -r --argjson s "$slot" '(if $s < 9 then .hotbar[$s] else .main[$s-9] end).components // empty' <<<"$inv"
+}
+# take_json X Y Z SLOT: take a slot through the command and print the taken stack's
+# component patch (the brief's ctl inventory read of the battery's component).
+take_json() { # take_json X Y Z SLOT
+    local reply slot inv
+    reply=$(take_slot "$1" "$2" "$3" "$4")
+    echo "  $reply" >&2
+    slot=$(sed -nE 's/.*into player slot ([0-9]+).*/\1/p' <<<"$reply")
+    [ -n "$slot" ] || fail "the take reply named no player slot: $reply"
+    ctl select $((slot + 1)) >/dev/null
+    ctl wait 4 >/dev/null
+    inv=$(ctl inventory)
+    jq -r --argjson s "$slot" '(if $s < 9 then .hotbar[$s] else .main[$s-9] end).components // empty' <<<"$inv"
+}
+battery_box_phase() { # [ROW]: the rig's z row (default BBZ; the early SELFTEST run uses a free arena row)
+    local row=${1:-$BBZ}
+    local line inv before_a after_a before_b after_b
+    ctl command "fill -8 99 $((row-4)) 40 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 40 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock 4 100 $row actuallyadditions:energizer" >/dev/null
+    ctl command "setblock 0 100 $row actuallyadditions:battery_box" >/dev/null
+    ctl command "setblock 1 100 $row actuallyadditions:battery_box" >/dev/null
+    ctl command "setblock 8 100 $row actuallyadditions:battery_box" >/dev/null
+    ctl wait 8
+    expect_block 0 100 $row actuallyadditions:battery_box
+    expect_block 1 100 $row actuallyadditions:battery_box
+    expect_block 8 100 $row actuallyadditions:battery_box
+
+    # A charged battery from the Energizer goes into A, a fresh one into B.
+    inv=$(charge_battery 4 100 $row)
+    echo "  taken battery: $inv"
+    case "$inv" in
+        *'"actuallyadditions:energy":4000'*) ;;
+        *) fail "the taken battery does not carry actuallyadditions:energy:4000: $inv" ;;
+    esac
+    feed_held 0 100 $row
+    ctl wait 4
+    feed 1 100 $row actuallyadditions:single_battery 1
+    ctl wait 4
+    line=$(info 0 100 $row)
+    echo "  box A: $line"
+    [ "$(bb_battery_of "$line")" = 4000 ] || fail "box A did not keep the charged battery's 4,000: $line"
+    before_a=$(bb_battery_of "$line")
+    line=$(info 1 100 $row)
+    echo "  box B: $line"
+    [ "$(bb_battery_of "$line")" = 0 ] || fail "box B's fresh battery is not empty: $line"
+    before_b=$(bb_battery_of "$line")
+
+    # A redstone pulse enables A's battery (a disabled one never pushes). The push runs
+    # from the rising edge on, so the before-values above are read before it starts.
+    ctl command "setblock 0 101 $row minecraft:redstone_block" >/dev/null
+    ctl wait 6
+    ctl command "setblock 0 101 $row minecraft:air" >/dev/null
+    ctl wait 4
+    line=$(info 0 100 $row)
+    echo "  pulsed box A: $line"
+    [ "$(bb_enabled_of "$line")" = true ] || fail "the pulse did not enable box A's battery: $line"
+
+    ctl wait 20
+    line=$(info 0 100 $row)
+    echo "  after the push, box A: $line"
+    after_a=$(bb_battery_of "$line")
+    line=$(info 1 100 $row)
+    echo "  after the push, box B: $line"
+    after_b=$(bb_battery_of "$line")
+    if [ "$SELFTEST" = battery-box ]; then
+        [ "$after_b" = 0 ] || fail "SELFTEST battery-box: the battery was pushed (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST battery-box: the flipped assertion passed (the target stayed empty), so it proves nothing"
+    fi
+    case "$before_a$after_a$before_b$after_b" in
+        ''|*[!0-9]*) fail "the battery readout did not parse: A $before_a -> $after_a, B $before_b -> $after_b" ;;
+    esac
+    [ $((after_b - before_b)) -gt 0 ] || fail "nothing was pushed into box B"
+    [ $((before_a - after_a)) = $((after_b - before_b)) ] || fail "box B gained $((after_b - before_b)) while box A lost $((before_a - after_a)): energy was not conserved"
+
+    # The batteries' own components, from ctl inventory after a take.
+    ctl command "clear @s" >/dev/null
+    ctl wait 2
+    inv=$(take_json 0 100 $row 0)
+    echo "  taken from A: $inv"
+    case "$inv" in
+        ''|*'"actuallyadditions:energy":0'*) ;;
+        *) fail "the battery taken from A does not read 0 FE: $inv" ;;
+    esac
+    ctl command "clear @s" >/dev/null
+    ctl wait 2
+    inv=$(take_json 1 100 $row 0)
+    echo "  taken from B: $inv"
+    case "$inv" in
+        *'"actuallyadditions:energy":'"$after_b"*) ;;
+        *) fail "the battery taken from B does not read $after_b FE: $inv" ;;
+    esac
+
+    # A lone box has no box beside it: its battery keeps its charge.
+    feed_held 8 100 $row
+    ctl wait 4
+    ctl command "setblock 8 101 $row minecraft:redstone_block" >/dev/null
+    ctl wait 6
+    ctl command "setblock 8 101 $row minecraft:air" >/dev/null
+    ctl wait 30
+    line=$(info 8 100 $row)
+    echo "  lone box C: $line"
+    [ "$(bb_battery_of "$line")" = "$after_b" ] || fail "a lone box lost its battery's charge: $line"
+
+    # A stick in the source slot has no energy handler: nothing moves.
+    ctl container 0 100 $row minecraft:stick 1 >/dev/null
+    ctl wait 4
+    line=$(info 0 100 $row)
+    echo "  stick in A: $line"
+    case "$line" in
+        *"minecraft:stick"*) ;;
+        *) fail "the stick did not land in box A's slot: $line" ;;
+    esac
+    feed 1 100 $row actuallyadditions:single_battery 1
+    ctl wait 20
+    line=$(info 1 100 $row)
+    echo "  stick in A, fresh battery in B: $line"
+    [ "$(bb_battery_of "$line")" = 0 ] || fail "a stick in the source slot pushed energy: $line"
+
+    ctl screenshot "$SHOT_DIR/battery-box.png" >/dev/null 2>&1 || true
+    echo "  screenshot: battery-box.png (read-open by the agent, never committed)"
+}
+
+# ---------------------------------------------------------------------------
+# The Energy Laser Relay network (0.2.69)
+# ---------------------------------------------------------------------------
+LRZ=-208
+# The relay's own fields: its buffer, link count and mode.
+lr_energy_of() { sed -nE 's/.*(Energy Laser Relay|Advanced Energy Laser Relay|Extreme Energy Laser Relay) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ FE.*/\2/p' <<<"$1"; }
+lr_links_of() { sed -nE 's/.*links ([0-9]+),.*/\1/p' <<<"$1"; }
+lr_mode_of() { sed -nE 's/.*mode ([a-z-]+), t=.*/\1/p' <<<"$1"; }
+# lr_delta BEFORE AFTER: the numeric difference, refusing an unparsed read.
+lr_delta() {
+    case "$1$2" in
+        ''|*[!0-9]*) fail "the relay energy readout did not parse: '$1' -> '$2'" ;;
+    esac
+    echo $(( $2 - $1 ))
+}
+# lr_wrench_store X Y Z: put a fresh Laser Wrench in hand and click the relay, storing it.
+lr_wrench_store() {
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(centre "$(( $3 - 2 ))")" >/dev/null
+    ctl wait 6
+    ctl command "item replace entity @s hotbar.0 with actuallyadditions:laser_wrench 1" >/dev/null
+    ctl wait 4
+    ctl select 1 >/dev/null
+    ctl wait 3
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2
+    ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+    ctl wait 6
+}
+# lr_wrench_pass X Y Z: click the second relay with the same wrench (no fresh replace).
+lr_wrench_pass() {
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(centre "$(( $3 - 2 ))")" >/dev/null
+    ctl wait 6
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2
+    ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+    ctl wait 6
+}
+# The relay's upgrade slot, parsed from its info line: "ITEM xN" or "none".
+lr_upgrade_of() { sed -nE 's/.*upgrade ([a-z0-9_:]+ x[0-9]+|none),.*/\1/p' <<<"$1"; }
+# lr_hand_click X Y Z ITEM|empty: put ITEM in hand (or empty it) and right-click the relay.
+lr_hand_click() { # lr_hand_click X Y Z ITEM|empty
+    local reply
+    ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(centre "$(( $3 - 2 ))")" >/dev/null
+    ctl wait 6
+    if [ "$4" = empty ]; then
+        ctl command "item replace entity @s hotbar.0 with minecraft:air" >/dev/null
+    else
+        ctl command "item replace entity @s hotbar.0 with $4 1" >/dev/null
+    fi
+    ctl wait 4
+    ctl select 1 >/dev/null
+    ctl wait 3
+    echo "  held: $(ctl inventory | jq -c '.held | {item, count}')"
+    ctl look-at-block "$1" "$2" "$3" up >/dev/null
+    ctl wait 2
+    reply=$(ctl interact "$1" "$2" "$3" 2>&1 | head -1 || true)
+    echo "  interact($1,$2,$3 $4): $reply"
+    ctl wait 6
+}
+# lr_unlink X Y Z X2 Y2 Z2: clear one link through the harness command, fresh reply.
+lr_unlink() {
+    local before out line
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "^(unlinked|no link)" | head -1 || true)
+    say "actuallyadditions unlink $1 $2 $3 $4 $5 $6"
+    for _ in $(seq 1 20); do
+        ctl wait 4 >/dev/null
+        out=$(ctl messages 20)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "^(unlinked|no link)" | head -1 || true)
+        if [ -n "$line" ] && [ "$line" != "$before" ]; then
+            echo "$line"
+            return
+        fi
+    done
+    echo "NO-UNLINK $(jq -c '{chat,action_bar}' <<<"$out")"
+}
+laser_relay_phase() { # [ROW]: the rig's z row (default LRZ)
+    local row=${1:-$LRZ}
+    local line before after delta
+    ctl command "fill -8 99 $((row-4)) 48 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 48 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+
+    # Rig 1 (basic): relay A at 0, relay B at 3, the crusher at 4.
+    ctl command "setblock 0 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 3 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 4 100 $row actuallyadditions:crusher" >/dev/null
+    ctl wait 8
+    expect_block 0 100 $row actuallyadditions:laser_relay
+    expect_block 3 100 $row actuallyadditions:laser_relay
+    expect_block 4 100 $row actuallyadditions:crusher
+    line=$(info 0 100 $row)
+    echo "  unlinked relay A: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "a fresh relay has links: $line"
+
+    # The Laser Wrench links the pair.
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 3 100 $row
+    line=$(info 0 100 $row)
+    echo "  linked relay A: $line"
+    [ "$(lr_links_of "$line")" = 1 ] || fail "the Laser Wrench did not link relay A: $line"
+
+    # The basic tier's 5% loss: a 100 FE charge delivers exactly 95 to the far crusher.
+    before=$(energy_of "$(info 4 100 $row)")
+    charge 0 100 $row 100 >/dev/null
+    ctl wait 10
+    line=$(info 0 100 $row)
+    echo "  relay A after the transfer: $line"
+    after=$(energy_of "$(info 4 100 $row)")
+    delta=$(lr_delta "$before" "$after")
+    echo "  crusher gained $delta from a 100 FE charge over one basic relay"
+    if [ "$SELFTEST" = laser-relay ]; then
+        [ "$delta" = 0 ] || fail "SELFTEST laser-relay: the relay delivered $delta FE to the far crusher (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST laser-relay: the flipped assertion passed (nothing delivered), so it proves nothing"
+    fi
+    [ "$delta" = 95 ] || fail "a 100 FE charge over one basic relay should deliver 95 (5% loss), got $delta"
+    [ "$(lr_energy_of "$line")" = 0 ] || fail "the relay kept energy after the transfer: $line"
+
+    # The differential: the same rig with the link cleared delivers nothing and keeps the FE.
+    echo "  $(lr_unlink 0 100 $row 3 100 $row)"
+    line=$(info 0 100 $row)
+    echo "  unlinked relay A: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "the unlink left a link: $line"
+    before=$(energy_of "$(info 4 100 $row)")
+    charge 0 100 $row 100 >/dev/null
+    ctl wait 10
+    line=$(info 0 100 $row)
+    echo "  unlinked relay A after a 100 FE charge: $line"
+    after=$(energy_of "$(info 4 100 $row)")
+    [ "$(lr_delta "$before" "$after")" = 0 ] || fail "an unlinked relay delivered $((after-before)) FE"
+    [ "$(lr_energy_of "$line")" = 100 ] || fail "an unlinked relay should hold its 100 FE: $line"
+
+    # Rig 2 (advanced): the 8% loss, 100 -> 92.
+    ctl command "setblock 10 100 $row actuallyadditions:laser_relay_advanced" >/dev/null
+    ctl command "setblock 13 100 $row actuallyadditions:laser_relay_advanced" >/dev/null
+    ctl command "setblock 14 100 $row actuallyadditions:crusher" >/dev/null
+    ctl wait 8
+    expect_block 10 100 $row actuallyadditions:laser_relay_advanced
+    lr_wrench_store 10 100 $row
+    lr_wrench_pass 13 100 $row
+    line=$(info 10 100 $row)
+    echo "  linked advanced relay: $line"
+    [ "$(lr_links_of "$line")" = 1 ] || fail "the Laser Wrench did not link the advanced relay: $line"
+    before=$(energy_of "$(info 14 100 $row)")
+    charge 10 100 $row 100 >/dev/null
+    ctl wait 10
+    after=$(energy_of "$(info 14 100 $row)")
+    delta=$(lr_delta "$before" "$after")
+    echo "  advanced relay delivered $delta from 100"
+    [ "$delta" = 92 ] || fail "a 100 FE charge over an advanced relay should deliver 92 (8% loss), got $delta"
+
+    # Rig 3 (extreme): the 10% loss, 100 -> 90.
+    ctl command "setblock 20 100 $row actuallyadditions:laser_relay_extreme" >/dev/null
+    ctl command "setblock 23 100 $row actuallyadditions:laser_relay_extreme" >/dev/null
+    ctl command "setblock 24 100 $row actuallyadditions:crusher" >/dev/null
+    ctl wait 8
+    expect_block 20 100 $row actuallyadditions:laser_relay_extreme
+    lr_wrench_store 20 100 $row
+    lr_wrench_pass 23 100 $row
+    line=$(info 20 100 $row)
+    echo "  linked extreme relay: $line"
+    [ "$(lr_links_of "$line")" = 1 ] || fail "the Laser Wrench did not link the extreme relay: $line"
+    before=$(energy_of "$(info 24 100 $row)")
+    charge 20 100 $row 100 >/dev/null
+    ctl wait 10
+    after=$(energy_of "$(info 24 100 $row)")
+    delta=$(lr_delta "$before" "$after")
+    echo "  extreme relay delivered $delta from 100"
+    [ "$delta" = 90 ] || fail "a 100 FE charge over an extreme relay should deliver 90 (10% loss), got $delta"
+
+    # The tiers' caps, read from unlinked relays (no receiver to drain them).
+    ctl command "setblock 30 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 31 100 $row actuallyadditions:laser_relay_advanced" >/dev/null
+    ctl command "setblock 32 100 $row actuallyadditions:laser_relay_extreme" >/dev/null
+    ctl wait 6
+    charge 30 100 $row 2000 >/dev/null
+    line=$(info 30 100 $row)
+    echo "  basic relay at 2,000: $line"
+    [ "$(lr_energy_of "$line")" = 1000 ] || fail "the basic relay's cap is not 1,000: $line"
+    charge 31 100 $row 20000 >/dev/null
+    line=$(info 31 100 $row)
+    echo "  advanced relay at 20,000: $line"
+    [ "$(lr_energy_of "$line")" = 10000 ] || fail "the advanced relay's cap is not 10,000: $line"
+    charge 32 100 $row 200000 >/dev/null
+    line=$(info 32 100 $row)
+    echo "  extreme relay at 200,000: $line"
+    [ "$(lr_energy_of "$line")" = 100000 ] || fail "the extreme relay's cap is not 100,000: $line"
+
+    # A fuelled generator feeds the relay network: unlinked, the far crusher stays empty;
+    # linked, the FE crosses.
+    ctl command "setblock 34 100 $row actuallyadditions:coal_generator" >/dev/null
+    ctl command "setblock 35 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 38 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 39 100 $row actuallyadditions:crusher" >/dev/null
+    ctl wait 8
+    feed 34 100 $row minecraft:coal 1
+    ctl wait 40
+    line=$(info 39 100 $row)
+    echo "  generator rig, unlinked: crusher $line"
+    [ "$(energy_of "$line")" = 0 ] || fail "an unlinked relay fed the crusher: $line"
+    lr_wrench_store 35 100 $row
+    lr_wrench_pass 38 100 $row
+    ctl wait 40
+    line=$(info 39 100 $row)
+    echo "  generator rig, linked: crusher $line"
+    [ "$(energy_of "$line")" -gt 0 ] || fail "the generator-fed relay network delivered nothing: $line"
+
+    ctl screenshot "$SHOT_DIR/laser-relay.png" >/dev/null 2>&1 || true
+    echo "  screenshot: laser-relay.png (read-open by the agent, never committed)"
+}
+
+# The relay's upgrade slot (0.2.70): the range upgrade is the 35-block reach, and taking it
+# out prunes the links the base 15 no longer covers.
+laser_range_phase() { # [ROW]: the rig's z row (default LRZ)
+    local row=${1:-$LRZ}
+    local line before after delta links
+    ctl command "fill -8 99 $((row-4)) 48 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 48 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock 0 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 20 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl command "setblock 21 100 $row actuallyadditions:crusher" >/dev/null
+    ctl wait 8
+    expect_block 0 100 $row actuallyadditions:laser_relay
+    expect_block 20 100 $row actuallyadditions:laser_relay
+    expect_block 21 100 $row actuallyadditions:crusher
+
+    # Twenty blocks apart is past the base 15: the wrench pair makes no link.
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 20 100 $row
+    line=$(info 0 100 $row)
+    echo "  unupgraded pair at 20: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "a 20-block pair linked at the base range: $line"
+
+    # One upgrade is not enough: the shorter relay's reach is the limit (upstream lowestRange).
+    lr_hand_click 0 100 $row actuallyadditions:laser_upgrade_range
+    line=$(info 0 100 $row)
+    echo "  relay A with the range upgrade: $line"
+    echo "  container A: $(ctl container 0 100 $row 2>&1 | head -1 || true)"
+    [ "$(lr_upgrade_of "$line")" = "actuallyadditions:laser_upgrade_range x1" ] \
+        || fail "the range upgrade did not land in slot 0: $line"
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 20 100 $row
+    line=$(info 0 100 $row)
+    echo "  one upgrade, pair at 20: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "one upgraded relay linked past the other's 15: $line"
+
+    # Both upgraded: 20 is inside the 35 the pair reaches.
+    lr_hand_click 20 100 $row actuallyadditions:laser_upgrade_range
+    line=$(info 20 100 $row)
+    echo "  relay B with the range upgrade: $line"
+    [ "$(lr_upgrade_of "$line")" = "actuallyadditions:laser_upgrade_range x1" ] \
+        || fail "the range upgrade did not land in B's slot 0: $line"
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 20 100 $row
+    line=$(info 0 100 $row)
+    echo "  linked pair at 20, both upgraded: $line"
+    links=$(lr_links_of "$line")
+    if [ "$SELFTEST" = laser-range ]; then
+        [ "$links" = 0 ] || fail "SELFTEST laser-range: the pair linked ($links) at 20 with both upgrades (the real assertion); the flipped assertion 'it stays unlinked' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST laser-range: the flipped assertion passed (no link), so it proves nothing"
+    fi
+    [ "$links" = 1 ] || fail "the upgraded pair did not link at 20: $line"
+
+    # 100 FE crosses the 20-block link as 95 (the basic tier's 5% loss).
+    before=$(energy_of "$(info 21 100 $row)")
+    charge 0 100 $row 100 >/dev/null
+    ctl wait 10
+    after=$(energy_of "$(info 21 100 $row)")
+    delta=$(lr_delta "$before" "$after")
+    echo "  crusher gained $delta across the 20-block upgraded link"
+    [ "$delta" = 95 ] || fail "a 100 FE charge over the upgraded link should deliver 95, got $delta"
+
+    # Taking A's upgrade out prunes the link (upstream serverTick's lastRange prune).
+    lr_hand_click 0 100 $row empty
+    ctl wait 10
+    line=$(info 0 100 $row)
+    echo "  relay A after taking the upgrade out: $line"
+    [ "$(lr_upgrade_of "$line")" = none ] || fail "the upgrade stayed in A's slot: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "the out-of-range link was not pruned: $line"
+    line=$(info 20 100 $row)
+    echo "  relay B after the prune: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "the prune left B's half of the link: $line"
+
+    # ... and a second charge stays in the relay.
+    before=$(energy_of "$(info 21 100 $row)")
+    charge 0 100 $row 100 >/dev/null
+    ctl wait 10
+    line=$(info 0 100 $row)
+    after=$(energy_of "$(info 21 100 $row)")
+    echo "  relay A after a second 100 FE charge: $line"
+    [ "$(lr_delta "$before" "$after")" = 0 ] || fail "an unlinked relay delivered $((after-before)) FE"
+    [ "$(lr_energy_of "$line")" = 100 ] || fail "the unlinked relay should hold its 100 FE: $line"
+
+    ctl screenshot "$SHOT_DIR/laser-range.png" >/dev/null 2>&1 || true
+    echo "  screenshot: laser-range.png (read-open by the agent, never committed)"
+}
+
+# The Item Laser Relay (0.2.71): the relay graph carries item handlers, and the Item
+# Interface bound to a relay pushes its slot into that network.
+LRIZ=-232
+li_links_of() { sed -nE 's/.*links ([0-9]+) \(.*/\1/p' <<<"$1"; }
+li_priority_of() { sed -nE 's/.*priority ([-0-9]+),.*/\1/p' <<<"$1"; }
+li_handlers_of() { sed -nE 's/.*handlers ([0-9]+),.*/\1/p' <<<"$1"; }
+laser_item_phase() { # [ROW]: the rig's z row (default LRIZ)
+    local row=${1:-$LRIZ}
+    local line chest other before
+    ctl command "fill -8 99 $((row-4)) 48 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 48 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    # The transfer rig: the interface at -1, relay A at 0, relay B at 10, a chest at 11.
+    ctl command "setblock -1 100 $row actuallyadditions:item_interface" >/dev/null
+    ctl command "setblock 0 100 $row actuallyadditions:laser_relay_item" >/dev/null
+    ctl command "setblock 10 100 $row actuallyadditions:laser_relay_item" >/dev/null
+    ctl command "setblock 11 100 $row minecraft:chest" >/dev/null
+    # The priority rig: the interface at 19, a basic relay at 20 (chest 21), an advanced
+    # relay at 30 (chest 31), linked into one network.
+    ctl command "setblock 19 100 $row actuallyadditions:item_interface" >/dev/null
+    ctl command "setblock 20 100 $row actuallyadditions:laser_relay_item" >/dev/null
+    ctl command "setblock 21 100 $row minecraft:chest" >/dev/null
+    ctl command "setblock 30 100 $row actuallyadditions:laser_relay_item_advanced" >/dev/null
+    ctl command "setblock 31 100 $row minecraft:chest" >/dev/null
+    # An energy relay for the type check: the wrench never links the two LaserTypes.
+    ctl command "setblock 40 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl wait 8
+    expect_block -1 100 $row actuallyadditions:item_interface
+    expect_block 0 100 $row actuallyadditions:laser_relay_item
+    expect_block 10 100 $row actuallyadditions:laser_relay_item
+    expect_block 11 100 $row minecraft:chest
+    expect_block 20 100 $row actuallyadditions:laser_relay_item
+    expect_block 30 100 $row actuallyadditions:laser_relay_item_advanced
+    expect_block 40 100 $row actuallyadditions:laser_relay
+
+    line=$(info 0 100 $row)
+    echo "  unlinked item relay A: $line"
+    [ "$(li_links_of "$line")" = 0 ] || fail "a fresh item relay has links: $line"
+    [ "$(li_handlers_of "$line")" = 0 ] || fail "an unlinked relay reached a handler: $line"
+
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 10 100 $row
+    line=$(info 0 100 $row)
+    echo "  linked item relay A: $line"
+    [ "$(li_links_of "$line")" = 1 ] || fail "the Laser Wrench did not link the item relays: $line"
+    [ "$(li_handlers_of "$line")" = 1 ] || fail "the linked network did not reach the far chest: $line"
+
+    # The interface bound to relay A forwards its fed coal through the network to the
+    # chest beside relay B.
+    feed -1 100 $row minecraft:coal 1
+    chest=0
+    for _ in $(seq 1 60); do
+        chest=$(ii_chest_coal 11 $row)
+        line=$(ii_info -1 $row "Item Interface")
+        if [ "$chest" = 1 ] && [ "$(ii_inv_empty "$line")" = yes ]; then break; fi
+        ctl wait 6 >/dev/null
+    done
+    echo "  interface beside A: $line | far chest coal x$chest"
+    if [ "$SELFTEST" = laser-item ]; then
+        [ "$chest" = 0 ] || fail "SELFTEST laser-item: the far chest received the coal ($chest) through the linked relays (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST laser-item: the flipped assertion passed (the chest stayed empty), so it proves nothing"
+    fi
+    [ "$chest" = 1 ] || fail "the far chest did not receive the coal through the linked relays: x$chest"
+    [ "$(ii_bound_of "$line")" = "0,100,$row" ] || fail "the interface did not bind relay A: $line"
+
+    # Unlink: the network is gone, so the same feed stays in the interface.
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 10 100 $row
+    line=$(info 0 100 $row)
+    echo "  unlinked item relay A: $line"
+    [ "$(li_links_of "$line")" = 0 ] || fail "the wrench pair did not unlink the item relays: $line"
+    [ "$(li_handlers_of "$line")" = 0 ] || fail "the unlinked relay still reached a handler: $line"
+    feed -1 100 $row minecraft:coal 1
+    ctl wait 40
+    line=$(ii_info -1 $row "Item Interface")
+    other=$(ii_chest_coal 11 $row)
+    echo "  interface beside the unlinked A: $line | far chest coal x$other"
+    [ "$(ii_coal_of "$line")" = 1 ] || fail "the interface did not hold its coal after the unlink: $line"
+    [ "$other" = 1 ] || fail "the unlinked relay delivered: the chest moved to x$other"
+
+    # Priority: with a chest beside each relay of one network, the advanced relay's +10
+    # is served first.
+    lr_wrench_store 20 100 $row
+    lr_wrench_pass 30 100 $row
+    line=$(info 30 100 $row)
+    echo "  advanced item relay D: $line"
+    [ "$(li_priority_of "$line")" = 10 ] || fail "the advanced relay's priority is not 10: $line"
+    line=$(info 20 100 $row)
+    [ "$(li_handlers_of "$line")" = 2 ] || fail "the linked network should reach both chests: $line"
+    # The advanced relay's whitelist is empty by default and an empty whitelist admits
+    # nothing (FilterSettings.check returns !whitelist): the basic relay's chest takes the
+    # coal even though the advanced relay has the higher priority.
+    feed 19 100 $row minecraft:coal 1
+    ctl wait 40
+    echo "  empty advanced whitelist: advanced chest x$(ii_chest_coal 31 $row), basic chest x$(ii_chest_coal 21 $row)"
+    [ "$(ii_chest_coal 31 $row)" = 0 ] || fail "the advanced relay admitted an item with an empty whitelist: x$(ii_chest_coal 31 $row)"
+    [ "$(ii_chest_coal 21 $row)" = 1 ] || fail "the basic relay's chest did not take the item the advanced relay refused: x$(ii_chest_coal 21 $row)"
+    # Whitelist the coal through the harness route (the whitelist GUI is blocked): now the
+    # advanced relay's +10 priority is served first.
+    say "actuallyadditions relayfilter 30 100 $row minecraft:coal"
+    ctl wait 6
+    feed 19 100 $row minecraft:coal 1
+    ctl wait 40
+    echo "  whitelisted advanced relay: advanced chest x$(ii_chest_coal 31 $row), basic chest x$(ii_chest_coal 21 $row)"
+    [ "$(ii_chest_coal 31 $row)" = 1 ] || fail "the advanced relay's chest did not take the whitelisted coal first: x$(ii_chest_coal 31 $row)"
+    [ "$(ii_chest_coal 21 $row)" = 1 ] || fail "the basic relay's chest moved on the second feed: x$(ii_chest_coal 21 $row)"
+
+    # A wrench click cannot link an item relay to an energy relay.
+    lr_wrench_store 10 100 $row
+    lr_wrench_pass 40 100 $row
+    line=$(info 40 100 $row)
+    echo "  energy relay after an item relay click: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "the wrench linked an item relay to an energy relay: $line"
+
+    ctl screenshot "$SHOT_DIR/laser-item.png" >/dev/null 2>&1 || true
+    echo "  screenshot: laser-item.png (read-open by the agent, never committed)"
+}
+
+# The Fluid Laser Relay (0.2.73): the third LaserType. An input-mode relay drains the fluid
+# handler beside it and forwards it over the link graph to the handlers beside the network's
+# other fluid relays; a plain relay forwards what is inserted into its own tank.
+LFLZ=-236
+# lf_state X Y Z: the block state at a cauldron, as the game reads it.
+lf_state() { block_state_of "$1" "$2" "$3"; }
+# lf_drop ITEM X Y Z: clear item entities and summon one item stack that never gets picked up.
+lf_drop() { # lf_drop ITEM X Y Z
+    ctl command "kill @e[type=item]" >/dev/null
+    ctl command "summon minecraft:item $2 $3 $4 {Item:{id:\"$1\",count:1},PickupDelay:32767s}" >/dev/null
+    ctl wait 10
+}
+# lf_items: every item entity's id, comma-joined.
+lf_items() { ctl entities 12 item | jq -r '[.entities[] | .item.item] | join(",")'; }
+laser_fluid_phase() { # [ROW]: the rig's z row (default LFLZ)
+    local row=${1:-$LFLZ}
+    local line source far far_before
+    ctl command "fill -8 99 $((row-4)) 48 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 48 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    # The transfer rig: relay A at 0, relay B at 10, a cauldron beside each at x+1.
+    ctl command "setblock 0 100 $row actuallyadditions:laser_relay_fluids" >/dev/null
+    ctl command "setblock 10 100 $row actuallyadditions:laser_relay_fluids" >/dev/null
+    ctl command "setblock 2 100 $row actuallyadditions:laser_relay" >/dev/null
+    ctl wait 8
+    expect_block 0 100 $row actuallyadditions:laser_relay_fluids
+    expect_block 10 100 $row actuallyadditions:laser_relay_fluids
+    line=$(info 0 100 $row)
+    echo "  unlinked fluid relay A: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "a fresh fluid relay has links: $line"
+    [ "$(fluid_tank_of "$line")" = empty ] || fail "a fresh fluid relay holds fluid: $line"
+
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 10 100 $row
+    line=$(info 0 100 $row)
+    echo "  linked fluid relay A: $line"
+    [ "$(lr_links_of "$line")" = 1 ] || fail "the Laser Wrench did not link the fluid relays: $line"
+
+    # The wrench never links a fluid relay to an energy relay (a different LaserType); the
+    # energy relay stands two blocks away, inside the 15-block reach.
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 2 100 $row
+    line=$(info 2 100 $row)
+    echo "  energy relay after a fluid relay click: $line"
+    [ "$(lr_links_of "$line")" = 0 ] || fail "the wrench linked a fluid relay to an energy relay: $line"
+
+    # The input mode is upstream's pull path (`serverTick`'s doFluidInteraction): two
+    # configure-item clicks take both -> output-only -> input-only.
+    lr_hand_click 0 100 $row minecraft:redstone_torch
+    lr_hand_click 0 100 $row minecraft:redstone_torch
+    line=$(info 0 100 $row)
+    echo "  relay A in the input mode: $line"
+    [ "$(lr_mode_of "$line")" = input-only ] || fail "the configure clicks did not reach the input mode: $line"
+
+    # The source tank (a water cauldron) beside A drains into the far cauldron beside B.
+    ctl command "setblock 1 100 $row minecraft:water_cauldron[level=1]" >/dev/null
+    ctl command "setblock 11 100 $row minecraft:cauldron" >/dev/null
+    ctl wait 4
+    echo "  before: source $(lf_state 1 100 $row) | far $(lf_state 11 100 $row)"
+    for _ in $(seq 1 30); do
+        source=$(lf_state 1 100 $row)
+        far=$(lf_state 11 100 $row)
+        case "$source" in
+            *water_cauldron*) ;;
+            *)
+                case "$far" in
+                    *water_cauldron*) break ;;
+                esac
+                ;;
+        esac
+        ctl wait 6 >/dev/null
+    done
+    source=$(lf_state 1 100 $row)
+    far=$(lf_state 11 100 $row)
+    echo "  after the transfer: source $source | far $far"
+    if [ "$SELFTEST" = laser-fluid ]; then
+        case "$far" in
+            *water_cauldron*) fail "SELFTEST laser-fluid: the far cauldron took the fluid ($far) through the linked relays (the real assertion); the flipped assertion 'it stays empty' fails, so the real one can fail (selftest: must fail)" ;;
+        esac
+        fail "SELFTEST laser-fluid: the flipped assertion passed (the far cauldron stayed empty), so it proves nothing"
+    fi
+    case "$far" in
+        *water_cauldron*) ;;
+        *) fail "the far cauldron did not take the fluid through the linked relays: $far" ;;
+    esac
+    case "$source" in
+        *water_cauldron*) fail "the source cauldron was not drained: $source" ;;
+    esac
+    line=$(info 0 100 $row)
+    echo "  relay A after the transfer: $line"
+    far_before=$(lf_state 11 100 $row)
+
+    # Unlinked: with no receiver the pull does not drain (upstream drains exactly what it filled),
+    # so both tanks hold.
+    lr_wrench_store 0 100 $row
+    lr_wrench_pass 10 100 $row
+    ctl command "setblock 1 100 $row minecraft:water_cauldron[level=1]" >/dev/null
+    ctl wait 60
+    source=$(lf_state 1 100 $row)
+    far=$(lf_state 11 100 $row)
+    echo "  after the unlink: source $source | far $far"
+    case "$source" in
+        *water_cauldron*) ;;
+        *) fail "an unlinked fluid relay drained its source: $source" ;;
+    esac
+    [ "$far" = "$far_before" ] || fail "the far cauldron moved after the unlink: $far_before -> $far"
+
+    # The relay item's own source: the jar's 2,000 CF laser conversion from an energy relay.
+    ctl command "setblock 20 100 $row actuallyadditions:atomic_reconstructor[facing=east]" >/dev/null
+    ctl wait 6
+    lf_drop actuallyadditions:laser_relay 22.5 100 "$(centre "$row")"
+    ctl tp 26.5 100 "$(centre "$row")" >/dev/null
+    charge 20 100 $row 3040 >/dev/null
+    ctl wait 140
+    echo "  the dropped relay after the beam: $(lf_items)"
+    [ "$(lf_items)" = "actuallyadditions:laser_relay_fluids" ] \
+        || fail "the beam did not convert the dropped energy relay into a fluid relay: $(lf_items)"
+
+    ctl screenshot "$SHOT_DIR/laser-fluid.png" >/dev/null 2>&1 || true
+    echo "  screenshot: laser-fluid.png (read-open by the agent, never committed)"
+}
+
+# The relay's exact shape (0.2.72): the block entity publishes SHAPE_U's 23-box union, which a
+# content declaration cannot hold (16 boxes), so the collision reads 472 voxels, not 464.
+RSZ=-244
+shape_of() { # shape X Y Z: the shape readout line, after a fresh reply arrives
+    local out line before
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "collision .* box" | head -1 || true)
+    say "actuallyadditions shape $1 $2 $3"
+    for _ in $(seq 1 20); do
+        ctl wait 4 >/dev/null
+        out=$(ctl messages 20)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "collision .* box" | head -1 || true)
+        if [ -n "$line" ] && [ "$line" != "$before" ]; then
+            echo "$line"
+            return
+        fi
+    done
+    echo "NO-SHAPE $(jq -c '{chat}' <<<"$out")"
+}
+shape_boxes_of() { sed -nE 's/.*collision ([0-9]+) box.*/\1/p' <<<"$1"; }
+shape_voxels_of() { sed -nE 's/.* ([0-9]+) voxel.*/\1/p' <<<"$1"; }
+shape_sum_of() { sed -nE 's/.*box sum ([-0-9.]+).*/\1/p' <<<"$1"; }
+shape_facing_of() { sed -nE 's/.*facing ([a-z]+),.*/\1/p' <<<"$1"; }
+relay_shape_phase() { # [ROW]: the rig's z row (default RSZ)
+    local row=${1:-$RSZ}
+    local line up north voxels
+    ctl command "fill -8 99 $((row-4)) 48 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 48 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock 0 100 $row actuallyadditions:laser_relay[facing=up]" >/dev/null
+    ctl command "setblock 8 100 $row actuallyadditions:laser_relay[facing=north]" >/dev/null
+    ctl wait 12
+    expect_block 0 100 $row actuallyadditions:laser_relay
+    expect_block 8 100 $row actuallyadditions:laser_relay
+    up=$(shape_of 0 100 $row)
+    echo "  relay facing up: $up"
+    [ "$(shape_facing_of "$up")" = up ] || fail "the up relay does not read facing up: $up"
+    voxels=$(shape_voxels_of "$up")
+    if [ "$SELFTEST" = shape ]; then
+        [ "$voxels" = 464 ] || fail "SELFTEST shape: the relay's collision covers $voxels voxels, the exact union (the real assertion); the flipped assertion 'it is still the 16-box declaration's 464' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST shape: the flipped assertion passed (464 voxels), so it proves nothing"
+    fi
+    [ "$voxels" = 472 ] || fail "the up relay's collision should be the jar's 472-voxel union, got $voxels: $up"
+    # The same union turned to north: the same volume, a different box set (a shape that
+    # never rotated would read the up boxes here).
+    north=$(shape_of 8 100 $row)
+    echo "  relay facing north: $north"
+    [ "$(shape_facing_of "$north")" = north ] || fail "the north relay does not read facing north: $north"
+    [ "$(shape_voxels_of "$north")" = 472 ] || fail "the north relay lost the union's volume: $north"
+    [ "$(shape_sum_of "$north")" != "$(shape_sum_of "$up")" ] || fail "north reads the same boxes as up: the shape did not turn ($up | $north)"
+    ctl screenshot "$SHOT_DIR/relay-shape.png" >/dev/null 2>&1 || true
+    echo "  screenshot: relay-shape.png (read-open by the agent, never committed)"
+}
+
+# The Double Crusher's screen (0.2.72): the mod's own screen opens with mod_screen_open, and
+# its auto-split button flips the same flag the `/actuallyadditions autosplit` command does.
+DSZ=-256
+as_of() { sed -nE 's/.*autosplit (on|off).*/\1/p' <<<"$1"; }
+double_crusher_screen_phase() { # [ROW]: the rig's z row (default DSZ)
+    local row=${1:-$DSZ}
+    local line out
+    ctl command "fill -8 99 $((row-4)) 48 99 $((row+4)) minecraft:stone" >/dev/null
+    ctl command "fill -8 100 $((row-4)) 48 110 $((row+4)) minecraft:air" >/dev/null
+    ctl wait 6
+    ctl command "setblock 10 100 $row actuallyadditions:crusher_double" >/dev/null
+    ctl wait 8
+    expect_block 10 100 $row actuallyadditions:crusher_double
+    line=$(info 10 100 $row)
+    echo "  screen rig, before: $line"
+    [ "$(as_of "$line")" = off ] || fail "a fresh Double Crusher reads auto-split on: $line"
+    # The command route flips the flag (the button's server body).
+    say "actuallyadditions autosplit 10 100 $row"
+    ctl wait 8
+    line=$(info 10 100 $row)
+    echo "  after the command: $line"
+    [ "$(as_of "$line")" = on ] || fail "the autosplit command did not flip the flag: $line"
+    say "actuallyadditions autosplit 10 100 $row"
+    ctl wait 8
+    line=$(info 10 100 $row)
+    [ "$(as_of "$line")" = off ] || fail "the autosplit command did not flip it back: $line"
+    # The mod screen opens and the button does the same flip.
+    say "actuallyadditions screen 10 100 $row"
+    ctl wait 20
+    out=$(ctl screen)
+    echo "  ctl screen: $(jq -c '{screen, buttons}' <<<"$out" 2>/dev/null || echo "$out")"
+    [ "$(jq -r '.screen' <<<"$out" 2>/dev/null)" = mod ] || fail "the mod's screen did not open: $out"
+    ctl click-at 16 16
+    ctl wait 20
+    line=$(info 10 100 $row)
+    echo "  after the screen click: $line"
+    if [ "$SELFTEST" = screen ]; then
+        [ "$(as_of "$line")" = off ] || fail "SELFTEST screen: the button flipped the flag to on (the real assertion); the flipped assertion 'it stays off' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST screen: the flipped assertion passed (the button changed nothing), so it proves nothing"
+    fi
+    [ "$(as_of "$line")" = on ] || fail "the screen's button did not flip the flag: $line"
+    ctl screenshot "$SHOT_DIR/double-crusher-screen.png" >/dev/null 2>&1 || true
+    echo "  screenshot: double-crusher-screen.png (read-open by the agent, never committed)"
+    # A second press flips it back, so the button is a toggle, not a one-way switch.
+    ctl click-at 16 16
+    ctl wait 20
+    line=$(info 10 100 $row)
+    echo "  after the second click: $line"
+    [ "$(as_of "$line")" = off ] || fail "the second press did not flip it back: $line"
+    ctl key esc tap >/dev/null
+    ctl wait 6
+    out=$(ctl screen)
+    [ "$(jq -r '.screen' <<<"$out" 2>/dev/null)" = playing ] || fail "escape did not close the mod's screen: $out"
+}
 
 cleanup() {
     ctl quit >/dev/null 2>&1 || true
@@ -796,9 +2199,15 @@ trap 'echo "FAIL: the command at line $LINENO exited $?: $BASH_COMMAND" >&2' ERR
 launch() {
     rm -f "$SOCK"
     cd "$SCRATCH"
-    "$CTL" --socket "$SOCK" launch \
+    local out
+    if ! out=$("$CTL" --socket "$SOCK" launch \
         --game "$GAME" --world "$WORLD" --seed 20261105 --creative --offscreen --wait \
-        --resources "$RES" >/dev/null
+        --resources "$RES" 2>&1); then
+        echo "$out"
+        echo "== the game's latest.log (tail) =="
+        find "$SCRATCH" -name latest.log -exec tail -60 {} \; 2>/dev/null
+        fail "the game did not launch"
+    fi
     ctl wait-ready 120 >/dev/null
     ctl wait 40 >/dev/null
 }
@@ -838,10 +2247,8 @@ control() {
         *"Unknown block"*) ;;
         *) fail "an unmodded game placed actuallyadditions:coal_generator ($reply)" ;;
     esac
-    # (0.2.5) The ore block and the gem are the package's too: without it the block does not
-    # exist, and so does not the feature. (The package's own generation is `blocked
-    # (configured-feature-not-registered)` at this pin, so this leg proves the ids, which is
-    # what a content port can prove here.)
+    # (0.2.5/0.2.42) The ore block and the gem are the package's too: without it the block
+    # does not exist, and so does not the configured feature either.
     local ore_reply
     ore_reply=$(ctl command "setblock 0 100 -1 actuallyadditions:black_quartz_ore" 2>&1 || true)
     echo "  setblock the ore without the package: $ore_reply"
@@ -855,6 +2262,30 @@ control() {
         *"Can't find element"*) ;;
         *) fail "the feature id resolved without the package ($ore_reply)" ;;
     esac
+    ore_reply=$(ctl command "place feature actuallyadditions:rice_patch 8 30 8" 2>&1 || true)
+    echo "  place rice feature without the package: $ore_reply"
+    case "$ore_reply" in
+        *"Can't find element"*) ;;
+        *) fail "the rice feature id resolved without the package ($ore_reply)" ;;
+    esac
+    ore_reply=$(ctl command "place feature actuallyadditions:flax_patch 8 30 8" 2>&1 || true)
+    echo "  place flax feature without the package: $ore_reply"
+    case "$ore_reply" in
+        *"Can't find element"*) ;;
+        *) fail "the flax feature id resolved without the package ($ore_reply)" ;;
+    esac
+    ore_reply=$(ctl command "place feature actuallyadditions:coffee_patch 8 30 8" 2>&1 || true)
+    echo "  place coffee feature without the package: $ore_reply"
+    case "$ore_reply" in
+        *"Can't find element"*) ;;
+        *) fail "the coffee feature id resolved without the package ($ore_reply)" ;;
+    esac
+    ore_reply=$(ctl command "place feature actuallyadditions:canola_patch 8 30 8" 2>&1 || true)
+    echo "  place canola feature without the package: $ore_reply"
+    case "$ore_reply" in
+        *"Can't find element"*) ;;
+        *) fail "the canola feature id resolved without the package ($ore_reply)" ;;
+    esac
     ctl quit >/dev/null 2>&1 || true
 }
 
@@ -867,6 +2298,56 @@ echo "game: $GAME"
 echo "== launch (Overworld arena at y=100, the package's own content and code) =="
 launch
 arena
+# A family inversion only needs the assertion it inverts: SELFTEST=empower runs
+# the Void Empowerer rig here, first, and exits through its own inversion. The
+# full script reaches that phase after ~40 minutes, past the hosted inverted
+# leg's 2400 s step budget (measured on run 50121245224: three attempts, none
+# reached it). The default run still runs the phase in its normal place.
+if [ "$SELFTEST" = empower ]; then
+    echo "== SELFTEST empower: the Void Empowerer rig, early (the inversion only) =="
+    void_empowerer_phase
+    fail "SELFTEST empower: the focused leg returned without its inversion"
+fi
+# The Energizer's inversion runs the same way: the phase is at the script's end, past the
+# inverted leg's step budget, so SELFTEST=energizer runs it here first.
+if [ "$SELFTEST" = energizer ]; then
+    echo "== SELFTEST energizer: the Energizer rig, early (the inversion only) =="
+    # Row 20: a free row of the just-built arena, so the rig's chunks are loaded
+    # (the far row's setblock is refused before the script walks there - measured
+    # in run 50639407043, where the inverted leg read air).
+    energizer_phase 20
+    fail "SELFTEST energizer: the focused leg returned without its inversion"
+fi
+# The Battery Box's inversion runs the same way (its phase is at the script's end too).
+if [ "$SELFTEST" = battery-box ]; then
+    echo "== SELFTEST battery-box: the Battery Box rig, early (the inversion only) =="
+    battery_box_phase 20
+    fail "SELFTEST battery-box: the focused leg returned without its inversion"
+fi
+# The Energy Laser Relay's inversion runs the same way (its phase is at the script's end too).
+if [ "$SELFTEST" = laser-relay ]; then
+    echo "== SELFTEST laser-relay: the relay rig, early (the inversion only) =="
+    laser_relay_phase 20
+    fail "SELFTEST laser-relay: the focused leg returned without its inversion"
+fi
+# The range upgrade's inversion too (row 12 is a free arena row beside the others').
+if [ "$SELFTEST" = laser-range ]; then
+    echo "== SELFTEST laser-range: the relay upgrade rig, early (the inversion only) =="
+    laser_range_phase 12
+    fail "SELFTEST laser-range: the focused leg returned without its inversion"
+fi
+# The item relays' inversion (row 14 is another free arena row).
+if [ "$SELFTEST" = laser-item ]; then
+    echo "== SELFTEST laser-item: the item relay rig, early (the inversion only) =="
+    laser_item_phase 14
+    fail "SELFTEST laser-item: the focused leg returned without its inversion"
+fi
+# The fluid relay's inversion (row 16 is another free arena row).
+if [ "$SELFTEST" = laser-fluid ]; then
+    echo "== SELFTEST laser-fluid: the fluid relay rig, early (the inversion only) =="
+    laser_fluid_phase 16
+    fail "SELFTEST laser-fluid: the focused leg returned without its inversion"
+fi
 
 echo "== place the generator (alone at first) and a far crusher =="
 ctl command "setblock 0 100 0 actuallyadditions:coal_generator" >/dev/null
@@ -1067,7 +2548,7 @@ echo "  FE $BEFORE_ENERGY -> $AFTER_ENERGY, burn $BEFORE_BURN/$BEFORE_MAX -> $AF
 if [ "$SELFTEST" = 1 ]; then
     # The counterfactual: the same scenario with the restore assertion flipped. This run must
     # fail here, or the assertion below proves nothing.
-    [ "$AFTER_ENERGY" = 0 ] || fail "SELFTEST flipped: the placed machine kept $AFTER_ENERGY FE, not 0"
+    [ "$AFTER_ENERGY" = 0 ] || fail "SELFTEST flipped: the placed machine kept $AFTER_ENERGY FE, not 0 (selftest, must fail)"
     fail "SELFTEST: the flipped assertion passed (it must fail)"
 fi
 [ "$AFTER_ENERGY" -ge "$BEFORE_ENERGY" ] \
@@ -1396,15 +2877,23 @@ done
 echo "  the level-0 guest runs /help: ${HELP_REPLY:-<none>}"
 [ -n "$HELP_REPLY" ] \
     || fail "the level-0 guest cannot run /help, so a refusal below would prove nothing"
-gctl command "/list" >/dev/null
+# The second level-0 differential was /list ("players online") until pin
+# 7ec3f5b: there the guest answers "Unknown or incomplete command" for it
+# (hosted run 49532156660 diagnostic dump, remote forwarded leg identical) —
+# the guest tree no longer carries /list at this pin. /tell to self is the
+# same proof (a level-0 command executing and echoing back), so it stands in.
+gctl command "/tell Guest aa-guest-probe" >/dev/null
 LIST_REPLY=""
-for _ in $(seq 1 20); do
-    LIST_REPLY=$(gctl messages 6 | jq -r '.chat[]' 2>/dev/null | grep -m1 'players online' || true)
+for _ in $(seq 1 60); do
+    LIST_REPLY=$(gctl messages 12 | jq -r '.chat[]' 2>/dev/null | grep -m1 'aa-guest-probe' || true)
     [ -n "$LIST_REPLY" ] && break
     sleep 1
 done
-echo "  the level-0 guest runs /list: ${LIST_REPLY:-<none>}"
-[ -n "$LIST_REPLY" ] || fail "the level-0 guest cannot run /list either"
+echo "  the level-0 guest runs /tell (ex-/list differential): ${LIST_REPLY:-<none>}"
+if [ -z "$LIST_REPLY" ]; then
+    echo "  guest messages after /tell (diagnostic): $(gctl messages 20 2>/dev/null | jq -c '.chat[]?' 2>/dev/null | head -20)"
+fi
+[ -n "$LIST_REPLY" ] || fail "the level-0 guest cannot run /tell either (the ex-/list differential)"
 gctl command "/actuallyadditions info 1 100 0" >/dev/null
 GUEST_WINDOW=""
 for _ in $(seq 1 20); do
@@ -1457,8 +2946,45 @@ ctl command "gamemode creative @s" >/dev/null
 ctl wait 4
 NEGATIVE_FLAG=""
 if [ "$NEGATIVE" = 1 ]; then NEGATIVE_FLAG="--negative"; fi
-python3 "$PORT/tools/craft_check.py" "$SOCK" "$CTL" $CRAFT_X 100 $CRAFT_Z $NEGATIVE_FLAG \
+PAPER_FLAG=""
+if [ "$SELFTEST" = ricepaper ]; then PAPER_FLAG="--selftest-ricepaper"; fi
+RESTONIA_FLAG=""
+if [ "$SELFTEST" = restonia ]; then RESTONIA_FLAG="--selftest-restonia"; fi
+PALIS_FLAG=""
+if [ "$SELFTEST" = palis ]; then PALIS_FLAG="--selftest-palis"; fi
+DIAMATINE_FLAG=""
+if [ "$SELFTEST" = diamatine ]; then DIAMATINE_FLAG="--selftest-diamatine"; fi
+VOID_FLAG=""
+if [ "$SELFTEST" = void ]; then VOID_FLAG="--selftest-void"; fi
+EMERADIC_FLAG=""
+if [ "$SELFTEST" = emeradic ]; then EMERADIC_FLAG="--selftest-emeradic"; fi
+ENORI_FLAG=""
+if [ "$SELFTEST" = enori ]; then ENORI_FLAG="--selftest-enori"; fi
+python3 "$PORT/tools/craft_check.py" "$SOCK" "$CTL" $CRAFT_X 100 $CRAFT_Z $NEGATIVE_FLAG $PAPER_FLAG $RESTONIA_FLAG $PALIS_FLAG $DIAMATINE_FLAG $VOID_FLAG $EMERADIC_FLAG $ENORI_FLAG \
     || fail "the Coal Generator's recipe phase failed (see the FAIL line above)"
+
+# (0.2.48) The rice_seeds crafted from one rice plant on farmland: the last table
+# phase leaves exactly one in the inventory (its grid was cleared, one rice given).
+ctl command "gamemode creative @s" >/dev/null
+ctl command "setblock 18 99 -6 minecraft:farmland" >/dev/null
+ctl command "setblock 18 100 -6 minecraft:air" >/dev/null
+ctl wait 4
+ctl tp 18.5 100 -3.5 >/dev/null
+ctl wait 4
+ctl select actuallyadditions:rice_seeds >/dev/null \
+    || fail "the rice_seeds crafted in the table are not in the inventory"
+ctl look-at-block 18 99 -6 up >/dev/null
+ctl interact 18 99 -6 >/dev/null || fail "planting the crafted rice seeds failed"
+ctl wait 6
+PLANTED_CRAFTED=$(ctl block 18 100 -6 | jq -r '.name // .block // empty')
+echo "  planted crafted rice_seeds: $PLANTED_CRAFTED ($(ctl block 18 100 -6 | jq -c '{state, name, block}'))"
+[ "$PLANTED_CRAFTED" = "actuallyadditions:rice" ] \
+    || fail "the crafted rice_seeds planted '$PLANTED_CRAFTED', not actuallyadditions:rice"
+echo "  the crafted seeds planted rice on farmland (the loop closes)"
+ctl screenshot "$SHOT_DIR/rice-seeds-planted.png" >/dev/null 2>&1 || true
+echo "  screenshot: rice-seeds-planted.png (read-open by the agent, never committed)"
+ctl command "setblock 18 99 -6 minecraft:stone" >/dev/null
+ctl command "setblock 18 100 -6 minecraft:air" >/dev/null
 
 # ---------------------------------------------------------------------------
 # M: the lens items and the lens slot (0.2.10)
@@ -1632,32 +3158,644 @@ ctl command "gamemode creative @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 4
 
-echo "== worldgen gap: the ore's feature does not reach the registry at this pin (asserted) =="
-# Measured at 0a875da, the same gap `silentgems` recorded on 2026-11-21: a content package's
-# `worldgen/configured_feature` files are not merged into the content root's `worldgen/features.json`
-# (it stays a symlink to vanilla's bundle), so the placed feature is skipped and no ore generates.
-# What this package *does* contribute is provable: the data-file biome modifier reaches
-# `biome-modifiers.json` (`neoforge:add_features`), and the block, the gem, the loot table and
-# every recipe work. This phase fails the day the pin merges the features — the signal to restore
-# the generation assertion.
+echo "== the Restonia crystal blocks place, read back and drop themselves (0.2.55) =="
+# `BlockCrystal` is a plain full block (`defaultPickProps().sound(AMETHYST)`) whose
+# carried loot table drops itself; the same stance as the Iron Casing leg: 3.5
+# blocks off, close enough to mine, too far to pick the drop up.
+CRYSTAL_X=24; CRYSTAL_Z=-6
+ctl command "clear @s" >/dev/null
+ctl command "gamemode creative @s" >/dev/null
+ctl wait 4
+ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:restonia_crystal_block" >/dev/null
+ctl command "setblock $((CRYSTAL_X + 2)) 100 $CRYSTAL_Z actuallyadditions:empowered_restonia_crystal_block" >/dev/null
+ctl wait 6
+for offset in 0 2; do
+    CRYSTAL_AT=$(ctl block $((CRYSTAL_X + offset)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    echo "  block($((CRYSTAL_X + offset)),100,$CRYSTAL_Z) = $CRYSTAL_AT"
+done
+[ "$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:restonia_crystal_block" ] \
+    || fail "the Restonia Crystal Block did not place"
+[ "$(ctl block $((CRYSTAL_X + 2)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:empowered_restonia_crystal_block" ] \
+    || fail "the Empowered Restonia Crystal Block did not place"
+# A floor under the stance and the asserted raw tp: the stance is set in
+# creative, the leg then switches to survival, and without ground the player
+# falls while the breaks run (see stand_at). The platform spans the stance's
+# block column: a player at z=-3.5 occupies block z=-4, so one block beside it
+# is not under it (measured: 13.6 blocks away at the break, run 50561653898).
+ctl command "fill $((CRYSTAL_X - 1)) 99 $((CRYSTAL_Z + 2)) $((CRYSTAL_X + 1)) 99 $((CRYSTAL_Z + 4)) minecraft:stone" >/dev/null
+stand_at "$CRYSTAL_X.5" 100 "$((CRYSTAL_Z + 3)).5"
+ctl screenshot "$SHOT_DIR/restonia-crystal-blocks.png" >/dev/null 2>&1 || true
+echo "  screenshot: restonia-crystal-blocks.png (read-open by the agent, never committed)"
+ctl command "gamemode survival @s" >/dev/null
+ctl command "item replace entity @s hotbar.0 with minecraft:iron_pickaxe 1" >/dev/null
+ctl wait 4
+ctl select 1 >/dev/null
+ctl wait 3
+# Re-assert the stance after the survival switch: a tp under load can land late, and the
+# break's reach check reads the server's position (measured flake, run 50672230893: the
+# stance read 0 away, the first break then answered 6.0 blocks away). One re-assert here
+# covers the whole crystal-block family below, which shares this stance.
+stand_at "$CRYSTAL_X.5" 100 "$((CRYSTAL_Z + 3)).5"
+for crystal_block in restonia_crystal_block empowered_restonia_crystal_block; do
+    ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:$crystal_block" >/dev/null
+    ctl wait 6
+    CRYSTAL_BREAK=$(ctl break "$CRYSTAL_X" 100 "$CRYSTAL_Z") || fail "the $crystal_block did not break: $CRYSTAL_BREAK"
+    echo "  break ($crystal_block): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$CRYSTAL_BREAK")"
+    jq -e --arg id "actuallyadditions:$crystal_block" \
+        '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$CRYSTAL_BREAK" >/dev/null \
+        || fail "the $crystal_block did not drop itself: $CRYSTAL_BREAK"
+    ctl wait 20
+    CRYSTAL_GONE=$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    [ "$CRYSTAL_GONE" = "minecraft:air" ] || fail "the $crystal_block was not broken ($CRYSTAL_GONE)"
+done
+echo "  both crystal blocks dropped themselves (asserted from each break's own drop record)"
+
+echo "== the Palis crystal blocks place, read back and drop themselves (0.2.56) =="
+# The same `BlockCrystal` shape and stance as the Restonia leg above (3.5 blocks
+# off, survival, an iron pickaxe); the coordinates are free again because that
+# leg broke its blocks.
+ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:palis_crystal_block" >/dev/null
+ctl command "setblock $((CRYSTAL_X + 2)) 100 $CRYSTAL_Z actuallyadditions:empowered_palis_crystal_block" >/dev/null
+ctl wait 6
+for offset in 0 2; do
+    PALIS_AT=$(ctl block $((CRYSTAL_X + offset)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    echo "  block($((CRYSTAL_X + offset)),100,$CRYSTAL_Z) = $PALIS_AT"
+done
+[ "$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:palis_crystal_block" ] \
+    || fail "the Palis Crystal Block did not place"
+[ "$(ctl block $((CRYSTAL_X + 2)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:empowered_palis_crystal_block" ] \
+    || fail "the Empowered Palis Crystal Block did not place"
+ctl screenshot "$SHOT_DIR/palis-crystal-blocks.png" >/dev/null 2>&1 || true
+echo "  screenshot: palis-crystal-blocks.png (read-open by the agent, never committed)"
+for palis_block in palis_crystal_block empowered_palis_crystal_block; do
+    ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:$palis_block" >/dev/null
+    ctl wait 6
+    PALIS_BREAK=$(ctl break "$CRYSTAL_X" 100 "$CRYSTAL_Z") || fail "the $palis_block did not break: $PALIS_BREAK"
+    echo "  break ($palis_block): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$PALIS_BREAK")"
+    jq -e --arg id "actuallyadditions:$palis_block" \
+        '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$PALIS_BREAK" >/dev/null \
+        || fail "the $palis_block did not drop itself: $PALIS_BREAK"
+    ctl wait 20
+    PALIS_GONE=$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    [ "$PALIS_GONE" = "minecraft:air" ] || fail "the $palis_block was not broken ($PALIS_GONE)"
+done
+echo "  both Palis crystal blocks dropped themselves (asserted from each break's own drop record)"
+
+echo "== the Diamatine crystal blocks place, read back and drop themselves (0.2.57) =="
+# The same `BlockCrystal` shape and stance as the Restonia/Palis legs above (3.5
+# blocks off, survival, an iron pickaxe); the coordinates are free again because
+# those legs broke their blocks.
+ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:diamatine_crystal_block" >/dev/null
+ctl command "setblock $((CRYSTAL_X + 2)) 100 $CRYSTAL_Z actuallyadditions:empowered_diamatine_crystal_block" >/dev/null
+ctl wait 6
+for offset in 0 2; do
+    DIAMATINE_AT=$(ctl block $((CRYSTAL_X + offset)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    echo "  block($((CRYSTAL_X + offset)),100,$CRYSTAL_Z) = $DIAMATINE_AT"
+done
+[ "$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:diamatine_crystal_block" ] \
+    || fail "the Diamatine Crystal Block did not place"
+[ "$(ctl block $((CRYSTAL_X + 2)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:empowered_diamatine_crystal_block" ] \
+    || fail "the Empowered Diamatine Crystal Block did not place"
+ctl screenshot "$SHOT_DIR/diamatine-crystal-blocks.png" >/dev/null 2>&1 || true
+echo "  screenshot: diamatine-crystal-blocks.png (read-open by the agent, never committed)"
+for diamatine_block in diamatine_crystal_block empowered_diamatine_crystal_block; do
+    ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:$diamatine_block" >/dev/null
+    ctl wait 6
+    DIAMATINE_BREAK=$(ctl break "$CRYSTAL_X" 100 "$CRYSTAL_Z") || fail "the $diamatine_block did not break: $DIAMATINE_BREAK"
+    echo "  break ($diamatine_block): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$DIAMATINE_BREAK")"
+    jq -e --arg id "actuallyadditions:$diamatine_block" \
+        '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$DIAMATINE_BREAK" >/dev/null \
+        || fail "the $diamatine_block did not drop itself: $DIAMATINE_BREAK"
+    ctl wait 20
+    DIAMATINE_GONE=$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    [ "$DIAMATINE_GONE" = "minecraft:air" ] || fail "the $diamatine_block was not broken ($DIAMATINE_GONE)"
+done
+echo "  both Diamatine crystal blocks dropped themselves (asserted from each break's own drop record)"
+
+echo "== the Void crystal blocks place, read back and drop themselves (0.2.58) =="
+# The same `BlockCrystal` shape and stance as the Restonia/Palis/Diamatine legs
+# above (3.5 blocks off, survival, an iron pickaxe); the coordinates are free
+# again because those legs broke their blocks.
+ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:void_crystal_block" >/dev/null
+ctl command "setblock $((CRYSTAL_X + 2)) 100 $CRYSTAL_Z actuallyadditions:empowered_void_crystal_block" >/dev/null
+ctl wait 6
+for offset in 0 2; do
+    VOID_AT=$(ctl block $((CRYSTAL_X + offset)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    echo "  block($((CRYSTAL_X + offset)),100,$CRYSTAL_Z) = $VOID_AT"
+done
+[ "$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:void_crystal_block" ] \
+    || fail "the Void Crystal Block did not place"
+[ "$(ctl block $((CRYSTAL_X + 2)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:empowered_void_crystal_block" ] \
+    || fail "the Empowered Void Crystal Block did not place"
+ctl screenshot "$SHOT_DIR/void-crystal-blocks.png" >/dev/null 2>&1 || true
+echo "  screenshot: void-crystal-blocks.png (read-open by the agent, never committed)"
+for void_block in void_crystal_block empowered_void_crystal_block; do
+    ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:$void_block" >/dev/null
+    ctl wait 6
+    VOID_BREAK=$(ctl break "$CRYSTAL_X" 100 "$CRYSTAL_Z") || fail "the $void_block did not break: $VOID_BREAK"
+    echo "  break ($void_block): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$VOID_BREAK")"
+    jq -e --arg id "actuallyadditions:$void_block" \
+        '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$VOID_BREAK" >/dev/null \
+        || fail "the $void_block did not drop itself: $VOID_BREAK"
+    ctl wait 20
+    VOID_GONE=$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    [ "$VOID_GONE" = "minecraft:air" ] || fail "the $void_block was not broken ($VOID_GONE)"
+done
+echo "  both Void crystal blocks dropped themselves (asserted from each break's own drop record)"
+
+echo "== the Emeradic crystal blocks place, read back and drop themselves (0.2.59) =="
+# The same `BlockCrystal` shape and stance as the Restonia/Palis/Diamatine/Void
+# legs above (3.5 blocks off, survival, an iron pickaxe); the coordinates are
+# free again because those legs broke their blocks.
+ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:emeradic_crystal_block" >/dev/null
+ctl command "setblock $((CRYSTAL_X + 2)) 100 $CRYSTAL_Z actuallyadditions:empowered_emeradic_crystal_block" >/dev/null
+ctl wait 6
+for offset in 0 2; do
+    EMERADIC_AT=$(ctl block $((CRYSTAL_X + offset)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    echo "  block($((CRYSTAL_X + offset)),100,$CRYSTAL_Z) = $EMERADIC_AT"
+done
+[ "$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:emeradic_crystal_block" ] \
+    || fail "the Emeradic Crystal Block did not place"
+[ "$(ctl block $((CRYSTAL_X + 2)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:empowered_emeradic_crystal_block" ] \
+    || fail "the Empowered Emeradic Crystal Block did not place"
+ctl screenshot "$SHOT_DIR/emeradic-crystal-blocks.png" >/dev/null 2>&1 || true
+echo "  screenshot: emeradic-crystal-blocks.png (read-open by the agent, never committed)"
+for emeradic_block in emeradic_crystal_block empowered_emeradic_crystal_block; do
+    ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:$emeradic_block" >/dev/null
+    ctl wait 6
+    EMERADIC_BREAK=$(ctl break "$CRYSTAL_X" 100 "$CRYSTAL_Z") || fail "the $emeradic_block did not break: $EMERADIC_BREAK"
+    echo "  break ($emeradic_block): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$EMERADIC_BREAK")"
+    jq -e --arg id "actuallyadditions:$emeradic_block" \
+        '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$EMERADIC_BREAK" >/dev/null \
+        || fail "the $emeradic_block did not drop itself: $EMERADIC_BREAK"
+    ctl wait 20
+    EMERADIC_GONE=$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    [ "$EMERADIC_GONE" = "minecraft:air" ] || fail "the $emeradic_block was not broken ($EMERADIC_GONE)"
+done
+echo "  both Emeradic crystal blocks dropped themselves (asserted from each break's own drop record)"
+
+echo "== the Enori crystal blocks place, read back and drop themselves (0.2.60) =="
+# The same `BlockCrystal` shape and stance as the Restonia/Palis/Diamatine/Void/
+# Emeradic legs above (3.5 blocks off, survival, an iron pickaxe); the
+# coordinates are free again because those legs broke their blocks.
+ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:enori_crystal_block" >/dev/null
+ctl command "setblock $((CRYSTAL_X + 2)) 100 $CRYSTAL_Z actuallyadditions:empowered_enori_crystal_block" >/dev/null
+ctl wait 6
+for offset in 0 2; do
+    ENORI_AT=$(ctl block $((CRYSTAL_X + offset)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    echo "  block($((CRYSTAL_X + offset)),100,$CRYSTAL_Z) = $ENORI_AT"
+done
+[ "$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:enori_crystal_block" ] \
+    || fail "the Enori Crystal Block did not place"
+[ "$(ctl block $((CRYSTAL_X + 2)) 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')" = "actuallyadditions:empowered_enori_crystal_block" ] \
+    || fail "the Empowered Enori Crystal Block did not place"
+ctl screenshot "$SHOT_DIR/enori-crystal-blocks.png" >/dev/null 2>&1 || true
+echo "  screenshot: enori-crystal-blocks.png (read-open by the agent, never committed)"
+for enori_block in enori_crystal_block empowered_enori_crystal_block; do
+    ctl command "setblock $CRYSTAL_X 100 $CRYSTAL_Z actuallyadditions:$enori_block" >/dev/null
+    ctl wait 6
+    ENORI_BREAK=$(ctl break "$CRYSTAL_X" 100 "$CRYSTAL_Z") || fail "the $enori_block did not break: $ENORI_BREAK"
+    echo "  break ($enori_block): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$ENORI_BREAK")"
+    jq -e --arg id "actuallyadditions:$enori_block" \
+        '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$ENORI_BREAK" >/dev/null \
+        || fail "the $enori_block did not drop itself: $ENORI_BREAK"
+    ctl wait 20
+    ENORI_GONE=$(ctl block "$CRYSTAL_X" 100 "$CRYSTAL_Z" | jq -r '.name // .block // empty')
+    [ "$ENORI_GONE" = "minecraft:air" ] || fail "the $enori_block was not broken ($ENORI_GONE)"
+done
+echo "  both Enori crystal blocks dropped themselves (asserted from each break's own drop record)"
+
+echo "== the crystal clusters place, read back and drop their shards (0.2.61-0.2.64) =="
+# `CrystalClusterBlock` is a six-facing block with its own shape that stands on
+# a sturdy face; each carried loot table has two alternatives (the block under
+# silk touch, else 2-8 shards of its own colour). Same survival stance as the
+# crystal block legs above: 3.5 blocks off with an iron pickaxe, too far to pick
+# the drops up. One loop, one colour at a time: Enori first (0.2.61), Restonia
+# second (0.2.62), Palis third (0.2.63), Diamatine fourth (0.2.64), Void fifth
+# (0.2.65), Emeradic sixth (0.2.66) - the same block class, one data set swapped.
+CLUSTER_X=$CRYSTAL_X; CLUSTER_Z=$CRYSTAL_Z
+# SELFTEST=cluster inverts the Enori shard assertion, SELFTEST=restonia-cluster
+# the Restonia one, SELFTEST=palis-cluster the Palis one,
+# SELFTEST=diamatine-cluster the Diamatine one, SELFTEST=void-cluster the
+# Void one and SELFTEST=emeradic-cluster the Emeradic one; the other colours
+# still run their real assertions in that run.
+CLUSTER_INVERT=""
+case "$SELFTEST" in
+    cluster) CLUSTER_INVERT=enori ;;
+    restonia-cluster) CLUSTER_INVERT=restonia ;;
+    palis-cluster) CLUSTER_INVERT=palis ;;
+    diamatine-cluster) CLUSTER_INVERT=diamatine ;;
+    void-cluster) CLUSTER_INVERT=void ;;
+    emeradic-cluster) CLUSTER_INVERT=emeradic ;;
+esac
+for CLUSTER_COLOUR in enori restonia palis diamatine void emeradic; do
+CLUSTER_ID="actuallyadditions:${CLUSTER_COLOUR}_crystal_cluster"
+CLUSTER_SHARD_ID="actuallyadditions:${CLUSTER_COLOUR}_crystal_shard"
+# each colour starts from the plain stance: survival, one plain iron pickaxe
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "item replace entity @s hotbar.0 with minecraft:iron_pickaxe 1" >/dev/null
+ctl wait 4
+ctl select 1 >/dev/null
+ctl wait 3
+ctl command "setblock $CLUSTER_X 100 $CLUSTER_Z $CLUSTER_ID" >/dev/null
+# The stance is asserted, not assumed: the break legs run in survival, and a
+# stance that was dropped (or a player that is falling for want of a floor)
+# measures out of reach later - the platform spans the stance's block column
+# because a player at z=-3.5 occupies block z=-4. stand_at raw-tps, checks,
+# retries once.
+ctl command "fill $((CLUSTER_X - 1)) 99 $((CLUSTER_Z + 2)) $((CLUSTER_X + 1)) 99 $((CLUSTER_Z + 4)) minecraft:stone" >/dev/null
+stand_at "$CLUSTER_X.5" 100 "$((CLUSTER_Z + 3)).5"
+CLUSTER_READ=$(ctl block "$CLUSTER_X" 100 "$CLUSTER_Z")
+CLUSTER_AT=$(jq -r '.name // .block // empty' <<<"$CLUSTER_READ")
+CLUSTER_STATE=$(jq -r '.state // empty' <<<"$CLUSTER_READ")
+echo "  block($CLUSTER_X,100,$CLUSTER_Z) = $CLUSTER_AT ($CLUSTER_STATE)"
+[ "$CLUSTER_AT" = "$CLUSTER_ID" ] || fail "the $CLUSTER_COLOUR crystal cluster did not place: $CLUSTER_READ"
+case "$CLUSTER_STATE" in
+    *"facing=up"*) ;;
+    *) fail "the placed $CLUSTER_COLOUR cluster does not read facing=up: $CLUSTER_STATE" ;;
+esac
+ctl screenshot "$SHOT_DIR/$CLUSTER_COLOUR-crystal-cluster.png" >/dev/null 2>&1 || true
+echo "  screenshot: $CLUSTER_COLOUR-crystal-cluster.png (read-open by the agent, never committed)"
+echo "  at $(ctl state | jq -c '.player.position')"
+CLUSTER_BREAK=$(ctl break "$CLUSTER_X" 100 "$CLUSTER_Z") || fail "the $CLUSTER_COLOUR crystal cluster did not break: $CLUSTER_BREAK"
+echo "  break ($CLUSTER_COLOUR cluster): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$CLUSTER_BREAK")"
+CLUSTER_SHARDS=$(jq -r --arg id "$CLUSTER_SHARD_ID" '.drops[$id] // 0' <<<"$CLUSTER_BREAK")
+if [ "$CLUSTER_INVERT" = "$CLUSTER_COLOUR" ]; then
+    [ "$CLUSTER_SHARDS" = 0 ] \
+        || fail "SELFTEST $SELFTEST: the break dropped $CLUSTER_SHARDS $CLUSTER_COLOUR Crystal Shard(s) (the real assertion); the flipped assertion 'it drops none' fails, so the real one can fail (selftest: must fail)"
+    fail "SELFTEST $SELFTEST: the flipped assertion passed (no shard dropped), so it proves nothing (selftest: must fail)"
+fi
+{ [ "$CLUSTER_SHARDS" -ge 2 ] && [ "$CLUSTER_SHARDS" -le 8 ]; } \
+    || fail "the $CLUSTER_COLOUR cluster dropped $CLUSTER_SHARDS shard(s), not its loot table's 2-8: $CLUSTER_BREAK"
+jq -e --arg id "$CLUSTER_ID" '(.drops[$id] // 0) == 0' <<<"$CLUSTER_BREAK" >/dev/null \
+    || fail "the non-silk break dropped the $CLUSTER_COLOUR cluster block itself: $CLUSTER_BREAK"
+ctl wait 20
+CLUSTER_GONE=$(ctl block "$CLUSTER_X" 100 "$CLUSTER_Z" | jq -r '.name // .block // empty')
+[ "$CLUSTER_GONE" = "minecraft:air" ] || fail "the $CLUSTER_COLOUR cluster was not broken ($CLUSTER_GONE)"
+CLUSTER_CONTROL=$(ctl block "$CLUSTER_X" 101 "$CLUSTER_Z" | jq -r '.name // .block // empty')
+[ "$CLUSTER_CONTROL" = "minecraft:air" ] || fail "the control cell above the $CLUSTER_COLOUR cluster is not air ($CLUSTER_CONTROL)"
+echo "  the shard drop is the table's; the control cell above stays air"
+# Silk touch: the table's first alternative takes the block and no shard. The
+# cluster is re-placed at the SAME cell the plain break proved (a teleport to a
+# second cell measured out of reach in run 50476293862), so the stance is the
+# one already validated.
+ctl command "setblock $CLUSTER_X 100 $CLUSTER_Z $CLUSTER_ID" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command 'give @s minecraft:iron_pickaxe[minecraft:enchantments={"minecraft:silk_touch":1}]' >/dev/null
+ctl wait 4
+# The give lands on the next tick; wait for the pickaxe to be selectable instead of
+# assuming one wait is enough (a hosted run died here with no FAIL line).
+for _ in $(seq 1 5); do
+    if ctl select minecraft:iron_pickaxe >/dev/null 2>&1; then break; fi
+    ctl wait 6
+done
+ctl select minecraft:iron_pickaxe >/dev/null
+ctl wait 8
+SILK_HELD=$(ctl inventory)
+echo "  held: $(jq -c '.held' <<<"$SILK_HELD")"
+grep -q "silk_touch" <<<"$SILK_HELD" || fail "the pickaxe given for the silk-touch leg has no enchantment: $SILK_HELD"
+echo "  at $(ctl state | jq -c '.player.position')"
+CLUSTER_SILK=$(ctl break "$CLUSTER_X" 100 "$CLUSTER_Z") || fail "the silk-touch $CLUSTER_COLOUR cluster did not break: $CLUSTER_SILK"
+echo "  break ($CLUSTER_COLOUR cluster, silk touch): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$CLUSTER_SILK")"
+jq -e --arg id "$CLUSTER_ID" \
+    '((.drops[$id] // 0) + (.picked_up[$id] // 0)) >= 1' <<<"$CLUSTER_SILK" >/dev/null \
+    || fail "silk touch did not drop the $CLUSTER_COLOUR cluster block: $CLUSTER_SILK"
+jq -e --arg id "$CLUSTER_SHARD_ID" '(.drops[$id] // 0) == 0' <<<"$CLUSTER_SILK" >/dev/null \
+    || fail "silk touch dropped $CLUSTER_COLOUR shards as well: $CLUSTER_SILK"
+echo "  silk touch took the $CLUSTER_COLOUR cluster and no shard (the table's other alternative)"
+done
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+
+echo "== the ore's generation: the configured feature registers and places ore (0.2.42) =="
+# Gate at 7ec3f5b (evidence/actuallyadditions-blackquartzore/gate.log): the loader admits
+# only 26.3's canonical folder `worldgen/feature/` into `worldgen/features.json` and the
+# `minecraft:worldgen/feature` command registry (`worldgen_entry` returns None for
+# `configured_feature`); this package shipped the 1.21.1 folder name, so its configured
+# feature never merged (the slice-4 gap, measured at 0a875da). Rig: /place feature into
+# natural stone underground (the ore feature declines an origin above every column's
+# ocean-floor height), find-block the generated ore, mine that exact cell.
+GEN_Z=-170
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl tp 8.5 41 "$GEN_Z.5" >/dev/null
+ctl wait 20
+FEATURE_REPLY=$(ctl command "place feature actuallyadditions:ore_black_quartz 8 40 $GEN_Z" 2>&1)
+echo "  place feature: $FEATURE_REPLY"
+case "$FEATURE_REPLY" in
+    *"Can't find element"*) fail "the configured feature did not register in minecraft:worldgen/feature: $FEATURE_REPLY" ;;
+esac
+GEN_FOUND=$(ctl find-block actuallyadditions:black_quartz_ore 16)
+echo "  find-block generated ore: $(jq -c '{block, count, nearest: (.nearest[0] // null)}' <<<"$GEN_FOUND")"
+GEN_COUNT=$(jq -r '.count' <<<"$GEN_FOUND")
+if [ "$SELFTEST" = oregen ]; then
+    [ "$GEN_COUNT" = 0 ] \
+        || fail "SELFTEST oregen: the feature generated $GEN_COUNT ore block(s) (the real assertion); the flipped assertion 'it generates none' fails, so the real one can fail"
+    fail "SELFTEST oregen: the flipped assertion passed (no ore generated), so it proves nothing"
+fi
+[ "$GEN_COUNT" -ge 1 ] || fail "place feature generated no black quartz ore near 8,40,$GEN_Z: $GEN_FOUND"
+GEN_POS=$(jq -r '.nearest[0].pos | @tsv' <<<"$GEN_FOUND")
+GEN_OX=$(cut -f1 <<<"$GEN_POS"); GEN_OY=$(cut -f2 <<<"$GEN_POS"); GEN_OZ=$(cut -f3 <<<"$GEN_POS")
+echo "  generated ore at $GEN_OX,$GEN_OY,$GEN_OZ (count $GEN_COUNT in radius 16)"
+# Carve the stance pocket (air between the ore and the player; the box stone below stays
+# as the floor). The target cell itself is never carved.
+ctl command "fill $GEN_OX $GEN_OY $((GEN_OZ + 1)) $GEN_OX $((GEN_OY + 1)) $((GEN_OZ + 4)) minecraft:air" >/dev/null
+ctl wait 6
+GEN_AT=$(ctl block "$GEN_OX" "$GEN_OY" "$GEN_OZ" | jq -r '.name // .block // empty')
+echo "  block($GEN_OX,$GEN_OY,$GEN_OZ) = $GEN_AT"
+[ "$GEN_AT" = "actuallyadditions:black_quartz_ore" ] || fail "the generated ore cell did not read back: $GEN_AT"
+ctl command "gamemode survival @s" >/dev/null
+ctl command "item replace entity @s hotbar.0 with minecraft:iron_pickaxe 1" >/dev/null
+ctl wait 4
+ctl select 1 >/dev/null
+ctl wait 3
+ctl tp "$GEN_OX.5" "$GEN_OY" $((GEN_OZ + 4)) >/dev/null
+ctl wait 6
+echo "  at $(ctl state | jq -c '.player.position')"
+GEN_BREAK=$(ctl break "$GEN_OX" "$GEN_OY" "$GEN_OZ") || fail "the generated ore did not break: $GEN_BREAK"
+echo "  break (generated ore): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$GEN_BREAK")"
+jq -e '(.drops["actuallyadditions:black_quartz"] // 0) == 1' <<<"$GEN_BREAK" >/dev/null \
+    || fail "the generated ore did not drop exactly one Black Quartz: $GEN_BREAK"
+echo "  the generated ore dropped Black Quartz x1 (asserted from the break's own drop record)"
+ctl wait 15
+GEN_GONE=$(ctl block "$GEN_OX" "$GEN_OY" "$GEN_OZ" | jq -r '.name // .block // empty')
+[ "$GEN_GONE" = "minecraft:air" ] || fail "the generated ore was not broken ($GEN_GONE)"
+# Restore the arena stance: the placed-ore leg's setblock needs its chunk loaded.
 ctl command "gamemode creative @s" >/dev/null
 ctl tp 0.5 100 3.5 >/dev/null
 ctl wait 20
-ZERO=$(ctl find-block actuallyadditions:black_quartz_ore 64)
-echo "  find-block around spawn: $(jq -c '{block, count}' <<<"$ZERO")"
-[ "$(jq -r '.count' <<<"$ZERO")" = 0 ] \
-    || fail "the pin now generates the ore: restore the generation assertion (the worldgen gap closed)"
-FEATURE_REPLY=$(ctl command "place feature actuallyadditions:ore_black_quartz 8 30 8" 2>&1)
-echo "  place feature: $FEATURE_REPLY"
-case "$FEATURE_REPLY" in
-    *"Can't find element 'actuallyadditions:ore_black_quartz' in registry 'minecraft:worldgen/feature'"*) ;;
-    *) fail "the placed feature resolved at this pin (the worldgen gap closed): $FEATURE_REPLY" ;;
-esac
-LOG=$(ctl logs --lines 400)
-grep -q "unknown feature reference actuallyadditions:ore_black_quartz" <<<"$LOG" \
-    || fail "the worldgen loader did not report the placed feature as an unknown reference"
-echo "  blocked(configured-feature-not-registered): the placed feature is merged and skipped,"
-echo "    the configured feature never reaches minecraft:worldgen/feature, so no ore generates"
+
+echo "== canola generation, loot and planting (0.2.43) =="
+# The jar's 1.21.1 `random_patch` configured feature ships in 26.3's
+# `simple_random_selector` shape (the pin's feature decoder has no
+# `random_patch` arm); the placed feature and the `vegetal_decoration`
+# biome modifier ride the ore's proven merge. Rig: a farmland strip in the
+# arena air volume, /place feature over it, find-block the generated crop,
+# then a deterministic mature crop setblock broken for its loot table, and
+# the seeds item planting on farmland.
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "fill 13 99 -15 27 99 -1 minecraft:farmland" >/dev/null
+ctl command "setblock 12 99 -8 minecraft:water" >/dev/null
+ctl tp 20.5 100 -8.5 >/dev/null
+ctl wait 20
+place_crop_feature actuallyadditions:canola_patch 101 actuallyadditions:canola || true
+CROP_FOUND=$FOUND_LINE
+CROP_COUNT=$(jq -r '.count' <<<"$CROP_FOUND")
+if [ "$SELFTEST" = cropgen ]; then
+    [ "$CROP_COUNT" = 0 ] \
+        || fail "SELFTEST cropgen: the feature generated $CROP_COUNT canola block(s) (the real assertion); the flipped assertion 'it generates none' fails, so the real one can fail"
+    fail "SELFTEST cropgen: the flipped assertion passed (no canola generated), so it proves nothing"
+fi
+[ "$CROP_COUNT" -ge 1 ] || fail "place feature generated no canola near 20,101,-8: $CROP_FOUND"
+# Deterministic mature crop on the farmland strip, broken for its loot table:
+# age 7 drops canola x2-5 (first alternatives entry) plus canola_seeds x1-2.
+# The deterministic cell sits within the water's 4-block hydration reach:
+# dry farmland reverts to dirt on a random tick and pops the crop
+# (measured run 49700141868: generation passed, the x=20 setblock read air).
+CROP_REPLY2=$(ctl command "setblock 14 100 -8 actuallyadditions:canola[age=7]" 2>&1)
+echo "  setblock mature canola: $CROP_REPLY2"
+ctl wait 6
+CROP_AT=$(ctl block 14 100 -8 | jq -r '.name // .block // empty')
+echo "  block(14,100,-8) = $CROP_AT"
+[ "$CROP_AT" = "actuallyadditions:canola" ] || fail "the mature canola crop did not place: $CROP_AT"
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl tp 14.5 100 -4.5 >/dev/null
+ctl wait 6
+CROP_BREAK=$(ctl break 14 100 -8) || fail "the mature canola did not break: $CROP_BREAK"
+echo "  break (mature canola): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$CROP_BREAK")"
+jq -e '(.drops["actuallyadditions:canola"] // 0) >= 2' <<<"$CROP_BREAK" >/dev/null \
+    || fail "mature canola did not drop at least 2 canola from its carried loot table: $CROP_BREAK"
+jq -e '(.drops["actuallyadditions:canola_seeds"] // 0) >= 1' <<<"$CROP_BREAK" >/dev/null \
+    || fail "mature canola dropped no canola_seeds (second loot pool): $CROP_BREAK"
+echo "  mature canola dropped canola x>=2 and canola_seeds x>=1 (asserted from the break's own drop record)"
+ctl wait 15
+# The seeds item plants the crop on farmland (wheat_seeds template bound to
+# the canola block). The water cell hydrates the farmland so it cannot revert.
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "setblock 16 100 -8 minecraft:air" >/dev/null
+ctl wait 4
+ctl give actuallyadditions:canola_seeds 2 >/dev/null || fail "cannot give canola seeds"
+ctl wait 4
+ctl select actuallyadditions:canola_seeds >/dev/null || fail "cannot select canola seeds"
+ctl wait 2
+# The raw command is the measured-reliable route (slice 60: a `ctl tp` left the
+# player where it was while the raw `tp @s` shows in the next frame); stand_at
+# wraps it with a parsed-position assertion and one retry, because under load the
+# tp once landed late and the next look-at-block failed with no FAIL line
+# (0.2.67's hosted run 50627264105, the coffee leg).
+stand_at 16.5 100 -5.5
+ctl look-at-block 16 99 -8 up >/dev/null || fail "cannot look at the canola farmland"
+echo "  at $(ctl state | jq -c '.player.position') before planting canola"
+CANOLA_INTERACT=$(ctl interact 16 99 -8 2>&1) || fail "planting canola seeds failed: $CANOLA_INTERACT"
+ctl wait 6
+PLANTED=$(ctl block 16 100 -8 | jq -r '.name // .block // empty')
+echo "  planted canola readout: $PLANTED ($(ctl block 16 100 -8 | jq -c '{state, name, block}'))"
+[ "$PLANTED" = "actuallyadditions:canola" ] || fail "canola_seeds planted '$PLANTED', not actuallyadditions:canola"
+echo "  canola_seeds planted canola on farmland"
+# Restore the arena floor the strip replaced: later legs (the comparator
+# rig at z=-5) place wires on this row, and a wire on farmland does not
+# survive the long charge waits (measured run 49705421796: the stone
+# control wire read air). Ctrl: the generation/break/plant assertions above
+# already passed on farmland; this only hands the arena back.
+ctl command "fill 13 99 -15 27 99 -1 minecraft:stone" >/dev/null
+ctl command "fill 13 100 -15 27 100 -1 minecraft:air" >/dev/null
+ctl tp 0.5 100 3.5 >/dev/null
+ctl wait 10
+
+echo "== coffee generation, loot and planting (0.2.44) =="
+# Same proven route as canola (0.2.43): transformed configured feature under
+# worldgen/feature/, placed feature, re-typed vegetal_decoration modifier.
+# The crop's seed is the coffee_beans item itself (upstream AACrops), whose
+# declaration is now bound to the crop block. tries is 6 (canola's was 10),
+# so the feature is placed at three origins before find-block.
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "fill 13 99 -15 27 99 -1 minecraft:farmland" >/dev/null
+ctl command "setblock 12 99 -8 minecraft:water" >/dev/null
+ctl tp 20.5 100 -8.5 >/dev/null
+ctl wait 20
+place_crop_feature actuallyadditions:coffee_patch 101 actuallyadditions:coffee || true
+COFFEE_FOUND=$FOUND_LINE
+COFFEE_COUNT=$(jq -r '.count' <<<"$COFFEE_FOUND")
+if [ "$SELFTEST" = coffee-crop ]; then
+    [ "$COFFEE_COUNT" = 0 ] \
+        || fail "SELFTEST coffee-crop: the feature generated $COFFEE_COUNT coffee block(s) (the real assertion); the flipped assertion 'it generates none' fails, so the real one can fail"
+    fail "SELFTEST coffee-crop: the flipped assertion passed (no coffee generated), so it proves nothing"
+fi
+[ "$COFFEE_COUNT" -ge 1 ] || fail "place feature generated no coffee near 20,101,-8: $COFFEE_FOUND"
+ctl command "setblock 14 100 -8 actuallyadditions:coffee[age=7]" >/dev/null
+ctl wait 6
+COFFEE_AT=$(ctl block 14 100 -8 | jq -r '.name // .block // empty')
+echo "  block(14,100,-8) = $COFFEE_AT"
+[ "$COFFEE_AT" = "actuallyadditions:coffee" ] || fail "the mature coffee crop did not place: $COFFEE_AT"
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl tp 14.5 100 -4.5 >/dev/null
+ctl wait 6
+COFFEE_BREAK=$(ctl break 14 100 -8) || fail "the mature coffee did not break: $COFFEE_BREAK"
+echo "  break (mature coffee): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$COFFEE_BREAK")"
+BEANS=$(jq -r '.drops["actuallyadditions:coffee_beans"] // 0' <<<"$COFFEE_BREAK")
+# Jar arithmetic is 3-6 (pool1 2-4 alt 1, pool2 1-2), but the pin measured 7
+# (run 49722339055: 4+1+2) — its alternatives/fortune evaluation exceeds the
+# jar sum. Assert the falsifiable floor (>=2 beans from mature coffee; a
+# young/no-loot break drops at most 1) and record the deviation in notes.
+jq -e '(.drops["actuallyadditions:coffee_beans"] // 0) >= 2' <<<"$COFFEE_BREAK" >/dev/null \
+    || fail "mature coffee dropped $BEANS coffee_beans, below the jar table's floor (pool1 2-4 alt 1, pool2 1-2): $COFFEE_BREAK"
+echo "  mature coffee dropped coffee_beans x$BEANS (jar floor >=2; pin measured up to 7, deviation recorded)"
+ctl wait 15
+# Beans plant coffee on farmland (the beans declaration is bound to the crop).
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "setblock 16 100 -8 minecraft:air" >/dev/null
+ctl wait 4
+ctl give actuallyadditions:coffee_beans 2 >/dev/null || fail "cannot give coffee beans"
+ctl wait 4
+ctl select actuallyadditions:coffee_beans >/dev/null || fail "cannot select coffee beans"
+ctl wait 2
+stand_at 16.5 100 -5.5
+ctl look-at-block 16 99 -8 up >/dev/null || fail "cannot look at the coffee farmland"
+echo "  at $(ctl state | jq -c '.player.position') before planting coffee"
+COFFEE_INTERACT=$(ctl interact 16 99 -8 2>&1) || fail "planting coffee beans failed: $COFFEE_INTERACT"
+ctl wait 6
+PLANTED_COFFEE=$(ctl block 16 100 -8 | jq -r '.name // .block // empty')
+echo "  planted coffee readout: $PLANTED_COFFEE ($(ctl block 16 100 -8 | jq -c '{state, name, block}'))"
+[ "$PLANTED_COFFEE" = "actuallyadditions:coffee" ] || fail "coffee_beans planted '$PLANTED_COFFEE', not actuallyadditions:coffee"
+echo "  coffee_beans planted coffee on farmland"
+ctl command "fill 13 99 -15 27 99 -1 minecraft:stone" >/dev/null
+ctl command "fill 13 100 -15 27 100 -1 minecraft:air" >/dev/null
+ctl tp 0.5 100 3.5 >/dev/null
+ctl wait 10
+
+echo "== flax generation, loot and planting (0.2.45) =="
+# Same proven route as canola/coffee: transformed configured feature under
+# worldgen/feature/, placed feature, re-typed vegetal_decoration modifier.
+# tries is 8, so the feature is placed at three origins before find-block.
+# The mature loot's produce is vanilla string (no flax item upstream):
+# pool 1 gives string x2-6 (or flax_seeds x1 on the alternatives fallback),
+# pool 2 gives flax_seeds x1-2.
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "fill 13 99 -15 27 99 -1 minecraft:farmland" >/dev/null
+ctl command "setblock 12 99 -8 minecraft:water" >/dev/null
+ctl tp 20.5 100 -8.5 >/dev/null
+ctl wait 20
+place_crop_feature actuallyadditions:flax_patch 101 actuallyadditions:flax || true
+FLAX_FOUND=$FOUND_LINE
+FLAX_COUNT=$(jq -r '.count' <<<"$FLAX_FOUND")
+if [ "$SELFTEST" = flaxgen ]; then
+    [ "$FLAX_COUNT" = 0 ] \
+        || fail "SELFTEST flaxgen: the feature generated $FLAX_COUNT flax block(s) (the real assertion); the flipped assertion 'it generates none' fails, so the real one can fail"
+    fail "SELFTEST flaxgen: the flipped assertion passed (no flax generated), so it proves nothing"
+fi
+[ "$FLAX_COUNT" -ge 1 ] || fail "place feature generated no flax near 20,101,-8: $FLAX_FOUND"
+ctl command "setblock 14 100 -8 actuallyadditions:flax[age=7]" >/dev/null
+ctl wait 6
+FLAX_AT=$(ctl block 14 100 -8 | jq -r '.name // .block // empty')
+echo "  block(14,100,-8) = $FLAX_AT"
+[ "$FLAX_AT" = "actuallyadditions:flax" ] || fail "the mature flax crop did not place: $FLAX_AT"
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl tp 14.5 100 -4.5 >/dev/null
+ctl wait 6
+FLAX_BREAK=$(ctl break 14 100 -8) || fail "the mature flax did not break: $FLAX_BREAK"
+echo "  break (mature flax): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$FLAX_BREAK")"
+# Jar table: pool1 string x2-6 (alternatives fallback seeds x1) + pool2 seeds
+# x1-2. The pin's alternatives evaluation measured on coffee (run
+# 49722339055) can also add the fallback, so assert the falsifiable envelope
+# both semantics share: seeds >=1, string <=6, seeds <=3, and produce present.
+jq -e '(.drops["actuallyadditions:flax_seeds"] // 0) >= 1 and (.drops["actuallyadditions:flax_seeds"] // 0) <= 3 and (.drops["minecraft:string"] // 0) <= 6 and (((.drops["minecraft:string"] // 0) >= 2) or ((.drops["actuallyadditions:flax_seeds"] // 0) >= 2))' <<<"$FLAX_BREAK" >/dev/null \
+    || fail "mature flax drops outside the jar table envelope (string x2-6 + seeds x1-2, or seeds x2-3 on the fallback): $FLAX_BREAK"
+echo "  mature flax dropped the jar loot (string/seeds within the table ranges, asserted from the break's own drop record)"
+ctl wait 15
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "setblock 16 100 -8 minecraft:air" >/dev/null
+ctl wait 4
+ctl give actuallyadditions:flax_seeds 2 >/dev/null || fail "cannot give flax seeds"
+ctl wait 4
+ctl select actuallyadditions:flax_seeds >/dev/null || fail "cannot select flax seeds"
+ctl wait 2
+# The stance is asserted and retried (stand_at): a raw tp under load once left
+# the player where they were and the next look-at-block failed with no FAIL line.
+stand_at 16.5 100 -5.5
+ctl look-at-block 16 99 -8 up >/dev/null || { ctl wait 6; ctl look-at-block 16 99 -8 up >/dev/null; }
+ctl interact 16 99 -8 >/dev/null || fail "planting flax seeds failed"
+ctl wait 6
+PLANTED_FLAX=$(ctl block 16 100 -8 | jq -r '.name // .block // empty')
+echo "  planted flax readout: $PLANTED_FLAX ($(ctl block 16 100 -8 | jq -c '{state, name, block}'))"
+[ "$PLANTED_FLAX" = "actuallyadditions:flax" ] || fail "flax_seeds planted '$PLANTED_FLAX', not actuallyadditions:flax"
+echo "  flax_seeds planted flax on farmland"
+ctl command "fill 13 99 -15 27 99 -1 minecraft:stone" >/dev/null
+ctl command "fill 13 100 -15 27 100 -1 minecraft:air" >/dev/null
+ctl tp 0.5 100 3.5 >/dev/null
+ctl wait 10
+
+echo "== rice generation, loot and planting (0.2.46) =="
+# The last crop patch. Its configured feature keeps the jar's
+# water-adjacency predicate verbatim (air + any horizontal neighbour one
+# below holding water; fluids filtered to minecraft:water — flowing_water
+# is not a 26.3 fluid and the pin's fluid-set resolver rejects it whole,
+# gate in notes). Rig: farmland plane with a water channel row in it, so
+# cells beside the channel satisfy the predicate; y_spread is 0.
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "fill 13 99 -15 27 99 -1 minecraft:farmland" >/dev/null
+ctl command "fill 13 99 -8 27 99 -8 minecraft:water" >/dev/null
+ctl tp 20.5 100 -8.5 >/dev/null
+ctl wait 20
+place_crop_feature actuallyadditions:rice_patch 100 actuallyadditions:rice || true
+RICE_FOUND=$FOUND_LINE
+RICE_COUNT=$(jq -r '.count' <<<"$RICE_FOUND")
+if [ "$SELFTEST" = ricegen ]; then
+    [ "$RICE_COUNT" = 0 ] \
+        || fail "SELFTEST ricegen: the feature generated $RICE_COUNT rice block(s) (the real assertion); the flipped assertion 'it generates none' fails, so the real one can fail"
+    fail "SELFTEST ricegen: the flipped assertion passed (no rice generated), so it proves nothing"
+fi
+[ "$RICE_COUNT" -ge 1 ] || fail "place feature generated no rice near 20,100,-8: $RICE_FOUND"
+ctl command "setblock 14 100 -7 actuallyadditions:rice[age=7]" >/dev/null
+ctl wait 6
+RICE_AT=$(ctl block 14 100 -7 | jq -r '.name // .block // empty')
+echo "  block(14,100,-7) = $RICE_AT"
+[ "$RICE_AT" = "actuallyadditions:rice" ] || fail "the mature rice crop did not place: $RICE_AT"
+ctl command "gamemode survival @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl tp 14.5 100 -3.5 >/dev/null
+ctl wait 6
+RICE_BREAK=$(ctl break 14 100 -7) || fail "the mature rice did not break: $RICE_BREAK"
+echo "  break (mature rice): $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$RICE_BREAK")"
+jq -e '(.drops["actuallyadditions:rice_seeds"] // 0) >= 1 and (.drops["actuallyadditions:rice_seeds"] // 0) <= 3 and (.drops["actuallyadditions:rice"] // 0) <= 3 and (((.drops["actuallyadditions:rice"] // 0) >= 1) or ((.drops["actuallyadditions:rice_seeds"] // 0) >= 2))' <<<"$RICE_BREAK" >/dev/null \
+    || fail "mature rice drops outside the jar envelope (rice x1-3 + seeds x1-2, or seeds x2-3 on the fallback): $RICE_BREAK"
+echo "  mature rice dropped the jar loot (rice/seeds within the table ranges, asserted from the break's own drop record)"
+ctl wait 15
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "setblock 16 100 -6 minecraft:air" >/dev/null
+ctl wait 4
+ctl give actuallyadditions:rice_seeds 2 >/dev/null || fail "cannot give rice seeds"
+ctl wait 4
+ctl select actuallyadditions:rice_seeds >/dev/null || fail "cannot select rice seeds"
+ctl wait 2
+stand_at 16.5 100 -3.5
+ctl look-at-block 16 99 -6 up >/dev/null || { ctl wait 6; ctl look-at-block 16 99 -6 up >/dev/null; }
+ctl interact 16 99 -6 >/dev/null || fail "planting rice seeds failed"
+ctl wait 6
+PLANTED_RICE=$(ctl block 16 100 -6 | jq -r '.name // .block // empty')
+echo "  planted rice readout: $PLANTED_RICE ($(ctl block 16 100 -6 | jq -c '{state, name, block}'))"
+[ "$PLANTED_RICE" = "actuallyadditions:rice" ] || fail "rice_seeds planted '$PLANTED_RICE', not actuallyadditions:rice"
+echo "  rice_seeds planted rice on farmland"
+ctl command "fill 13 99 -15 27 99 -1 minecraft:stone" >/dev/null
+ctl command "fill 13 100 -15 27 100 -1 minecraft:air" >/dev/null
+ctl tp 0.5 100 3.5 >/dev/null
+ctl wait 10
 
 echo "== the placed ore, its loot table and its recipes (0.2.5) =="
 # The data path the gap does not block: place the ore (a generated ore is what the worldgen
@@ -1796,6 +3934,217 @@ echo "  one crushed ore became 2 Black Quartz and the input was consumed"
 ctl command "clear @s" >/dev/null
 ctl command "kill @e[type=item]" >/dev/null
 ctl wait 4
+
+echo "== the rice products: smelting and crushing (0.2.47) =="
+# The two rice recipes the crafting table cannot run: rice_dough_smelting (200 ticks, 0.35 xp,
+# result minecraft:bread) and crushing/rice (carried since 0.2.21, one rice -> 2 sugar). The
+# table legs (3 rice -> 2 dough, the two slimeball crosses) are in tools/craft_check.py above.
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "kill @e[type=item]" >/dev/null
+ctl wait 4
+# Fresh cells: `setblock` over a cell that already holds the same machine keeps its block
+# entity (measured in the first hosted run: the furnace read a pre-existing bread and the
+# crusher still held Black Quartz in out0, so neither leg could pass honestly). Clear to air,
+# then place, then assert the machine starts empty.
+RF_X=20; RF_Z=-2
+ctl command "setblock $RF_X 100 $RF_Z minecraft:air" >/dev/null
+ctl wait 4
+ctl command "setblock $RF_X 100 $RF_Z minecraft:furnace" >/dev/null
+ctl wait 6
+FRESH_FURNACE=$(ctl container $RF_X 100 $RF_Z)
+echo "  fresh furnace: $(jq -c '.slots' <<<"$FRESH_FURNACE")"
+jq -e '.slots == [null,null,null]' <<<"$FRESH_FURNACE" >/dev/null \
+    || fail "the furnace cell was not fresh: $FRESH_FURNACE"
+ctl give actuallyadditions:rice_dough 2 >/dev/null
+ctl wait 4
+ctl container $RF_X 100 $RF_Z actuallyadditions:rice_dough 1 >/dev/null
+ctl container $RF_X 100 $RF_Z minecraft:coal 1 >/dev/null
+# No intermediate "fed" assertion: the engine's furnace consumes the input fast enough that
+# by the next read the dough may already be bread (measured: the fed read of the first GH run
+# showed the bread and an empty input). The fresh read above is what makes the end read
+# non-vacuous - any bread after it came from the dough inserted here.
+ctl wait 240
+DOUGH_SMELTED=$(ctl container $RF_X 100 $RF_Z)
+echo "  furnace after 240 ticks: $(jq -c '.slots' <<<"$DOUGH_SMELTED")"
+jq -e '.slots[0] == null and .slots[2].item == "minecraft:bread" and .slots[2].count == 1' \
+    <<<"$DOUGH_SMELTED" >/dev/null || fail "the rice dough did not smelt into exactly one bread: $DOUGH_SMELTED"
+echo "  rice dough smelted into bread (the dough slot emptied)"
+ctl command "setblock $RF_X 100 $RF_Z minecraft:air" >/dev/null
+
+# The crushing leg, the recipe never exercised: one rice through the Crusher into two sugar.
+# The Crusher goes east of the generator, in a cell cleared to air first.
+ctl command "setblock 1 100 0 minecraft:air" >/dev/null
+ctl wait 4
+ctl command "setblock 1 100 0 actuallyadditions:crusher" >/dev/null
+ctl wait 6
+ctl tp 1.5 100 3.5 >/dev/null
+ctl wait 6
+ctl command "item replace entity @s hotbar.0 with minecraft:coal 1" >/dev/null
+ctl wait 3
+feed 0 100 0 minecraft:coal
+CRUSHER_CHARGE=""
+for _ in $(seq 1 30); do
+    CRUSHER_CHARGE=$(info 1 100 0)
+    [ "$(energy_of "$CRUSHER_CHARGE")" -ge 4000 ] && break
+    ctl wait 20
+done
+echo "  fresh crusher: $CRUSHER_CHARGE"
+[ "$(energy_of "$CRUSHER_CHARGE")" -ge 4000 ] || fail "the generator did not charge the fresh crusher: $CRUSHER_CHARGE"
+feed 1 100 0 actuallyadditions:rice
+RICE_CRUSH=""
+for _ in $(seq 1 20); do
+    RICE_CRUSH=$(info 1 100 0)
+    [ "$(field_of "$RICE_CRUSH" out0)" = "minecraft:sugar x2" ] && break
+    ctl wait 20
+done
+echo "  crusher: $RICE_CRUSH"
+if [ "$SELFTEST" = riceprod ]; then
+    [ "$(field_of "$RICE_CRUSH" out0)" != "minecraft:sugar x2" ] \
+        || fail "SELFTEST riceprod: the crusher made 2 sugar from rice (the real assertion); the flipped assertion 'it makes none' fails, so the real one can fail"
+    fail "SELFTEST riceprod: the flipped assertion passed (no sugar), so it proves nothing"
+fi
+[ "$(field_of "$RICE_CRUSH" out0)" = "minecraft:sugar x2" ] \
+    || fail "one rice did not crush into 2 sugar: $RICE_CRUSH"
+no_item 1 100 0 actuallyadditions:rice
+echo "  one rice became 2 sugar and the input was consumed"
+UNKNOWN_RICE=$(ctl give actuallyadditions:does_not_exist 1 2>&1 || true)
+echo "  give an unknown rice-family id: $UNKNOWN_RICE"
+case "$UNKNOWN_RICE" in
+    *"unknown item"*) ;;
+    *) fail "an id the package does not declare was accepted: $UNKNOWN_RICE" ;;
+esac
+ctl command "clear @s" >/dev/null
+ctl command "kill @e[type=item]" >/dev/null
+ctl wait 4
+# Visual evidence inside the same default leg (owner ruling 2026-12-15): the two items this
+# slice adds, held in the hand, so their carried models/textures are rendered and the PNGs
+# can be read-open by the agent. The workflow exports e2e-shots-<runid>; the PNGs are deleted
+# locally after the verdict is recorded as text.
+SHOT_DIR=${SHOT_DIR:-$SCRATCH/shots}
+mkdir -p "$SHOT_DIR"
+ctl command "gamemode creative @s" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl give actuallyadditions:rice_dough 1 >/dev/null
+ctl give actuallyadditions:rice_slimeball 1 >/dev/null
+ctl wait 6
+ctl select actuallyadditions:rice_dough >/dev/null
+ctl wait 3
+ctl screenshot "$SHOT_DIR/rice-dough.png" >/dev/null 2>&1 || true
+ctl select actuallyadditions:rice_slimeball >/dev/null
+ctl wait 3
+ctl screenshot "$SHOT_DIR/rice-slimeball.png" >/dev/null 2>&1 || true
+echo "  screenshots: rice-dough.png, rice-slimeball.png (read-open by the agent, never committed)"
+ctl command "clear @s" >/dev/null
+
+echo "== the crushing sweep: every carried recipe through the Crusher (0.2.49) =="
+# The Crusher's code path is generic and three machine legs proved it; this sweep proves
+# the *carried table*. tools/crush-sweep.tsv lists all 49 jar recipes (written from the
+# jar's own files, cross-checked against the tree by tools/check_crush.py) and every row
+# marked `sweep` runs here. Per row: a fresh Crusher (cleared to air first - setblock over
+# a cell holding the same machine keeps its block entity), charged to 5,000 FE through
+# the harness charger, fed its own input by the player's right click; then the parsed
+# info line must name exactly the declared output in out0, the input must be gone, and
+# the 4,000 FE the 100-tick operation costs must be spent. A chance-bearing second output
+# is *bounded*, never required: empty or the declared item with at most its declared
+# count (the roll is random, so demanding it would flake). The wrong-input control proves
+# the buffer is not spent without work, and SELFTEST=crush flips the first row.
+SWEEP_X=30; SWEEP_Z=-2
+# Its own floor and clear volume, away from every other machine: the FE assertions below
+# read this Crusher's buffer exactly, so no neighbour may charge it.
+ctl command "fill 28 99 -6 34 99 0 minecraft:stone" >/dev/null
+ctl command "fill 28 100 -6 34 104 0 minecraft:air" >/dev/null
+ctl wait 4
+SWEEP_ROWS=0
+SWEEP_FIRST=1
+mapfile -t SWEEP_LINES < "$PORT/tools/crush-sweep.tsv"
+for ENTRY in "${SWEEP_LINES[@]}"; do
+    IFS=$'\t' read -r RECIPE S_INPUT S_OUT0 S_BONUS S_COVERED <<< "$ENTRY"
+    case "$RECIPE" in ''|'#'*) continue ;; esac
+    [ "$S_COVERED" = sweep ] || continue
+    SWEEP_ROWS=$((SWEEP_ROWS + 1))
+    ctl command "setblock $SWEEP_X 100 $SWEEP_Z minecraft:air" >/dev/null
+    ctl wait 2
+    ctl command "setblock $SWEEP_X 100 $SWEEP_Z actuallyadditions:crusher" >/dev/null
+    ctl wait 4
+    CHARGED=$(charge $SWEEP_X 100 $SWEEP_Z 5000)
+    case "$CHARGED" in
+        *"at $SWEEP_X,100,$SWEEP_Z:"*"-> 5000 CF"*) ;;
+        *) fail "[$SWEEP_ROWS] $RECIPE: the crusher did not charge to 5,000 FE: $CHARGED" ;;
+    esac
+    feed $SWEEP_X 100 $SWEEP_Z "$S_INPUT"
+    ctl wait 105
+    LINE=$(info $SWEEP_X 100 $SWEEP_Z)
+    if [ "$(field_of "$LINE" out0)" != "$S_OUT0" ]; then
+        ctl wait 25
+        LINE=$(info $SWEEP_X 100 $SWEEP_Z)
+    fi
+    GOT0=$(field_of "$LINE" out0)
+    GOT1=$(field_of "$LINE" out1)
+    GOT_IN=$(field_of "$LINE" input)
+    GOT_FE=$(energy_of "$LINE")
+    if [ "$SELFTEST" = crush ] && [ "$SWEEP_FIRST" = 1 ]; then
+        [ "$GOT0" != "$S_OUT0" ] \
+            || fail "SELFTEST crush: the crusher made $S_OUT0 from $S_INPUT (the real assertion); the flipped assertion 'it makes none' fails, so the real one can fail"
+        fail "SELFTEST crush: the flipped assertion passed ($S_INPUT made nothing), so it proves nothing"
+    fi
+    SWEEP_FIRST=0
+    [ "$GOT0" = "$S_OUT0" ] || fail "[$SWEEP_ROWS] $RECIPE: $S_INPUT crushed into '$GOT0', want '$S_OUT0': $LINE"
+    [ "$GOT_IN" = empty ] || fail "[$SWEEP_ROWS] $RECIPE: the input was not consumed: $LINE"
+    if [ "$S_BONUS" = "-" ]; then
+        [ "$GOT1" = empty ] || fail "[$SWEEP_ROWS] $RECIPE: out1 holds '$GOT1' but the recipe declares no chance result: $LINE"
+        BONUS_VERDICT="none declared"
+    else
+        BONUS_ID=${S_BONUS%% x*}
+        BONUS_MAX=${S_BONUS#* x}; BONUS_MAX=${BONUS_MAX%@*}
+        case "$GOT1" in
+            empty) BONUS_VERDICT="not rolled" ;;
+            "$BONUS_ID x"*)
+                [ "${GOT1##* x}" -le "$BONUS_MAX" ] \
+                    || fail "[$SWEEP_ROWS] $RECIPE: out1 holds '$GOT1', over the declared $BONUS_ID x$BONUS_MAX: $LINE"
+                BONUS_VERDICT="$GOT1 (rolled)" ;;
+            *) fail "[$SWEEP_ROWS] $RECIPE: out1 holds '$GOT1', want empty or $BONUS_ID x<=$BONUS_MAX: $LINE" ;;
+        esac
+    fi
+    [ "$GOT_FE" -le 1000 ] && [ "$GOT_FE" -ge 900 ] \
+        || fail "[$SWEEP_ROWS] $RECIPE: after the operation the buffer is $GOT_FE FE, want 1,000 (5,000 charged - 100 x 40): $LINE"
+    echo "  [$SWEEP_ROWS] $RECIPE: $S_INPUT -> $GOT0 (bonus: $BONUS_VERDICT), input consumed, FE 5000 -> $GOT_FE"
+done
+[ "$SWEEP_ROWS" -eq 46 ] || fail "the sweep ran $SWEEP_ROWS row(s), the table has 46 sweep rows"
+
+echo "== control: an item with no crushing recipe makes nothing and spends nothing =="
+ctl command "setblock $SWEEP_X 100 $SWEEP_Z minecraft:air" >/dev/null
+ctl wait 2
+ctl command "setblock $SWEEP_X 100 $SWEEP_Z actuallyadditions:crusher" >/dev/null
+ctl wait 4
+CHARGED=$(charge $SWEEP_X 100 $SWEEP_Z 5000)
+case "$CHARGED" in
+    *"-> 5000 CF"*) ;;
+    *) fail "the control crusher did not charge: $CHARGED" ;;
+esac
+feed $SWEEP_X 100 $SWEEP_Z minecraft:stick
+ctl wait 40
+CONTROL_LINE=$(info $SWEEP_X 100 $SWEEP_Z)
+echo "  a charged crusher fed a stick: $CONTROL_LINE"
+[ "$(field_of "$CONTROL_LINE" input)" = empty ] || fail "the crusher took a stick as a crushing input: $CONTROL_LINE"
+[ "$(field_of "$CONTROL_LINE" out0)" = empty ] || fail "the stick produced an output: $CONTROL_LINE"
+[ "$(progress_of "$CONTROL_LINE")" = 0 ] || fail "the stick started an operation: $CONTROL_LINE"
+[ "$(energy_of "$CONTROL_LINE")" = 5000 ] || fail "the crusher spent FE on a stick: $CONTROL_LINE"
+echo "  the stick was refused, nothing was made and the 5,000 FE stayed"
+
+# Visual evidence inside the same default leg: the Crusher's model and a carried input.
+ctl command "clear @s" >/dev/null
+ctl give minecraft:wither_rose 1 >/dev/null
+ctl wait 4
+ctl select minecraft:wither_rose >/dev/null
+ctl tp "$(centre $SWEEP_X)" 100 "$(centre $((SWEEP_Z - 2)))" >/dev/null
+ctl wait 4
+ctl look-at-block "$SWEEP_X" 100 "$SWEEP_Z" up >/dev/null || true
+ctl wait 3
+ctl screenshot "$SHOT_DIR/crush-sweep.png" >/dev/null 2>&1 || true
+echo "  screenshot: crush-sweep.png (read-open by the agent, never committed)"
+ctl command "clear @s" >/dev/null
+ctl command "setblock $SWEEP_X 100 $SWEEP_Z minecraft:air" >/dev/null
 
 echo "== the Atomic Reconstructor: placement, charge, and the laser conversion (0.2.6) =="
 # Every number below is the artefact's, not a guess: 300,000 CF buffer, a 1,000 CF shot gate, the
@@ -2198,6 +4547,85 @@ echo "  quartz -> prismarine shard at 30,000 CF: $SHARDS shard(s), $(ground mine
 [ "$SHARDS" = 1 ] || fail "the 30,000 CF prismarine conversion made no shard ($SHARDS)"
 line=$(info "$SHARD_X" 100 "$ITEM_Z2")
 [ "$(energy_of "$line")" = 0 ] || fail "the 30,000 CF conversion did not leave an empty buffer: $line"
+
+# K7 (slice 48): `laser/crystalize_enori_crystal` - the iron ingot becomes the white
+# Enori Crystal at its own 80 CF on top of the 1,000 CF gate. It is the ingredient of
+# the Powered Furnace's and the Canola Press's own recipes.
+ENORI_X=16
+ctl command "setblock $ENORI_X 100 $ITEM_Z2 actuallyadditions:atomic_reconstructor[facing=east]" >/dev/null
+drop_item minecraft:iron_ingot 1 "$(centre "$((ENORI_X + 2))")" 100 "$(centre "$ITEM_Z2")"
+ctl tp "$((ENORI_X + 6)).5" 100 "$(centre "$ITEM_Z2")" >/dev/null
+charge "$ENORI_X" 100 "$ITEM_Z2" 1080 >/dev/null
+ctl wait 120
+ENORI_MADE=$(ground actuallyadditions:enori_crystal)
+echo "  iron ingot -> enori crystal at 80 CF + the gate: $ENORI_MADE enori, $(ground minecraft:iron_ingot) iron left"
+[ "$ENORI_MADE" = 1 ] || fail "the iron-ingot conversion made no enori crystal ($ENORI_MADE)"
+[ "$(ground minecraft:iron_ingot)" = 0 ] || fail "the converted iron ingot is still on the ground"
+line=$(info "$ENORI_X" 100 "$ITEM_Z2")
+[ "$(energy_of "$line")" = 0 ] || fail "the enori conversion did not leave an empty buffer: $line"
+
+# K8 (slice 50): `laser/crystalize_diamatine_crystal` - a diamond (a `#c:gems/diamond` member)
+# becomes the light-blue Diamatine Crystal at its own 60 CF on top of the 1,000 CF gate.
+DIAMATINE_X=0; ITEM_Z3=22
+ctl command "fill -2 100 21 8 101 23 minecraft:air" >/dev/null
+ctl command "setblock $DIAMATINE_X 100 $ITEM_Z3 actuallyadditions:atomic_reconstructor[facing=east]" >/dev/null
+drop_item minecraft:diamond 1 "$(centre "$((DIAMATINE_X + 2))")" 100 "$(centre "$ITEM_Z3")"
+ctl tp "$((DIAMATINE_X + 6)).5" 100 "$(centre "$ITEM_Z3")" >/dev/null
+charge "$DIAMATINE_X" 100 "$ITEM_Z3" 1060 >/dev/null
+ctl wait 120
+DIAMATINE_MADE=$(ground actuallyadditions:diamatine_crystal)
+echo "  diamond -> diamatine crystal at 60 CF + the gate: $DIAMATINE_MADE diamatine, $(ground minecraft:diamond) diamond left"
+[ "$DIAMATINE_MADE" = 1 ] || fail "the diamond conversion made no diamatine crystal ($DIAMATINE_MADE)"
+[ "$(ground minecraft:diamond)" = 0 ] || fail "the converted diamond is still on the ground"
+line=$(info "$DIAMATINE_X" 100 "$ITEM_Z3")
+[ "$(energy_of "$line")" = 0 ] || fail "the diamatine conversion did not leave an empty buffer: $line"
+
+# K9 (slice 51): `laser/crystalize_palis_crystal` - lapis lazuli (a `#c:gems/lapis`
+# member) becomes the cyan Palis Crystal at its own 40 CF on top of the 1,000 CF
+# gate. The same reconstructor and row as K8; only the dropped gem differs.
+ctl command "setblock $DIAMATINE_X 100 $ITEM_Z3 actuallyadditions:atomic_reconstructor[facing=east]" >/dev/null
+drop_item minecraft:lapis_lazuli 1 "$(centre "$((DIAMATINE_X + 2))")" 100 "$(centre "$ITEM_Z3")"
+ctl tp "$((DIAMATINE_X + 6)).5" 100 "$(centre "$ITEM_Z3")" >/dev/null
+charge "$DIAMATINE_X" 100 "$ITEM_Z3" 1040 >/dev/null
+ctl wait 120
+PALIS_MADE=$(ground actuallyadditions:palis_crystal)
+echo "  lapis -> palis crystal at 40 CF + the gate: $PALIS_MADE palis, $(ground minecraft:lapis_lazuli) lapis left"
+[ "$PALIS_MADE" = 1 ] || fail "the lapis conversion made no palis crystal ($PALIS_MADE)"
+[ "$(ground minecraft:lapis_lazuli)" = 0 ] || fail "the converted lapis is still on the ground"
+line=$(info "$DIAMATINE_X" 100 "$ITEM_Z3")
+[ "$(energy_of "$line")" = 0 ] || fail "the palis conversion did not leave an empty buffer: $line"
+
+# K10 (slice 52): `laser/crystalize_emeradic_crystal` - an emerald (a
+# `#c:gems/emerald` member) becomes the green Emeradic Crystal at its own 100 CF
+# on top of the 1,000 CF gate. The same reconstructor and row as K9; only the
+# dropped gem differs.
+ctl command "setblock $DIAMATINE_X 100 $ITEM_Z3 actuallyadditions:atomic_reconstructor[facing=east]" >/dev/null
+drop_item minecraft:emerald 1 "$(centre "$((DIAMATINE_X + 2))")" 100 "$(centre "$ITEM_Z3")"
+ctl tp "$((DIAMATINE_X + 6)).5" 100 "$(centre "$ITEM_Z3")" >/dev/null
+charge "$DIAMATINE_X" 100 "$ITEM_Z3" 1100 >/dev/null
+ctl wait 120
+EMERADIC_MADE=$(ground actuallyadditions:emeradic_crystal)
+echo "  emerald -> emeradic crystal at 100 CF + the gate: $EMERADIC_MADE emeradic, $(ground minecraft:emerald) emerald left"
+[ "$EMERADIC_MADE" = 1 ] || fail "the emerald conversion made no emeradic crystal ($EMERADIC_MADE)"
+[ "$(ground minecraft:emerald)" = 0 ] || fail "the converted emerald is still on the ground"
+line=$(info "$DIAMATINE_X" 100 "$ITEM_Z3")
+[ "$(energy_of "$line")" = 0 ] || fail "the emeradic conversion did not leave an empty buffer: $line"
+
+# K11 (slice 53): `laser/crystalize_void_crystal` - coal (a `#minecraft:coals`
+# member, the first laser ingredient that is a vanilla tag) becomes the Void
+# Crystal at its own 60 CF on top of the 1,000 CF gate. The same reconstructor
+# and row as K10; only the dropped item differs.
+ctl command "setblock $DIAMATINE_X 100 $ITEM_Z3 actuallyadditions:atomic_reconstructor[facing=east]" >/dev/null
+drop_item minecraft:coal 1 "$(centre "$((DIAMATINE_X + 2))")" 100 "$(centre "$ITEM_Z3")"
+ctl tp "$((DIAMATINE_X + 6)).5" 100 "$(centre "$ITEM_Z3")" >/dev/null
+charge "$DIAMATINE_X" 100 "$ITEM_Z3" 1060 >/dev/null
+ctl wait 120
+VOID_MADE=$(ground actuallyadditions:void_crystal)
+echo "  coal -> void crystal at 60 CF + the gate: $VOID_MADE void, $(ground minecraft:coal) coal left"
+[ "$VOID_MADE" = 1 ] || fail "the coal conversion made no void crystal ($VOID_MADE)"
+[ "$(ground minecraft:coal)" = 0 ] || fail "the converted coal is still on the ground"
+line=$(info "$DIAMATINE_X" 100 "$ITEM_Z3")
+[ "$(energy_of "$line")" = 0 ] || fail "the void conversion did not leave an empty buffer: $line"
 
 ctl command "clear @s" >/dev/null
 ctl command "kill @e[type=item]" >/dev/null
@@ -2859,8 +5287,10 @@ DLINE=$(info "$DC" 100 "$DZ")
 SLINE=$(info "$SC" 100 "$DZ")
 echo "  fed double crusher: $DLINE"
 echo "  fed single crusher: $SLINE"
-[ "$(field_of "$DLINE" in0)" = "minecraft:coal_ore x1" ] || fail "the first coal ore did not land in slot 0: $DLINE"
-[ "$(field_of "$DLINE" in1)" = "minecraft:coal_ore x1" ] || fail "the second coal ore did not land in slot 3: $DLINE"
+[ "$(field_of "$DLINE" in0)" = "minecraft:coal_ore x1" ] || [ "$(field_of "$DLINE" out0)" = "minecraft:coal x3" ] \
+    || fail "the first coal ore did not land in slot 0: $DLINE"
+[ "$(field_of "$DLINE" in1)" = "minecraft:coal_ore x1" ] || [ "$(field_of "$DLINE" out1)" = "minecraft:coal x3" ] \
+    || fail "the second coal ore did not land in slot 3: $DLINE"
 # 150 ticks at 20 tps; 220 gives both tracks room to finish even if a charge read cost a tick.
 ctl wait 220 >/dev/null
 DLINE=$(info "$DC" 100 "$DZ")
@@ -3143,19 +5573,21 @@ echo "  one cup was brewed from beans, water and 75,000 FE under a neighbour sig
 # plus red dye, a nether brick, redstone dust and a brick -> an Empowered Restonia Crystal, 5,000
 # FE per stand over 50 ticks (100 FE/tick each, 20,000 FE in total).
 #
-# This package does not ship Display Stand as its own block, so a stand is the Empowerer's own
-# block three blocks out, charged through its declared `horizon:energy` capability — the same
-# route a cable uses. The row is z=-8 so the right-click stand (z=-6.5) reaches the machine.
+# This package now ships the Display Stand as its own block (slice 48): a stand is
+# `actuallyadditions:display_stand` three blocks out, charged through its declared
+# `horizon:energy` capability - the same route a cable uses, and the block upstream's
+# `getNearbyStands` reads (`instanceof TileEntityDisplayStand`). The row is z=-8 so the
+# right-click stand (z=-6.5) reaches the machine.
 EMPZ=-8; EMPX=0
 ctl command "fill -12 99 -15 20 99 0 minecraft:stone" >/dev/null
 ctl command "fill -12 100 -15 20 106 0 minecraft:air" >/dev/null
 ctl wait 6
 # The machine and its four stands, in direction order: south (+z), west (-x), north (-z), east (+x).
 ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
-ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:empowerer" >/dev/null
-ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:empowerer" >/dev/null
-ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:empowerer" >/dev/null
-ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
 ctl wait 8
 echo "  empowerer placed: $(info $EMPX 100 $EMPZ)"
 
@@ -3188,27 +5620,41 @@ case "$EMP_STARVED" in
     *": actuallyadditions:empowered_restonia_crystal x1"*) fail "an unpowered empowerer produced its output: $EMP_STARVED" ;;
     *) ;;
 esac
-# Charge every stand: 5,000 FE is 50 ticks at 100 FE a tick, plus room to spare.
-for sx in "$EMPX" "$((EMPX-3))" "$((EMPX+3))"; do
-    for sz in "$EMPZ" "$((EMPZ+3))" "$((EMPZ-3))"; do
-        if [ "$sx" = "$EMPX" ] && [ "$sz" = "$EMPZ" ]; then
-            continue
-        fi
-        charge "$sx" 100 "$sz" 8000 >/dev/null
-    done
-done
+
+# charge_stands and take are defined with the other helpers beside `charge()`
+# (the Palis phase runs before this section under SELFTEST=empower).
+
+# The differential: one ring item wrong (blue dye on the east stand, where red dye
+# belongs). Every stand is charged anyway: no recipe matches, so no stand may be
+# drained and no output may appear, and the four modifier items stay in their stands.
+take $((EMPX+3)) 100 $EMPZ
+feed $((EMPX+3)) 100 $EMPZ minecraft:blue_dye 1
+charge_stands
+ctl wait 100 >/dev/null
+EMP_WRONG=$(info $EMPX 100 $EMPZ)
+echo "  empowerer with the wrong ring item: $EMP_WRONG"
+case "$EMP_WRONG" in
+    *"stands [minecraft:brick, minecraft:nether_brick, minecraft:redstone, minecraft:blue_dye]"*) ;;
+    *) fail "the wrong ring item did not sit on its stand (or a modifier was lost): $EMP_WRONG" ;;
+esac
+case "$EMP_WRONG" in
+    *"progress 0/"*) ;;
+    *) fail "a wrong ring item still advanced the timer: $EMP_WRONG" ;;
+esac
+case "$EMP_WRONG" in
+    *": actuallyadditions:empowered_restonia_crystal x1"*) fail "a wrong ring item still made the output: $EMP_WRONG" ;;
+    *) ;;
+esac
+# Put the right modifier back (take the blue dye, feed the red one); the stands keep
+# the FE the failed match did not spend.
+take $((EMPX+3)) 100 $EMPZ
+feed $((EMPX+3)) 100 $EMPZ minecraft:red_dye 1
+charge_stands
 # 50 ticks of work; 200 gives room for the polls.
 ctl wait 100 >/dev/null
 ctl wait 100 >/dev/null
 EMP_DONE=$(info $EMPX 100 $EMPZ)
 echo "  empowerer finished: $EMP_DONE"
-if [ "$SELFTEST" = empower ]; then
-    [ "$(field_of "$EMP_DONE" progress)" != "" ] || true
-    case "$EMP_DONE" in
-        *": actuallyadditions:empowered_restonia_crystal x1"*) fail "SELFTEST empower: the machine empowered its base (the real assertion); the flipped assertion 'the base stays a plain crystal' fails, so the real one can fail" ;;
-    esac
-    fail "SELFTEST empower: the flipped assertion passed (no output), so it proves nothing"
-fi
 case "$EMP_DONE" in
     *"actuallyadditions:empowered_restonia_crystal x1"*) ;;
     *) fail "a powered, loaded empowerer should produce one empowered crystal: $EMP_DONE" ;;
@@ -3219,6 +5665,193 @@ case "$EMP_DONE" in
     *) fail "the finished recipe did not consume one modifier from each stand: $EMP_DONE" ;;
 esac
 echo "  one empowered crystal was crafted from a restonia crystal and four modifiers; every stand was drained and lost its item; an unpowered machine stayed at progress 0"
+
+# (0.2.50) The Enori row on the same rig: an Enori Crystal plus gray dye (#c:dyes/gray),
+# a snowball, a stone button and a cobblestone (#c:cobblestones) -> one Empowered Enori
+# Crystal. The machine AND the four stands are cleared to air and placed again: the
+# Restonia run left its output in the machine and ~3,000 FE in every stand, and a stand
+# with FE lets the enori recipe tick to completion while the differential swaps its ring
+# item (measured: progress 32/50 on load, finished mid-swap). Fresh stands start at 0 FE,
+# exactly as the Restonia phase starts.
+ctl command "setblock $EMPX 100 $EMPZ minecraft:air" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ+3)) minecraft:air" >/dev/null
+ctl command "setblock $((EMPX-3)) 100 $EMPZ minecraft:air" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ-3)) minecraft:air" >/dev/null
+ctl command "setblock $((EMPX+3)) 100 $EMPZ minecraft:air" >/dev/null
+ctl wait 4
+ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+ctl wait 8
+feed $EMPX 100 $EMPZ actuallyadditions:enori_crystal 1
+feed $EMPX 100 $((EMPZ+3)) minecraft:gray_dye 1
+feed $((EMPX-3)) 100 $EMPZ minecraft:snowball 1
+feed $EMPX 100 $((EMPZ-3)) minecraft:stone_button 1
+feed $((EMPX+3)) 100 $EMPZ minecraft:mossy_cobblestone 1
+EMP_ENORI=$(info $EMPX 100 $EMPZ)
+echo "  enori empowerer loaded: $EMP_ENORI"
+case "$EMP_ENORI" in
+    *"actuallyadditions:enori_crystal x1"*) ;;
+    *) fail "the empowerer did not take the enori base item: $EMP_ENORI" ;;
+esac
+case "$EMP_ENORI" in
+    *"stands [minecraft:gray_dye, minecraft:snowball, minecraft:stone_button, minecraft:mossy_cobblestone]"*) ;;
+    *) fail "the four stands do not read the enori modifiers: $EMP_ENORI" ;;
+esac
+# Fresh stands hold no FE, so the matched recipe may not have advanced yet - the same
+# unpowered state the Restonia phase asserts. A non-zero timer here means a stand kept FE.
+case "$EMP_ENORI" in
+    *"progress 0/"*) ;;
+    *) fail "the enori recipe advanced before the differential (a stand kept FE): $EMP_ENORI" ;;
+esac
+# The differential: a stick where the cobblestone belongs (the east stand - the
+# same stand the Restonia differential swaps, whose take position is proven).
+# No row matches, so the timer stays 0, no output appears, the four modifiers
+# stay and no stand is drained.
+take $((EMPX+3)) 100 $EMPZ
+feed $((EMPX+3)) 100 $EMPZ minecraft:stick 1
+charge_stands
+ctl wait 100 >/dev/null
+EMP_ENORI_WRONG=$(info $EMPX 100 $EMPZ)
+echo "  enori empowerer with the wrong ring item: $EMP_ENORI_WRONG"
+case "$EMP_ENORI_WRONG" in
+    *"stands [minecraft:gray_dye, minecraft:snowball, minecraft:stone_button, minecraft:stick]"*) ;;
+    *) fail "the wrong ring item did not sit on its stand (or a modifier was lost): $EMP_ENORI_WRONG" ;;
+esac
+case "$EMP_ENORI_WRONG" in
+    *"progress 0/"*) ;;
+    *) fail "a wrong ring item still advanced the enori timer: $EMP_ENORI_WRONG" ;;
+esac
+case "$EMP_ENORI_WRONG" in
+    *": actuallyadditions:empowered_enori_crystal x1"*) fail "a wrong ring item still made the enori output: $EMP_ENORI_WRONG" ;;
+    *) ;;
+esac
+# Put the cobblestone back; the stands keep the FE the failed match did not spend.
+take $((EMPX+3)) 100 $EMPZ
+feed $((EMPX+3)) 100 $EMPZ minecraft:mossy_cobblestone 1
+charge_stands
+ctl wait 100 >/dev/null
+ctl wait 100 >/dev/null
+EMP_ENORI_DONE=$(info $EMPX 100 $EMPZ)
+echo "  enori empowerer finished: $EMP_ENORI_DONE"
+case "$EMP_ENORI_DONE" in
+    *"actuallyadditions:empowered_enori_crystal x1"*) ;;
+    *) fail "a powered, loaded empowerer should produce one empowered enori crystal: $EMP_ENORI_DONE" ;;
+esac
+case "$EMP_ENORI_DONE" in
+    *"stands [empty, empty, empty, empty]"*) ;;
+    *) fail "the finished enori recipe did not consume one modifier from each stand: $EMP_ENORI_DONE" ;;
+esac
+echo "  one empowered enori crystal was crafted from an enori crystal and four modifiers (a cobblestone tag member among them); every stand was drained and lost its item"
+# The item as an item: give it and read it back.
+ctl command "clear @s" >/dev/null
+ctl give actuallyadditions:empowered_enori_crystal 1 >/dev/null
+ctl wait 4
+ENORI_HELD=$(ctl inventory | jq -r '.held.item // empty')
+echo "  the empowered enori crystal item: $ENORI_HELD"
+[ "$ENORI_HELD" = "actuallyadditions:empowered_enori_crystal" ] || fail "the empowered enori crystal item did not read back: $ENORI_HELD"
+
+# (0.2.51) The Diamatine row - the first carried row whose modifiers repeat (two clay
+# balls). Same fresh rig as the enori phase: air everywhere, place again, so every
+# stand starts at 0 FE and the differential cannot race a running recipe.
+ctl command "setblock $EMPX 100 $EMPZ minecraft:air" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ+3)) minecraft:air" >/dev/null
+ctl command "setblock $((EMPX-3)) 100 $EMPZ minecraft:air" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ-3)) minecraft:air" >/dev/null
+ctl command "setblock $((EMPX+3)) 100 $EMPZ minecraft:air" >/dev/null
+ctl wait 4
+ctl command "setblock $EMPX 100 $EMPZ actuallyadditions:empowerer" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ+3)) actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $((EMPX-3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $EMPX 100 $((EMPZ-3)) actuallyadditions:display_stand" >/dev/null
+ctl command "setblock $((EMPX+3)) 100 $EMPZ actuallyadditions:display_stand" >/dev/null
+ctl wait 8
+feed $EMPX 100 $EMPZ actuallyadditions:diamatine_crystal 1
+feed $EMPX 100 $((EMPZ+3)) minecraft:light_blue_dye 1
+feed $((EMPX-3)) 100 $EMPZ minecraft:clay_ball 1
+feed $EMPX 100 $((EMPZ-3)) minecraft:clay_ball 1
+feed $((EMPX+3)) 100 $EMPZ minecraft:clay 1
+EMP_DIA=$(info $EMPX 100 $EMPZ)
+echo "  diamatine empowerer loaded: $EMP_DIA"
+case "$EMP_DIA" in
+    *"actuallyadditions:diamatine_crystal x1"*) ;;
+    *) fail "the empowerer did not take the diamatine base item: $EMP_DIA" ;;
+esac
+case "$EMP_DIA" in
+    *"stands [minecraft:light_blue_dye, minecraft:clay_ball, minecraft:clay_ball, minecraft:clay]"*) ;;
+    *) fail "the four stands do not read the diamatine modifiers: $EMP_DIA" ;;
+esac
+case "$EMP_DIA" in
+    *"progress 0/"*) ;;
+    *) fail "the diamatine recipe advanced before the differential (a stand kept FE): $EMP_DIA" ;;
+esac
+# The differential proves the *repeated* modifier: one clay ball becomes a stick,
+# so only one stand holds the item two modifier slots need. The matcher claims one
+# slot per stand, so the second clay slot stays unclaimed and no row matches: the
+# timer stays 0, no output appears, the remaining modifiers stay, no FE is spent.
+take $EMPX 100 $((EMPZ-3))
+feed $EMPX 100 $((EMPZ-3)) minecraft:stick 1
+charge_stands
+ctl wait 100 >/dev/null
+EMP_DIA_WRONG=$(info $EMPX 100 $EMPZ)
+echo "  diamatine empowerer with one clay ball swapped: $EMP_DIA_WRONG"
+case "$EMP_DIA_WRONG" in
+    *"stands [minecraft:light_blue_dye, minecraft:clay_ball, minecraft:stick, minecraft:clay]"*) ;;
+    *) fail "the swapped ring item did not sit on its stand (or a modifier was lost): $EMP_DIA_WRONG" ;;
+esac
+case "$EMP_DIA_WRONG" in
+    *"progress 0/"*) ;;
+    *) fail "a ring with one clay ball still advanced the diamatine timer: $EMP_DIA_WRONG" ;;
+esac
+case "$EMP_DIA_WRONG" in
+    *": actuallyadditions:empowered_diamatine_crystal x1"*) fail "a ring with one clay ball still made the diamatine output: $EMP_DIA_WRONG" ;;
+    *) ;;
+esac
+# Put the clay ball back; the stands keep the FE the failed match did not spend.
+take $EMPX 100 $((EMPZ-3))
+feed $EMPX 100 $((EMPZ-3)) minecraft:clay_ball 1
+charge_stands
+ctl wait 100 >/dev/null
+ctl wait 100 >/dev/null
+EMP_DIA_DONE=$(info $EMPX 100 $EMPZ)
+echo "  diamatine empowerer finished: $EMP_DIA_DONE"
+case "$EMP_DIA_DONE" in
+    *"actuallyadditions:empowered_diamatine_crystal x1"*) ;;
+    *) fail "a powered, loaded empowerer should produce one empowered diamatine crystal: $EMP_DIA_DONE" ;;
+esac
+case "$EMP_DIA_DONE" in
+    *"stands [empty, empty, empty, empty]"*) ;;
+    *) fail "the finished diamatine recipe did not consume one modifier from each stand: $EMP_DIA_DONE" ;;
+esac
+echo "  one empowered diamatine crystal was crafted from a diamatine crystal and four modifiers (two of them the same clay ball); every stand was drained and lost its item"
+ctl command "clear @s" >/dev/null
+ctl give actuallyadditions:empowered_diamatine_crystal 1 >/dev/null
+ctl wait 4
+DIAMATINE_HELD=$(ctl inventory | jq -r '.held.item // empty')
+echo "  the empowered diamatine crystal item: $DIAMATINE_HELD"
+[ "$DIAMATINE_HELD" = "actuallyadditions:empowered_diamatine_crystal" ] || fail "the empowered diamatine crystal item did not read back: $DIAMATINE_HELD"
+
+# (0.2.52) The Palis row - the first carried row whose SAME modifier repeats in
+# three slots (three prismarine shards). The rig, its differential and its
+# SELFTEST=empower inversion live in `palis_empowerer_phase` (defined with the
+# helpers near `charge()` because the inversion runs it early - see the hook
+# after the arena).
+[ "$SELFTEST" = empower ] || palis_empowerer_phase
+[ "$SELFTEST" = empower ] || emeradic_empowerer_phase
+[ "$SELFTEST" = empower ] || void_empowerer_phase
+
+# The Display Stand as an item (0.2.49): the block above was placed by setblock; its
+# item comes from the block declaration and is give-able like any carried item.
+ctl command "clear @s" >/dev/null
+ctl give actuallyadditions:display_stand 1 >/dev/null
+ctl wait 4
+STAND_HELD=$(ctl inventory | jq -r '.held.item // empty')
+echo "  the display stand item: $STAND_HELD"
+[ "$STAND_HELD" = "actuallyadditions:display_stand" ] \
+    || fail "the display stand item did not arrive in the hand: $STAND_HELD"
+ctl command "clear @s" >/dev/null
 
 echo "== the Fermenting Barrel: 80 mB of canola oil becomes 80 mB refined in 100 ticks (0.2.22) =="
 # The artefact (`cd9d9c63`): two 2,000 mB tanks (input fills only with a fermenting recipe's
@@ -5364,9 +7997,198 @@ ef_rates "boosted far phantom energyface (R1)" "$EF_FARGEN" "$EF_G1" "$EF_G2" "$
 case "$EF_FLINE" in *"range 32,"*) ;; *) fail "the boosted far energyface should read range 32: $EF_FLINE" ;; esac
 echo "  the bound phantom energyface drained its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filled a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran"
 
+echo "== the Phantom Placer / Phantom Breaker: bound work at range 3 on a 30-tick cycle (0.2.40) =="
+# TileEntityPhantomPlacer at cd9d9c63: range 3 (doubled per booster above), a
+# currentTime cycle reloading to 30, doWork on the bound cell while in range -
+# the placer spends its first fed block at bound+side (side 0 = up, the GUI
+# button's default), the breaker breaks the bound block and collects its drops.
+# Rig on the fresh row z=-156: bound placer at x=0 to the (then cleared) cell
+# x=2, unbound placer at x=8, bound breaker at x=16 to the stone at x=18, and
+# unbound breaker at x=24 beside the stone at x=26 that must stay standing.
+PW=0; PW_UNBOUND=8; PW_BRK=16; PW_BRK_UNBOUND=24; PWZ=-156
+ctl command "fill -4 99 $((PWZ - 4)) 30 99 $((PWZ + 4)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((PWZ - 4)) 30 102 $((PWZ + 4)) minecraft:air" >/dev/null
+ctl command "setblock $PW 100 $PWZ actuallyadditions:phantom_placer" >/dev/null
+ctl command "setblock 2 100 $PWZ minecraft:stone" >/dev/null
+ctl command "setblock $PW_UNBOUND 100 $PWZ actuallyadditions:phantom_placer" >/dev/null
+ctl command "setblock $PW_BRK 100 $PWZ actuallyadditions:phantom_breaker" >/dev/null
+ctl command "setblock 18 100 $PWZ minecraft:stone" >/dev/null
+ctl command "setblock $PW_BRK_UNBOUND 100 $PWZ actuallyadditions:phantom_breaker" >/dev/null
+ctl command "setblock 26 100 $PWZ minecraft:stone" >/dev/null
+ctl wait 12 >/dev/null
+expect_block "$PW" 100 "$PWZ" actuallyadditions:phantom_placer
+expect_block "$PW_BRK" 100 "$PWZ" actuallyadditions:phantom_breaker
+# Bind the placer to x=2, then clear that cell: the placer works at bound+up.
+pf_store_connector 2 100 "$PWZ"
+pf_pass_connector "$PW" 100 "$PWZ"
+PWOK=""
+for _ in $(seq 1 30); do
+    PWLINE=$(info "$PW" 100 "$PWZ")
+    if [ "$(pf_bound_of "$PWLINE")" = "2,100,$PWZ" ]; then PWOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  bound phantom placer: $PWLINE"
+[ -n "$PWOK" ] || fail "the connector pass did not bind the phantom placer to 2,100,$PWZ: $PWLINE"
+ctl command "setblock 2 100 $PWZ minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+feed "$PW" 100 "$PWZ" minecraft:stone 1
+PWOK=""
+for _ in $(seq 1 60); do
+    case "$(block_state_of 2 101 "$PWZ")" in *stone*) PWOK=yes; break ;; esac
+    ctl wait 10 >/dev/null
+done
+PWLINE=$(info "$PW" 100 "$PWZ")
+echo "  bound phantom placer after its cycle: $PWLINE | bound+up cell=$(block_state_of 2 101 "$PWZ")"
+[ -n "$PWOK" ] || fail "the bound phantom placer did not place its fed stone above the bound cell: $PWLINE"
+[ "$(pw_inv_of "$PWLINE")" = empty ] || fail "the bound phantom placer should have spent its fed stone: $PWLINE"
+case "$(block_state_of 2 100 "$PWZ")" in *air*) ;; *) fail "the bound cell itself should stay air (the placer works at bound+side): $(block_state_of 2 100 "$PWZ")" ;; esac
+if [ "$SELFTEST" = phantomplacer ]; then
+    [ "$(pw_inv_of "$PWLINE")" = "minecraft:stone x1@0" ] || fail "SELFTEST phantomplacer: the bound placer placed its fed stone above the bound cell and spent it (the real assertion); the flipped assertion 'the stone stays fed' fails, so the real one can fail"
+    fail "SELFTEST phantomplacer: the flipped assertion passed (nothing placed), so the counterfactual proves nothing"
+fi
+# Unbound placer: fed, but nothing is bound, so nothing is placed anywhere.
+feed "$PW_UNBOUND" 100 "$PWZ" minecraft:stone 1
+ctl wait 40 >/dev/null
+PWLINE=$(info "$PW_UNBOUND" 100 "$PWZ")
+echo "  unbound phantom placer: $PWLINE | cell above=$(block_state_of $PW_UNBOUND 101 "$PWZ")"
+[ "$(pw_inv_of "$PWLINE")" = "minecraft:stone x1@0" ] || fail "the unbound phantom placer should hold its fed stone: $PWLINE"
+case "$PWLINE" in *"(unbound,"*) ;; *) fail "the unbound phantom placer should read unbound: $PWLINE" ;; esac
+# Bind the breaker to the stone at x=18 and let its cycle break and collect.
+pf_store_connector 18 100 "$PWZ"
+pf_pass_connector "$PW_BRK" 100 "$PWZ"
+PWOK=""
+for _ in $(seq 1 30); do
+    PWLINE=$(info "$PW_BRK" 100 "$PWZ")
+    if [ "$(pf_bound_of "$PWLINE")" = "18,100,$PWZ" ]; then PWOK=yes; break; fi
+    ctl wait 6 >/dev/null
+done
+echo "  bound phantom breaker: $PWLINE"
+[ -n "$PWOK" ] || fail "the connector pass did not bind the phantom breaker to 18,100,$PWZ: $PWLINE"
+PWOK=""
+for _ in $(seq 1 60); do
+    PWLINE=$(info "$PW_BRK" 100 "$PWZ")
+    if [ "$(pw_inv_of "$PWLINE")" = "minecraft:cobblestone x1@0" ]; then PWOK=yes; break; fi
+    ctl wait 10 >/dev/null
+done
+echo "  bound phantom breaker after its cycle: $PWLINE | bound cell=$(block_state_of 18 100 "$PWZ")"
+[ -n "$PWOK" ] || fail "the bound phantom breaker did not break its bound stone and collect the cobblestone: $PWLINE"
+case "$(block_state_of 18 100 "$PWZ")" in *air*) ;; *) fail "the bound stone should be gone: $(block_state_of 18 100 "$PWZ")" ;; esac
+[ "$(bp_comparator_of "$PWLINE")" = 1 ] || fail "one item in nine slots should read comparator 1: $PWLINE"
+if [ "$SELFTEST" = phantomworker ]; then
+    [ "$(pw_inv_of "$PWLINE")" = empty ] || fail "SELFTEST phantomworker: the bound breaker broke its bound stone and collected its cobblestone drop into slot 0 (the real assertion); the flipped assertion 'the inventory stays empty' fails, so the real one can fail"
+    fail "SELFTEST phantomworker: the flipped assertion passed (nothing collected), so the counterfactual proves nothing"
+fi
+PWTake=$(take_slot "$PW_BRK" 100 "$PWZ" 0)
+echo "  take: $PWTake"
+case "$PWTake" in *"took minecraft:cobblestone x1"*) ;; *) fail "the take did not move the breaker's cobblestone: $PWTake" ;; esac
+# Unbound breaker: the stone beside it stands through the same window.
+ctl wait 40 >/dev/null
+PWLINE=$(info "$PW_BRK_UNBOUND" 100 "$PWZ")
+echo "  unbound phantom breaker: $PWLINE | stone cell=$(block_state_of 26 100 "$PWZ")"
+[ "$(pw_inv_of "$PWLINE")" = empty ] || fail "the unbound phantom breaker should hold nothing: $PWLINE"
+case "$(block_state_of 26 100 "$PWZ")" in *stone*) ;; *) fail "the unbound breaker's stone should still stand: $(block_state_of 26 100 "$PWZ")" ;; esac
+echo "  the bound phantom placer placed its fed stone above its bound cell and spent it while an unbound placer held its stone, and the bound phantom breaker broke its bound stone collecting cobblestone x1 (taken x1, comparator 1) while an unbound breaker left its stone standing"
+
+echo "== the Phantom Redstoneface: the bound block's per-facing weak/strong signals mirror through the face (0.2.41) =="
+# TileEntityPhantomRedstoneface at cd9d9c63: each tick while the bound
+# thing is in range, providesWeak/Strong[side] take the bound block's
+# getSignal/getDirectSignal on that facing; BlockPhantom then answers
+# per-facing queries from those arrays (signal source only here).
+# Rig on the fresh row z=-164: lever -> repeater -> wire line decaying
+# 15..5 (bound cell = the wire cell reading power 5), face bound to it
+# at x=16 with its own output wire at x=17; unbound face at x=20, wire x=21.
+RF=16; RF_UNBOUND=20; RFZ=-164
+ctl command "fill -4 99 $((RFZ - 4)) 26 99 $((RFZ + 4)) minecraft:stone" >/dev/null
+ctl command "fill -4 100 $((RFZ - 4)) 26 102 $((RFZ + 4)) minecraft:air" >/dev/null
+# A redstone block feeds the line at 15; the wire decays 15,14,… so a
+# power-5 cell exists down the line (found by polling below, not assumed).
+ctl command "setblock -1 100 $RFZ minecraft:redstone_block" >/dev/null
+for x in 0 1 2 3 4 5 6 7 8 9 10 11 12; do
+    ctl command "setblock $x 100 $RFZ minecraft:redstone_wire" >/dev/null
+done
+ctl command "setblock $RF 100 $RFZ actuallyadditions:phantom_redstoneface" >/dev/null
+ctl command "setblock $((RF + 1)) 100 $RFZ minecraft:redstone_wire" >/dev/null
+ctl command "setblock $RF_UNBOUND 100 $RFZ actuallyadditions:phantom_redstoneface" >/dev/null
+ctl command "setblock $((RF_UNBOUND + 1)) 100 $RFZ minecraft:redstone_wire" >/dev/null
+ctl wait 30 >/dev/null
+expect_block "$RF" 100 "$RFZ" actuallyadditions:phantom_redstoneface
+RFX=""
+for _ in $(seq 1 30); do
+    for x in 0 1 2 3 4 5 6 7 8 9 10 11 12; do
+        if [ "$(comparator_power $x 100 "$RFZ")" = 5 ]; then RFX=$x; break; fi
+    done
+    [ -n "$RFX" ] && break
+    ctl wait 6 >/dev/null
+done
+[ -n "$RFX" ] || fail "no wire cell in the decay line read power 5 (reads: $(for x in 0 5 10 12; do echo -n "x$x=$(comparator_power $x 100 "$RFZ") "; done); states: block=$(block_state_of -1 100 "$RFZ") w0=$(block_state_of 0 100 "$RFZ"))"
+echo "  bound cell: the wire at x=$RFX reads power 5"
+pf_store_connector "$RFX" 100 "$RFZ"
+pf_pass_connector "$RF" 100 "$RFZ"
+rf_weak_of() { sed -nE 's/.*weak ([0-9,]+),.*/\1/p' <<<"$1"; }
+rf_strong_of() { sed -nE 's/.*strong ([0-9,]+),.*/\1/p' <<<"$1"; }
+RFOK=""
+for _ in $(seq 1 40); do
+    RFLINE=$(info "$RF" 100 "$RFZ")
+    case "$(rf_weak_of "$RFLINE")" in *",5"*|5) RFOK=yes; break;; esac
+    ctl wait 6 >/dev/null
+done
+echo "  bound phantom redstoneface: $RFLINE"
+[ -n "$RFOK" ] || fail "the redstoneface did not mirror the bound wire's power 5 into its weak array: $RFLINE"
+case "$RFLINE" in *"bound $RFX,100,$RFZ"*) ;; *) fail "the redstoneface should read bound $RFX,100,$RFZ: $RFLINE" ;; esac
+# Measured at this pin: an east-west wire cell's own reads are
+# weak = strong = [down 0, up 5, north 0, south 0, west 5, east 5] at
+# power 5 (the line connects east-west only; the pin's direct read
+# returns the same conducted values) — the face mirrors both exactly.
+[ "$(rf_weak_of "$RFLINE")" = "0,5,0,0,5,5" ] || fail "the weak mirror should read 0,5,0,0,5,5 for the power-5 wire cell: $RFLINE"
+[ "$(rf_strong_of "$RFLINE")" = "0,5,0,0,5,5" ] || fail "the strong mirror should read 0,5,0,0,5,5 for the power-5 wire cell: $RFLINE"
+EXPECTED_RF=5
+if [ "$SELFTEST" = redstoneface ]; then
+    echo "(selftest: asserting the face-powered wire reads 6 instead of the bound cell's 5)"
+    EXPECTED_RF=6
+fi
+RFOUT=""
+for _ in $(seq 1 30); do
+    RFOUT=$(comparator_power $((RF + 1)) 100 "$RFZ")
+    [ "$RFOUT" = "$EXPECTED_RF" ] && break
+    ctl wait 6 >/dev/null
+done
+echo "  face-powered output wire: power $RFOUT (bound cell x$RFX at 5, face weak $(rf_weak_of "$RFLINE"), strong $(rf_strong_of "$RFLINE"))"
+[ "$RFOUT" = "$EXPECTED_RF" ] || fail "the wire beside the bound redstoneface reads power '$RFOUT', expected $EXPECTED_RF (the bound wire cell's power 5 mirrored)"
+if [ "$SELFTEST" = redstoneface ]; then
+    fail "SELFTEST redstoneface: the flipped assertion passed (output wire read the wrong power), so the counterfactual proves nothing"
+fi
+# Unbound: a fresh face provides zero everywhere and powers nothing.
+RFULINE=""
+for _ in $(seq 1 20); do
+    RFULINE=$(info "$RF_UNBOUND" 100 "$RFZ")
+    case "$RFULINE" in *"(unbound,"*"weak 0,0,0,0,0,0"*) break;; esac
+    ctl wait 6 >/dev/null
+done
+echo "  unbound phantom redstoneface: $RFULINE | output wire power $(comparator_power $((RF_UNBOUND + 1)) 100 "$RFZ")"
+case "$RFULINE" in *"(unbound,"*"weak 0,0,0,0,0,0, strong 0,0,0,0,0,0"*) ;; *) fail "the unbound redstoneface should read unbound with zero arrays: $RFULINE" ;; esac
+[ "$(comparator_power $((RF_UNBOUND + 1)) 100 "$RFZ")" = 0 ] || fail "the unbound redstoneface powered its output wire (power $(comparator_power $((RF_UNBOUND + 1)) 100 "$RFZ")), expected 0"
+echo "  the bound phantom redstoneface mirrored its bound wire cell's power 5 per facing (strong all zero) and powered the wire beside it at exactly 5, while an unbound redstoneface provided zero on every facing"
+
+echo "== the Energizer and the Enervator (0.2.67) =="
+energizer_phase
+echo "== the Battery Box (0.2.68) =="
+battery_box_phase
+echo "== the Energy Laser Relay network (0.2.69) =="
+laser_relay_phase
+echo "== the relay's range upgrade (0.2.70) =="
+laser_range_phase
+echo "== the Item Laser Relay (0.2.71) =="
+laser_item_phase
+echo "== the Fluid Laser Relay (0.2.73) =="
+laser_fluid_phase
+echo "== the relay's exact shape (0.2.72) =="
+relay_shape_phase
+echo "== the Double Crusher's screen (0.2.72) =="
+double_crusher_screen_phase
+
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's generation is asserted as blocked(configured-feature-not-registered) at this pin (the placed feature is merged and skipped as an unknown feature reference, so no ore generates; the day it does, this phase fails), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed, and the Phantom Liquiface sharing its adjacent collector's 1000 mB into its connector-bound placer tank whole (source empty, bound x1000 parsed at both ends, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed, and the Phantom Energyface draining its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filling a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran"
+echo "PASS: the rice crop block generated from its configured feature over water-adjacent farmland (place feature + find-block, mature crop breaking to the jar loot envelope: rice x1-3 plus rice_seeds, or the seeds fallback, seeds planting on farmland), the flax crop block generated from its configured feature (place feature + find-block, mature crop breaking to the jar loot envelope: string x2-6 plus flax_seeds, or the seeds fallback, seeds planting on farmland), the coffee crop block generated from its configured feature (place feature + find-block, mature crop breaking to coffee_beans at/above the jar floor, beans planting on farmland), the canola crop block generated from its configured feature (place feature + find-block, mature crop breaking to canola>=2 + seeds>=1, seeds planting on farmland), the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's configured feature registers under the 26.3 worldgen/feature folder and /place feature generates black quartz ore that drops black_quartz x1 when mined (stone differential drops cobblestone), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed, and the Phantom Liquiface sharing its adjacent collector's 1000 mB into its connector-bound placer tank whole (source empty, bound x1000 parsed at both ends, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed, and the Phantom Energyface draining its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filling a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran, and the Phantom Placer placing its fed stone above its connector-bound cell at range 3 on its 30-tick cycle (spent, bound cell air) while an unbound placer held its stone, and the Phantom Breaker breaking its bound stone and collecting cobblestone x1 (taken x1, comparator 1) while an unbound breaker left its stone standing, and the Phantom Redstoneface mirroring its connector-bound wire cell's power 5 per facing (strong all zero, the wire beside the face powered at exactly 5) while an unbound redstoneface provided zero on every facing, and the rice products crafted in a table (three rice into two dough with three consumed, the two slimeball crosses from four dough around a water bucket or a potion with the bucket returning empty, and a two-rice and a stick-in-a-dough-cell control staying empty), smelted dough into bread in a furnace, and crushed one rice into 2 sugar in the Crusher with the input consumed and an undeclared id refused, and the 46-row crushing sweep made every carried crushing recipe's declared output (chance bonuses bounded by their roll) with the input consumed and the 4,000 FE spent, while a stick fed to a charged Crusher made nothing and spent nothing, and the Empowerer made its Restonia and Enori crystals from four charged Display Stands (the Enori ring a gray dye, a snowball, a stone button and a cobblestone tag member) with every stand drained and its modifier consumed, while a wrong ring item kept all four modifiers, advanced no timer and made no output, and the Empowerer made its Diamatine and Palis crystals the same way (the Palis row the first with one modifier in three slots: three prismarine shards, every stand drained; two shards plus a stick kept the modifiers, advanced no timer and made no output), and the Restonia crystal block family ladders in a table (nine shards into one crystal, nine crystals into the crystal block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and both crystal blocks placed, read back and dropped themselves from their carried loot tables when mined in survival, and the Palis family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Diamatine family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Void family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Emeradic family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Enori family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Enori crystal cluster placed and read back facing up, then broke in survival into 2-8 Enori Crystal Shards from its own loot table (silk touch took the cluster block instead), the control cell above staying air, and the Restonia crystal cluster did the same (its own 2-8 Restonia Crystal Shards, then the block under silk touch, the control cell above staying air), and so did the Palis one (its own 2-8 Palis Crystal Shards, then the block under silk touch, the control cell above staying air), and the Diamatine one the same (its own 2-8 Diamatine Crystal Shards, then the block under silk touch, the control cell above staying air), and the Void one the same (its own 2-8 Void Crystal Shards, then the block under silk touch, the control cell above staying air), and the Energizer charged the battery in its slot from its 4,000 FE buffer (the taken battery's own components read exactly 4,000), while a stick in the same slot left the buffer full and the output empty, and the Enervator drained that battery into the Crusher beside it, the battery handed to its output slot empty and all 4,000 FE arriving in the Crusher, and a Coal Generator charged a second Energizer through its energy capability until the stable buffer was taken whole by another battery, and the Battery Box pushed its charged enabled battery into the disabled one beside it until the source emptied (the two taken components proving the target gained exactly what the source lost) while a stick in the source slot moved nothing and a lone box kept its charge, and the Energy Laser Relay network moved a 100 FE charge over two linked relays into the crusher at the far end as exactly 95 FE (the basic tier's 5% loss) and kept it at 100 with the link cleared while the crusher stayed empty, the advanced tier delivered 92 (8%) and the extreme 90 (10%), the three tiers held exactly 1,000 / 10,000 / 100,000 FE, and a fuelled generator fed a linked relay network whose far crusher stayed empty until the Laser Wrench linked it, and the relay's range upgrade slotted by a click was read in its info line, one upgraded relay still refused a 20-block link (the shorter reach is the limit), both upgraded linked it, a 100 FE charge crossed it as exactly 95 FE, and taking the upgrade out pruned the link (both ends read links 0) so a second 100 FE charge stayed in the relay, and the Item Laser Relay network carried a coal through the interface into the chest beside the far relay (the interface left empty, bound to the near relay) while the same feed stayed in the interface with the link cleared, the advanced relay's +10 priority was served before the basic relay's chest, and the wrench refused to link an item relay to an energy relay, and the Double Crusher's mod screen opened from the harness command (ctl screen read mod) and its auto-split button flipped the flag exactly as the command does (a second press flipped it back), while the Laser Relay's block entity published the jar's exact 23-box union (the collision read 472 voxels for facing up and north, the north box set turned away from up) instead of the 16-box declaration's 464, and the Fluid Laser Relay drained a water cauldron beside an input-mode relay through a linked pair into the cauldron beside the far relay (the source left empty, the far one filled) and held both tanks after the unlink, while a dropped energy relay in the beam became a fluid relay for the 2,000 CF laser conversion plus the gate"

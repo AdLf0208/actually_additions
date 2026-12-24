@@ -1,5 +1,51 @@
 # Validation
 
+**0.2.72 (2026-12-23, pin `c666da0`)** - slice 72: the Laser Relay's exact shape from its block
+entity and the Double Crusher's own screen. The hosted workflow on
+`test/github-actions-actuallyadditions` ran the whole ladder (GitHub-hosted `ubuntu-24.04`, run
+`51374814003`, the push-triggered `test-pipeline`).
+
+| Check | Command | Result |
+|---|---|---|
+| rules (red, hosted) | run `51364855333`, `unit.log` | the four new tests at `todo!()`, `278 passed; 4 failed`, fmt `EXIT:0`, e2e skipped by `needs: ladder` |
+| tests (hosted) | run `51374814003`, `unit.log` | **282 passed, 0 failed**, `EXIT:0` |
+| clippy / fmt (hosted) | `clippy.log`, `fmt.log` | `EXIT:0` both, 0 warnings |
+| package x2 (hosted) | `package-manifest.txt` | **807,227 B**, `BUILD_CMP=identical`, sha256 `ba9360032df830eb79e7cce58b89b2ea89711c41d625089694a609b723a50491` |
+| check / fits (hosted) | `package-check.log`, `package-fits.log` | `CHECK_EXIT=0`, `FITS_EXIT=0` (`c666da0  made for`) |
+| e2e (hosted) | `e2e-human.log` | `PASS` + `EXIT:0` - the relay collision 472 voxels for facing up and north, the Double Crusher screen read as `mod` with its button, the button toggling auto-split on and back off |
+| inverted SELFTEST (hosted) | `e2e-selftest-1.log` | `FAIL: SELFTEST flipped: the placed machine kept 3120 FE, not 0 (selftest, must fail)` + `EXIT:1` |
+| shots | `ports/_shared/evidence/actuallyadditions/shots-51374814003/` | 23 frames read-open against the parsed assertions, verdict in `VISUAL-VERDICT.txt`, PNGs deleted |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1** (package matches the tree, 282 tests, clippy 0 warnings, skills gate PASS) |
+
+Migration notes for the pin: the port needed `facing: None` on its container/buffer literals,
+`PlacementSource` instead of the flat `yaw`/`pitch`, `JavaString` reads, the `use_animation`
+`&dyn Host` signature, and the carried crop loot tables' `minecraft:block_state_property` ->
+`minecraft:match_block` rename (26.3's registry refuses the old id).
+
+<!-- 2026-12-23: this file was overwritten during slice 72 and restored from the surviving copies.
+     The sections 0.2.20-0.2.52 are lost; the per-slice record for those versions is in notes.md
+     (the slice sections and their hosted-run tables). The 0.2.53 section below is the fragment
+     that survives, and everything from 0.2.19 down is the copy in the author repository main. -->
+
+**0.2.53 (2026-12-18, pin `7ec3f5b`)** - slice 52: the Empowerer's **Emeradic** chain. The hosted
+workflow on `test/github-actions-actuallyadditions` ran the whole ladder (GitHub-hosted
+`ubuntu-24.04`, run `50225944112`, dispatched with `selftest_name=empower`). The artefact
+(`bd1826f1` jar) gives `laser/crystalize_emeradic_crystal` (`#c:gems/emerald` -> the crystal at
+100 CF) and `empowering/emeradic` (base crystal; `#c:dyes/lime`, short grass,
+`#minecraft:saplings`, `#c:slimeballs`; 5,000 FE per stand, 50 ticks).
+
+| Check | Command | Result |
+|---|---|---|
+| content rule (red) | `python3 tools/check_empowerer_chain.py` against the 0.2.52 tree | **15 failure(s)**, exit 1 - `evidence/actuallyadditions-emeradic/check-chain-red.log` |
+| content rule (green) | after `tools/assemble_content.py` | `ok empowerer chain data: …`, exit 0; 636 -> 649 carried files |
+| recipe keys | `python3 tools/check_recipe_keys.py` | `28 recipe(s), 66 craftable, 0 blocked, 0 failure(s)` |
+| rules (red, hosted) | run `50192443536` (row absent, test present) | `the_emeradic_empowering_row_mixes_plain_items_and_tags ... FAILED`, `243 passed; 1 failed`, `EXIT:101`, fmt `EXIT:0` - `run-50192443536/unit.log` |
+| tests (hosted) | run `50225944112`, `unit.log` | **244 passed, 0 failed**, `EXIT:0` |
+| clippy / fmt (hosted) | `clippy.log`, `fmt.log` | `EXIT:0` both, 0 warnings |
+| package x2 (hosted) | `package-manifest.txt` | **628,751 B**, `BUILD_CMP=identical`, sha256 `8766479fd28e3f4e2e65f27e70a821a8c72837365cd5fbea79cd5175591021bb` |
+| check / fits (hosted) | `package-check.log`, `package-fits.log` | `CHECK_EXIT=0`, `FITS_EXIT=0` (`7ec3f5b  made for`) |
+| gate | `python3 ports/tools/verify-sdk-package.py actuallyadditions` | **1/1** (package matches the tree, 244 tests, clippy 0 warnings, skills gate PASS) |
+
 **0.2.19 (2026-11-25, pin `0a875da`)** — slice 18: the **Coffee Machine**. Cargo steps were
 forwarded to the remote runner (`REMOTE_HOST` defaults to `deepseek@192.168.1.115`, hostname
 `AdLf-PC`; no `BUILD_LOCAL=1` for the cargo steps); the launcher build ran in a local slot because

@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:palis_crystal"
+  ],
+  "result": {
+    "count": 9,
+    "id": "actuallyadditions:palis_crystal_shard"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

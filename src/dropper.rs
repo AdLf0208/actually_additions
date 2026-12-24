@@ -83,6 +83,7 @@ pub fn dropper_container() -> ModContainer {
         inputs: (0..SLOTS).collect(),
         outputs: all,
         menu: None,
+        facing: None,
     }
 }
 
@@ -329,7 +330,7 @@ impl BlockPart for DropperPart {
         if block != DROPPER {
             return None;
         }
-        let facing = crate::runtime::facing_for_placement(event.context.yaw, event.context.pitch);
+        let facing = crate::support::placement_facing(event.context);
         Some(Some(level.block_state_id(&format!(
             "{block}[facing={}]",
             facing.name()

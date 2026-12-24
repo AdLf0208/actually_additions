@@ -1,0 +1,11 @@
+{
+  "category": "food",
+  "cookingtime": 200,
+  "experience": 0.35,
+  "ingredient": "actuallyadditions:rice_dough",
+  "result": {
+    "count": 1,
+    "id": "minecraft:bread"
+  },
+  "type": "minecraft:smelting"
+}

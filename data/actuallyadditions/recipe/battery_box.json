@@ -1,0 +1,13 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:energizer",
+    "actuallyadditions:enervator",
+    "actuallyadditions:basic_coil"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:battery_box"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

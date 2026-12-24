@@ -28,16 +28,21 @@
 //! | `world-lifecycle` (v1) | [`Mod::world_lifecycle`] (drop the recipe cache, the push queue and the comparator mirror) |
 //! | comparator output (hook 64) | `BlockPart::has_analog_output` + `BlockPart::analog_output` on the three machines, mirroring the artefact's formulas from their saved buffers |
 use mod_api::{
-    self, BlockDropsEvent, CanEatEvent, Flow, Hooks, Host, HostSide, LevelHost, LevelTickPostEvent,
-    LivingEntityUseItemFinishEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RightClickBlockEvent, RunModCommandEvent, ServerHost, WorldLifecycleEvent,
+    self, BlockDropsEvent, CanEatEvent, ClientHost, ClientTickPreEvent, CraftingRecipeChoiceEvent,
+    Flow, Hooks, Host, HostSide, LevelHost, LevelTickPostEvent, LivingEntityUseItemFinishEvent,
+    LoopContext, RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
+    RunModCommandEvent, ScreenClosingEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenRenderPostEvent, ServerHost, WorldLifecycleEvent,
 };
 
 pub mod barrel;
+pub mod batterybox;
 pub mod breakerplacer;
+pub mod charger;
 pub mod coffee;
 pub mod collector;
 pub mod digger;
+pub mod displaystand;
 pub mod dropper;
 pub mod empowerer;
 pub mod energyface;
@@ -45,13 +50,16 @@ pub mod farmer;
 pub mod feeder;
 pub mod fluid;
 pub mod iteminterface;
+pub mod laserrelay;
 pub mod lavafactory;
 pub mod liquiface;
 pub mod longbreaker;
 pub mod oil;
 pub mod phantomface;
+pub mod phantomworker;
 pub mod playerinterface;
 pub mod press;
+pub mod redstoneface;
 pub mod runtime;
 pub mod support;
 pub mod xp;
@@ -74,6 +82,10 @@ impl Hooks for Mod {
         // Slice 19 (0.2.20): the Empowerer — one base slot, no buffer of its own, and the four
         // display stands three blocks out that pay 100 FE each per tick.
         empowerer::declare(registrar);
+        // Slice 48 (0.2.49): the Display Stand itself — one slot, a 80,000 FE buffer
+        // (1,000 in) and the click that fills or empties it. It is the stand the
+        // Empowerer reads three blocks out.
+        displaystand::declare(registrar);
         // Slice 20 (0.2.22): the Fermenting Barrel — two 2,000 mB tanks (fill input, drain
         // output), no slots, no FE buffer, and the `actuallyadditions:fermenting` recipe type.
         barrel::declare(registrar);
@@ -151,6 +163,39 @@ impl Hooks for Mod {
         // buffer at their stored/6 share) while in boosted range, holding
         // while unbound, out-of-range or handler-less.
         energyface::declare(registrar);
+        // Slice 38 (0.2.40): the Phantom Placer / Phantom Breaker — nine slots
+        // each, no FE buffer; the Phantom Connector binds them to a cell within
+        // their boosted range 3, and the 30-tick cycle (or one pulse per rising
+        // edge after the torch toggle) places the fed block beside the bound
+        // cell at the placer's side, or breaks the bound block and collects it.
+        phantomworker::declare(registrar);
+        // Slice 41 (0.2.41): the Phantom Redstoneface — zero slots; the
+        // Phantom Connector binds it to any block and the tick mirrors
+        // that block's per-facing weak/strong signals (at pin 7ec3f5b's
+        // level_signal read) into the face's own per-facing answers.
+        redstoneface::declare(registrar);
+        // Slice 67 (0.2.67): the Energizer and the Enervator — two slots each, a
+        // 50,000 FE block buffer (Energizer 1,000 in / none out; Enervator none in /
+        // 1,000 out), and the battery's own item energy capability.
+        charger::declare(registrar);
+        // Slice 68 (0.2.68): the Battery Box — one slot holding a battery; the block's
+        // energy capability is the battery's own 200,000 FE / 1,000 a call buffer, and
+        // a charged, enabled battery pushes into the disabled ones around it.
+        batterybox::declare(registrar);
+        // Slice 69 (0.2.69): the Energy Laser Relay network — the three tiers, each an
+        // insert-only buffer, linked by the Laser Wrench and moving FE along the network
+        // at the level tick's end with the tier's cap and loss.
+        laserrelay::declare(registrar);
+    }
+
+    /// The components this package registers before content loads: the battery's
+    /// stored FE (the item energy capability's payload).
+    fn component_types(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut mod_api::ComponentTypesEvent<'_>,
+    ) {
+        charger::declare_component(event.types);
     }
 
     /// `/actuallyadditions info <pos>`: the harness readout (there is no GUI in this slice).
@@ -168,12 +213,42 @@ impl Hooks for Mod {
     }
 
     /// After a level's tick: the generators queued by their own tick push FE into the crushers
-    /// beside them. A block entity is out of the world during its own tick.
+    /// beside them. A block entity is out of the world during its own tick. On the server, a
+    /// press on the Double Crusher's screen button is applied through the command's own flag
+    /// flip (0.2.72).
     fn level_tick_post(&self, host: HostSide<'_>, event: &mut LevelTickPostEvent) {
         let HostSide::Server(host) = host else {
             return;
         };
         support::on_level_tick_post(host, event.level);
+        support::apply_screen_action(host);
+    }
+
+    /// A client tick: a screen the `screen` command asked for opens here, because
+    /// `mod_screen_open` is a client call and the command runs on the server (0.2.72).
+    fn client_tick_pre(&self, client: &mut dyn ClientHost, _event: &mut ClientTickPreEvent) {
+        support::client_tick_post(client);
+    }
+
+    /// The Double Crusher's own screen draws itself: a mod screen has no stock drawing, so
+    /// the panel and the auto-split button are all here (0.2.72).
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        support::screen_render(host, event);
+    }
+
+    /// A press over the mod screen: on the auto-split button it flips the shown flag, records
+    /// the machine for the server tick and consumes the press (0.2.72).
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
+        support::screen_press(host, event)
+    }
+
+    /// The mod screen closed: its state is dropped.
+    fn screen_closing(&self, host: &dyn ClientHost, _event: &mut ScreenClosingEvent<'_>) {
+        support::screen_closed(host);
     }
 
     /// A world opened or closed: the recipe table and the push queue belong to that world.
@@ -185,6 +260,7 @@ impl Hooks for Mod {
         oil::reset_recipes();
         support::clear_push_queue();
         support::clear_analog_cache();
+        redstoneface::clear_signal_cache();
     }
 
     /// A use ran its time: a drunk coffee cup applies the effects it carries and takes one
@@ -204,6 +280,16 @@ impl Hooks for Mod {
     fn can_eat(&self, host: &dyn Host, event: &mut CanEatEvent<'_>) -> Option<bool> {
         let stack = event.stack?;
         (stack.item().id(host) == coffee::COFFEE_CUP).then_some(true)
+    }
+
+    /// A grid matched more than one crafting recipe: the jar's shaped rice paper diagonal wins
+    /// over its shapeless rice dough, which the first-match rule shadowed (0.2.48).
+    fn crafting_recipe_choice(
+        &self,
+        _context: &dyn LoopContext,
+        event: &mut CraftingRecipeChoiceEvent<'_>,
+    ) {
+        event.choice = runtime::chosen_recipe(event.recipes, event.choice);
     }
 
     /// A right click anywhere: a held Phantom Connector stores the clicked block on its

@@ -1,0 +1,17 @@
+{
+  "category": "misc",
+  "key": {
+    "C": "actuallyadditions:advanced_coil",
+    "S": "actuallyadditions:enori_crystal"
+  },
+  "pattern": [
+    "C  ",
+    " S ",
+    "  S"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:laser_wrench"
+  },
+  "type": "minecraft:crafting_shaped"
+}

@@ -50,12 +50,56 @@ Generator recipe at all. The phases:
      and craft one machine each now that the breaker/placer blocks ship; a stick
      in the middle leaves the result empty. They were uncarried while those
      blocks did not ship (slice 23's recorded remainder).
+  N  (0.2.47) the rice products: `actuallyadditions:rice_dough` unlocks and a
+     shapeless 3 x rice crafts 2 dough (three rice consumed); two rice is the
+     control (the count is checked, not just the item).
+  O  (0.2.47) the two rice slimeball crosses (` R / RBR / R`, B a water bucket or
+     a potion) unlock and craft one `rice_slimeball` from four dough; the water
+     bucket comes back as one empty bucket (vanilla's crafting remainder), the
+     potion is consumed; a stick in a dough cell leaves the result empty.
+  P  (0.2.48) `actuallyadditions:rice_paper` unlocks and the jar's diagonal
+     (`R  `/` R `/`  R`) crafts 3 paper from 3 rice (all three consumed); rice
+     off the diagonal is the control (the pattern is checked, not just the item).
+  R  (0.2.49) `actuallyadditions:advanced_coil` unlocks and 8 gold nuggets around
+     a Basic Coil craft 1 (all consumed); a stick in the ring is the control.
+  S  (0.2.49) the three machine recipes that named the Empowerer-chain items as
+     their missing keys unlock and craft: the Canola Press (`CEC/CXC/CAC`), the
+     Double Crusher (`SAS/CIC/SAS`) and the Powered Furnace (`EXC/FIF/CXE`), every
+     ingredient consumed; a stick in the press's enori cell is the control.
+  Q  (0.2.48) `actuallyadditions:rice_seeds` unlocks and a shapeless one rice
+     crafts 1 `rice_seeds` (the rice consumed); a stick in its grid is the control.
+     The crafted seeds are left in the inventory for `tools/e2e.sh` to plant.
+  T  (0.2.55) the Restonia crystal block family: the six compress/decompress
+     recipes unlock; nine shards craft one crystal, nine crystals one block, a
+     block decompresses to nine crystals (both blocks) and a crystal to nine
+     shards, every ingredient consumed and the grid empty; the controls are
+     eight shards (one item short) and a stick in the ninth shard cell.
+   U  (0.2.56) the Palis crystal block family: the same six-recipe ladder over
+      `palis_crystal`, every ingredient consumed; the same two controls.
+   V  (0.2.57) the Diamatine crystal block family: the same six-recipe ladder
+      over `diamatine_crystal`, every ingredient consumed; the same two controls.
+   W  (0.2.58) the Void crystal block family: the same six-recipe ladder over
+      `void_crystal`, every ingredient consumed; the same two controls.
+   X  (0.2.59) the Emeradic crystal block family: the same six-recipe ladder
+      over `emeradic_crystal`, every ingredient consumed; the same two controls.
+   Y  (0.2.60) the Enori crystal block family: the same six-recipe ladder
+      over `enori_crystal`, every ingredient consumed; the same two controls.
+   Z  (0.2.67) the Energizer, the Enervator and the single battery: each
+      recipe unlocks and crafts one machine (or one battery) from its nine
+      keys, every ingredient consumed; a stick in the energizer's casing cell
+      and one in the battery's coil cell are the controls. Runs before Q, which
+      stays last (it leaves its seeds in the inventory for tools/e2e.sh).
 
 `--negative` is the counterfactual: it asserts the *pre-0.2.4* state (the Coal
 Generator's recipe is not unlocked) and therefore must fail on this package,
-proving phase A can fail.
+proving phase A can fail. `--selftest-ricepaper` is the 0.2.48 inversion: it
+asserts the diagonal made no paper and therefore must fail too.
+`--selftest-restonia` is the 0.2.55 inversion: it asserts the nine shards made
+no crystal and therefore must fail too. `--selftest-palis` is the same
+inversion for 0.2.56, and `--selftest-diamatine` for 0.2.57, and `--selftest-void`
+for 0.2.58, and `--selftest-emeradic` for 0.2.59, and `--selftest-enori` for 0.2.60.
 
-    python3 tools/craft_check.py SOCK CTL X Y Z [--negative]
+    python3 tools/craft_check.py SOCK CTL X Y Z [--negative] [--selftest-ricepaper] [--selftest-restonia] [--selftest-palis] [--selftest-diamatine] [--selftest-void] [--selftest-emeradic] [--selftest-enori]
 """
 import json
 import subprocess
@@ -89,12 +133,28 @@ ROD_CELLS = [GRID["tm"], GRID["ml"], GRID["mr"], GRID["bm"]]
 # The Atomic Reconstructor (0.2.6), `IRI / RCR / IRI`: `I` = `#c:ingots/iron` in
 # the corners, `R` = `#c:dusts/redstone` in the edge middles, `C` = the casing.
 REDSTONE_CELLS = ROD_CELLS
+# The Restonia crystal block family (0.2.55): the jar's 9-to-1 ladder. Every
+# shaped leg fills the whole grid with one item; every decompress leg is
+# shapeless. The eight-cell list is the pattern one item short.
+NINE_CELLS = [GRID[k] for k in ("tl", "tm", "tr", "ml", "mm", "mr", "bl", "bm", "br")]
+EIGHT_CELLS = [cell for cell in NINE_CELLS if cell != CENTRE]
 
 
 def main() -> int:
     argv = sys.argv[1:]
     negative = "--negative" in argv
-    argv = [a for a in argv if a != "--negative"]
+    # The rice-paper inversion lives here because the paper assertion does: the
+    # e2e passes it only under SELFTEST=ricepaper.
+    selftest_ricepaper = "--selftest-ricepaper" in argv
+    # The Restonia block family's inversion lives here for the same reason: the
+    # compress assertion does (SELFTEST=restonia); the Palis family's is U.
+    selftest_restonia = "--selftest-restonia" in argv
+    selftest_palis = "--selftest-palis" in argv
+    selftest_diamatine = "--selftest-diamatine" in argv
+    selftest_void = "--selftest-void" in argv
+    selftest_emeradic = "--selftest-emeradic" in argv
+    selftest_enori = "--selftest-enori" in argv
+    argv = [a for a in argv if a not in ("--negative", "--selftest-ricepaper", "--selftest-restonia", "--selftest-palis", "--selftest-diamatine", "--selftest-void", "--selftest-emeradic", "--selftest-enori")]
     if len(argv) != 5:
         raise SystemExit(__doc__)
     sock, ctl, x, y, z = argv
@@ -242,22 +302,23 @@ def main() -> int:
             wait(1)
 
     def craft(label, ingredients, placements, left: dict[str, int],
-              result_item: str = "actuallyadditions:coal_generator") -> None:
+              result_item: str = "actuallyadditions:coal_generator",
+              result_count: int = 1, expect_grid_empty: bool = True) -> None:
         setup(ingredients)
         for item, cells in placements:
             place(item, cells)
         got = result()
         say(f"  {label}: result {json.dumps(got)}")
-        if not got or got.get("item") != result_item or got.get("count") != 1:
+        if not got or got.get("item") != result_item or got.get("count") != result_count:
             grid = [s for s in slots() if 100 <= s["slot"] <= 108]
-            failures.append(f"{label}: expected 1 {result_item}, got {got} "
+            failures.append(f"{label}: expected {result_count} {result_item}, got {got} "
                             f"(grid {json.dumps(grid)})")
             return
         run("click-slot", str(RESULT), "shift")
         wait(5)
         say(f"  {label}: inventory after the craft "
             f"{json.dumps({k: count(k) for k in left})}")
-        if not grid_empty():
+        if expect_grid_empty and not grid_empty():
             failures.append(f"{label}: the grid still holds ingredients after the craft")
         for item, want in left.items():
             got_count = count(item)
@@ -280,6 +341,553 @@ def main() -> int:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
+
+    # T (0.2.55): the Restonia crystal block family - the jar's 9-to-1 ladder
+    # (nine shards -> one crystal -> one block, and each block back to nine).
+    shard = "actuallyadditions:restonia_crystal_shard"
+    crystal = "actuallyadditions:restonia_crystal"
+    block = "actuallyadditions:restonia_crystal_block"
+    empowered = "actuallyadditions:empowered_restonia_crystal"
+    empowered_block = "actuallyadditions:empowered_restonia_crystal_block"
+    if selftest_restonia:
+        # The inverted assertion: the compress leg "makes nothing". It passes
+        # only on a package without the recipe, so this run must fail.
+        setup([(shard, 9)])
+        place(shard, NINE_CELLS)
+        got = result()
+        say(f"  SELFTEST restonia: nine shards -> {json.dumps(got)}")
+        if got is not None:
+            raise SystemExit(
+                f"FAIL: SELFTEST restonia: nine shards made {got.get('item')} x{got.get('count')} "
+                "(the real assertion); the flipped assertion 'the grid stays empty' fails, so "
+                "the real one can fail (selftest: must fail)"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST restonia: the flipped assertion passed (no crystal), so it proves nothing"
+        )
+    for recipe_id in (
+        "actuallyadditions:compress/restonia_crystal",
+        "actuallyadditions:compress/restonia_crystal_block",
+        "actuallyadditions:compress/empowered_restonia_crystal_block",
+        "actuallyadditions:decompress/restonia_crystal",
+        "actuallyadditions:decompress/restonia_crystal_shard",
+        "actuallyadditions:decompress/empowered_restonia_crystal",
+    ):
+        unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+    craft(
+        "restonia crystal (9 shards -> 1 crystal)",
+        [(shard, 9)],
+        [(shard, NINE_CELLS)],
+        {shard: 0, crystal: 1},
+        result_item=crystal,
+    )
+    empty_control(
+        "control: eight shards (the pattern is one item short)",
+        [(shard, 8)],
+        [(shard, EIGHT_CELLS)],
+    )
+    empty_control(
+        "control: a stick in the ninth shard cell (the pattern is item-checked)",
+        [(shard, 8), ("minecraft:stick", 1)],
+        [(shard, EIGHT_CELLS), ("minecraft:stick", [CENTRE])],
+    )
+    craft(
+        "restonia crystal block (9 crystals -> 1 block)",
+        [(crystal, 9)],
+        [(crystal, NINE_CELLS)],
+        {crystal: 0, block: 1},
+        result_item=block,
+    )
+    craft(
+        "restonia block decompress (1 block -> 9 crystals)",
+        [(block, 1)],
+        [(block, [GRID["mm"]])],
+        {block: 0, crystal: 9},
+        result_item=crystal,
+        result_count=9,
+    )
+    craft(
+        "empowered restonia crystal block (9 empowered crystals -> 1 block)",
+        [(empowered, 9)],
+        [(empowered, NINE_CELLS)],
+        {empowered: 0, empowered_block: 1},
+        result_item=empowered_block,
+    )
+    craft(
+        "empowered restonia block decompress (1 block -> 9 empowered crystals)",
+        [(empowered_block, 1)],
+        [(empowered_block, [GRID["mm"]])],
+        {empowered_block: 0, empowered: 9},
+        result_item=empowered,
+        result_count=9,
+    )
+    craft(
+        "restonia shard decompress (1 crystal -> 9 shards)",
+        [(crystal, 1)],
+        [(crystal, [GRID["mm"]])],
+        {crystal: 0, shard: 9},
+        result_item=shard,
+        result_count=9,
+    )
+
+    # U (0.2.56): the Palis crystal block family - the same jar ladder over
+    # palis_crystal. The Restonia row proves the rule; this row proves the data.
+    palis_shard = "actuallyadditions:palis_crystal_shard"
+    palis_crystal = "actuallyadditions:palis_crystal"
+    palis_block = "actuallyadditions:palis_crystal_block"
+    palis_empowered = "actuallyadditions:empowered_palis_crystal"
+    palis_empowered_block = "actuallyadditions:empowered_palis_crystal_block"
+    if selftest_palis:
+        # The inverted assertion: the compress leg "makes nothing". It passes
+        # only on a package without the recipe, so this run must fail.
+        setup([(palis_shard, 9)])
+        place(palis_shard, NINE_CELLS)
+        got = result()
+        say(f"  SELFTEST palis: nine shards -> {json.dumps(got)}")
+        if got is not None:
+            raise SystemExit(
+                f"FAIL: SELFTEST palis: nine shards made {got.get('item')} x{got.get('count')} "
+                "(the real assertion); the flipped assertion 'the grid stays empty' fails, so "
+                "the real one can fail (selftest: must fail)"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST palis: the flipped assertion passed (no crystal), so it proves nothing"
+        )
+    for recipe_id in (
+        "actuallyadditions:compress/palis_crystal",
+        "actuallyadditions:compress/palis_crystal_block",
+        "actuallyadditions:compress/empowered_palis_crystal_block",
+        "actuallyadditions:decompress/palis_crystal",
+        "actuallyadditions:decompress/palis_crystal_shard",
+        "actuallyadditions:decompress/empowered_palis_crystal",
+    ):
+        unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+    craft(
+        "palis crystal (9 shards -> 1 crystal)",
+        [(palis_shard, 9)],
+        [(palis_shard, NINE_CELLS)],
+        {palis_shard: 0, palis_crystal: 1},
+        result_item=palis_crystal,
+    )
+    empty_control(
+        "control: eight palis shards (the pattern is one item short)",
+        [(palis_shard, 8)],
+        [(palis_shard, EIGHT_CELLS)],
+    )
+    empty_control(
+        "control: a stick in the ninth palis shard cell (the pattern is item-checked)",
+        [(palis_shard, 8), ("minecraft:stick", 1)],
+        [(palis_shard, EIGHT_CELLS), ("minecraft:stick", [CENTRE])],
+    )
+    craft(
+        "palis crystal block (9 crystals -> 1 block)",
+        [(palis_crystal, 9)],
+        [(palis_crystal, NINE_CELLS)],
+        {palis_crystal: 0, palis_block: 1},
+        result_item=palis_block,
+    )
+    craft(
+        "palis block decompress (1 block -> 9 crystals)",
+        [(palis_block, 1)],
+        [(palis_block, [GRID["mm"]])],
+        {palis_block: 0, palis_crystal: 9},
+        result_item=palis_crystal,
+        result_count=9,
+    )
+    craft(
+        "empowered palis crystal block (9 empowered crystals -> 1 block)",
+        [(palis_empowered, 9)],
+        [(palis_empowered, NINE_CELLS)],
+        {palis_empowered: 0, palis_empowered_block: 1},
+        result_item=palis_empowered_block,
+    )
+    craft(
+        "empowered palis block decompress (1 block -> 9 empowered crystals)",
+        [(palis_empowered_block, 1)],
+        [(palis_empowered_block, [GRID["mm"]])],
+        {palis_empowered_block: 0, palis_empowered: 9},
+        result_item=palis_empowered,
+        result_count=9,
+    )
+    craft(
+        "palis shard decompress (1 crystal -> 9 shards)",
+        [(palis_crystal, 1)],
+        [(palis_crystal, [GRID["mm"]])],
+        {palis_crystal: 0, palis_shard: 9},
+        result_item=palis_shard,
+        result_count=9,
+    )
+
+    # V (0.2.57): the Diamatine crystal block family - the same jar ladder over
+    # diamatine_crystal. The Restonia row proves the rule; this row proves the data.
+    diamatine_shard = "actuallyadditions:diamatine_crystal_shard"
+    diamatine_crystal = "actuallyadditions:diamatine_crystal"
+    diamatine_block = "actuallyadditions:diamatine_crystal_block"
+    diamatine_empowered = "actuallyadditions:empowered_diamatine_crystal"
+    diamatine_empowered_block = "actuallyadditions:empowered_diamatine_crystal_block"
+    if selftest_diamatine:
+        # The inverted assertion: the compress leg "makes nothing". It passes
+        # only on a package without the recipe, so this run must fail.
+        setup([(diamatine_shard, 9)])
+        place(diamatine_shard, NINE_CELLS)
+        got = result()
+        say(f"  SELFTEST diamatine: nine shards -> {json.dumps(got)}")
+        if got is not None:
+            raise SystemExit(
+                f"FAIL: SELFTEST diamatine: nine shards made {got.get('item')} x{got.get('count')} "
+                "(the real assertion); the flipped assertion 'the grid stays empty' fails, so "
+                "the real one can fail (selftest: must fail)"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST diamatine: the flipped assertion passed (no crystal), so it proves nothing"
+        )
+    for recipe_id in (
+        "actuallyadditions:compress/diamatine_crystal",
+        "actuallyadditions:compress/diamatine_crystal_block",
+        "actuallyadditions:compress/empowered_diamatine_crystal_block",
+        "actuallyadditions:decompress/diamatine_crystal",
+        "actuallyadditions:decompress/diamatine_crystal_shard",
+        "actuallyadditions:decompress/empowered_diamatine_crystal",
+    ):
+        unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+    craft(
+        "diamatine crystal (9 shards -> 1 crystal)",
+        [(diamatine_shard, 9)],
+        [(diamatine_shard, NINE_CELLS)],
+        {diamatine_shard: 0, diamatine_crystal: 1},
+        result_item=diamatine_crystal,
+    )
+    empty_control(
+        "control: eight diamatine shards (the pattern is one item short)",
+        [(diamatine_shard, 8)],
+        [(diamatine_shard, EIGHT_CELLS)],
+    )
+    empty_control(
+        "control: a stick in the ninth diamatine shard cell (the pattern is item-checked)",
+        [(diamatine_shard, 8), ("minecraft:stick", 1)],
+        [(diamatine_shard, EIGHT_CELLS), ("minecraft:stick", [CENTRE])],
+    )
+    craft(
+        "diamatine crystal block (9 crystals -> 1 block)",
+        [(diamatine_crystal, 9)],
+        [(diamatine_crystal, NINE_CELLS)],
+        {diamatine_crystal: 0, diamatine_block: 1},
+        result_item=diamatine_block,
+    )
+    craft(
+        "diamatine block decompress (1 block -> 9 crystals)",
+        [(diamatine_block, 1)],
+        [(diamatine_block, [GRID["mm"]])],
+        {diamatine_block: 0, diamatine_crystal: 9},
+        result_item=diamatine_crystal,
+        result_count=9,
+    )
+    craft(
+        "empowered diamatine crystal block (9 empowered crystals -> 1 block)",
+        [(diamatine_empowered, 9)],
+        [(diamatine_empowered, NINE_CELLS)],
+        {diamatine_empowered: 0, diamatine_empowered_block: 1},
+        result_item=diamatine_empowered_block,
+    )
+    craft(
+        "empowered diamatine block decompress (1 block -> 9 empowered crystals)",
+        [(diamatine_empowered_block, 1)],
+        [(diamatine_empowered_block, [GRID["mm"]])],
+        {diamatine_empowered_block: 0, diamatine_empowered: 9},
+        result_item=diamatine_empowered,
+        result_count=9,
+    )
+    craft(
+        "diamatine shard decompress (1 crystal -> 9 shards)",
+        [(diamatine_crystal, 1)],
+        [(diamatine_crystal, [GRID["mm"]])],
+        {diamatine_crystal: 0, diamatine_shard: 9},
+        result_item=diamatine_shard,
+        result_count=9,
+    )
+
+    # W (0.2.58): the Void crystal block family - the same jar ladder over
+    # void_crystal. The Restonia row proves the rule; this row proves the data.
+    void_shard = "actuallyadditions:void_crystal_shard"
+    void_crystal = "actuallyadditions:void_crystal"
+    void_block = "actuallyadditions:void_crystal_block"
+    void_empowered = "actuallyadditions:empowered_void_crystal"
+    void_empowered_block = "actuallyadditions:empowered_void_crystal_block"
+    if selftest_void:
+        # The inverted assertion: the compress leg "makes nothing". It passes
+        # only on a package without the recipe, so this run must fail.
+        setup([(void_shard, 9)])
+        place(void_shard, NINE_CELLS)
+        got = result()
+        say(f"  SELFTEST void: nine shards -> {json.dumps(got)}")
+        if got is not None:
+            raise SystemExit(
+                f"FAIL: SELFTEST void: nine shards made {got.get('item')} x{got.get('count')} "
+                "(the real assertion); the flipped assertion 'the grid stays empty' fails, so "
+                "the real one can fail (selftest: must fail)"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST void: the flipped assertion passed (no crystal), so it proves nothing"
+        )
+    for recipe_id in (
+        "actuallyadditions:compress/void_crystal",
+        "actuallyadditions:compress/void_crystal_block",
+        "actuallyadditions:compress/empowered_void_crystal_block",
+        "actuallyadditions:decompress/void_crystal",
+        "actuallyadditions:decompress/void_crystal_shard",
+        "actuallyadditions:decompress/empowered_void_crystal",
+    ):
+        unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+    craft(
+        "void crystal (9 shards -> 1 crystal)",
+        [(void_shard, 9)],
+        [(void_shard, NINE_CELLS)],
+        {void_shard: 0, void_crystal: 1},
+        result_item=void_crystal,
+    )
+    empty_control(
+        "control: eight void shards (the pattern is one item short)",
+        [(void_shard, 8)],
+        [(void_shard, EIGHT_CELLS)],
+    )
+    empty_control(
+        "control: a stick in the ninth void shard cell (the pattern is item-checked)",
+        [(void_shard, 8), ("minecraft:stick", 1)],
+        [(void_shard, EIGHT_CELLS), ("minecraft:stick", [CENTRE])],
+    )
+    craft(
+        "void crystal block (9 crystals -> 1 block)",
+        [(void_crystal, 9)],
+        [(void_crystal, NINE_CELLS)],
+        {void_crystal: 0, void_block: 1},
+        result_item=void_block,
+    )
+    craft(
+        "void block decompress (1 block -> 9 crystals)",
+        [(void_block, 1)],
+        [(void_block, [GRID["mm"]])],
+        {void_block: 0, void_crystal: 9},
+        result_item=void_crystal,
+        result_count=9,
+    )
+    craft(
+        "empowered void crystal block (9 empowered crystals -> 1 block)",
+        [(void_empowered, 9)],
+        [(void_empowered, NINE_CELLS)],
+        {void_empowered: 0, void_empowered_block: 1},
+        result_item=void_empowered_block,
+    )
+    craft(
+        "empowered void block decompress (1 block -> 9 empowered crystals)",
+        [(void_empowered_block, 1)],
+        [(void_empowered_block, [GRID["mm"]])],
+        {void_empowered_block: 0, void_empowered: 9},
+        result_item=void_empowered,
+        result_count=9,
+    )
+    craft(
+        "void shard decompress (1 crystal -> 9 shards)",
+        [(void_crystal, 1)],
+        [(void_crystal, [GRID["mm"]])],
+        {void_crystal: 0, void_shard: 9},
+        result_item=void_shard,
+        result_count=9,
+    )
+
+    # X (0.2.59): the Emeradic crystal block family - the same jar ladder over
+    # emeradic_crystal. The Restonia row proves the rule; this row proves the data.
+    emeradic_shard = "actuallyadditions:emeradic_crystal_shard"
+    emeradic_crystal = "actuallyadditions:emeradic_crystal"
+    emeradic_block = "actuallyadditions:emeradic_crystal_block"
+    emeradic_empowered = "actuallyadditions:empowered_emeradic_crystal"
+    emeradic_empowered_block = "actuallyadditions:empowered_emeradic_crystal_block"
+    if selftest_emeradic:
+        # The inverted assertion: the compress leg "makes nothing". It passes
+        # only on a package without the recipe, so this run must fail.
+        setup([(emeradic_shard, 9)])
+        place(emeradic_shard, NINE_CELLS)
+        got = result()
+        say(f"  SELFTEST emeradic: nine shards -> {json.dumps(got)}")
+        if got is not None:
+            raise SystemExit(
+                f"FAIL: SELFTEST emeradic: nine shards made {got.get('item')} x{got.get('count')} "
+                "(the real assertion); the flipped assertion 'the grid stays empty' fails, so "
+                "the real one can fail (selftest: must fail)"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST emeradic: the flipped assertion passed (no crystal), so it proves nothing"
+        )
+    for recipe_id in (
+        "actuallyadditions:compress/emeradic_crystal",
+        "actuallyadditions:compress/emeradic_crystal_block",
+        "actuallyadditions:compress/empowered_emeradic_crystal_block",
+        "actuallyadditions:decompress/emeradic_crystal",
+        "actuallyadditions:decompress/emeradic_crystal_shard",
+        "actuallyadditions:decompress/empowered_emeradic_crystal",
+    ):
+        unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+    craft(
+        "emeradic crystal (9 shards -> 1 crystal)",
+        [(emeradic_shard, 9)],
+        [(emeradic_shard, NINE_CELLS)],
+        {emeradic_shard: 0, emeradic_crystal: 1},
+        result_item=emeradic_crystal,
+    )
+    empty_control(
+        "control: eight emeradic shards (the pattern is one item short)",
+        [(emeradic_shard, 8)],
+        [(emeradic_shard, EIGHT_CELLS)],
+    )
+    empty_control(
+        "control: a stick in the ninth emeradic shard cell (the pattern is item-checked)",
+        [(emeradic_shard, 8), ("minecraft:stick", 1)],
+        [(emeradic_shard, EIGHT_CELLS), ("minecraft:stick", [CENTRE])],
+    )
+    craft(
+        "emeradic crystal block (9 crystals -> 1 block)",
+        [(emeradic_crystal, 9)],
+        [(emeradic_crystal, NINE_CELLS)],
+        {emeradic_crystal: 0, emeradic_block: 1},
+        result_item=emeradic_block,
+    )
+    craft(
+        "emeradic block decompress (1 block -> 9 crystals)",
+        [(emeradic_block, 1)],
+        [(emeradic_block, [GRID["mm"]])],
+        {emeradic_block: 0, emeradic_crystal: 9},
+        result_item=emeradic_crystal,
+        result_count=9,
+    )
+    craft(
+        "empowered emeradic crystal block (9 empowered crystals -> 1 block)",
+        [(emeradic_empowered, 9)],
+        [(emeradic_empowered, NINE_CELLS)],
+        {emeradic_empowered: 0, emeradic_empowered_block: 1},
+        result_item=emeradic_empowered_block,
+    )
+    craft(
+        "empowered emeradic block decompress (1 block -> 9 empowered crystals)",
+        [(emeradic_empowered_block, 1)],
+        [(emeradic_empowered_block, [GRID["mm"]])],
+        {emeradic_empowered_block: 0, emeradic_empowered: 9},
+        result_item=emeradic_empowered,
+        result_count=9,
+    )
+    craft(
+        "emeradic shard decompress (1 crystal -> 9 shards)",
+        [(emeradic_crystal, 1)],
+        [(emeradic_crystal, [GRID["mm"]])],
+        {emeradic_crystal: 0, emeradic_shard: 9},
+        result_item=emeradic_shard,
+        result_count=9,
+    )
+
+    # Y (0.2.60): the Enori crystal block family - the same jar ladder over
+    # enori_crystal, the sixth and last family. The Restonia row proves the
+    # rule; this row proves the data.
+    enori_shard = "actuallyadditions:enori_crystal_shard"
+    enori_crystal = "actuallyadditions:enori_crystal"
+    enori_block = "actuallyadditions:enori_crystal_block"
+    enori_empowered = "actuallyadditions:empowered_enori_crystal"
+    enori_empowered_block = "actuallyadditions:empowered_enori_crystal_block"
+    if selftest_enori:
+        # The inverted assertion: the compress leg "makes nothing". It passes
+        # only on a package without the recipe, so this run must fail.
+        setup([(enori_shard, 9)])
+        place(enori_shard, NINE_CELLS)
+        got = result()
+        say(f"  SELFTEST enori: nine shards -> {json.dumps(got)}")
+        if got is not None:
+            raise SystemExit(
+                f"FAIL: SELFTEST enori: nine shards made {got.get('item')} x{got.get('count')} "
+                "(the real assertion); the flipped assertion 'the grid stays empty' fails, so "
+                "the real one can fail (selftest: must fail)"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST enori: the flipped assertion passed (no crystal), so it proves nothing"
+        )
+    for recipe_id in (
+        "actuallyadditions:compress/enori_crystal",
+        "actuallyadditions:compress/enori_crystal_block",
+        "actuallyadditions:compress/empowered_enori_crystal_block",
+        "actuallyadditions:decompress/enori_crystal",
+        "actuallyadditions:decompress/enori_crystal_shard",
+        "actuallyadditions:decompress/empowered_enori_crystal",
+    ):
+        unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+    craft(
+        "enori crystal (9 shards -> 1 crystal)",
+        [(enori_shard, 9)],
+        [(enori_shard, NINE_CELLS)],
+        {enori_shard: 0, enori_crystal: 1},
+        result_item=enori_crystal,
+    )
+    empty_control(
+        "control: eight enori shards (the pattern is one item short)",
+        [(enori_shard, 8)],
+        [(enori_shard, EIGHT_CELLS)],
+    )
+    empty_control(
+        "control: a stick in the ninth enori shard cell (the pattern is item-checked)",
+        [(enori_shard, 8), ("minecraft:stick", 1)],
+        [(enori_shard, EIGHT_CELLS), ("minecraft:stick", [CENTRE])],
+    )
+    craft(
+        "enori crystal block (9 crystals -> 1 block)",
+        [(enori_crystal, 9)],
+        [(enori_crystal, NINE_CELLS)],
+        {enori_crystal: 0, enori_block: 1},
+        result_item=enori_block,
+    )
+    craft(
+        "enori block decompress (1 block -> 9 crystals)",
+        [(enori_block, 1)],
+        [(enori_block, [GRID["mm"]])],
+        {enori_block: 0, enori_crystal: 9},
+        result_item=enori_crystal,
+        result_count=9,
+    )
+    craft(
+        "empowered enori crystal block (9 empowered crystals -> 1 block)",
+        [(enori_empowered, 9)],
+        [(enori_empowered, NINE_CELLS)],
+        {enori_empowered: 0, enori_empowered_block: 1},
+        result_item=enori_empowered_block,
+    )
+    craft(
+        "empowered enori block decompress (1 block -> 9 empowered crystals)",
+        [(enori_empowered_block, 1)],
+        [(enori_empowered_block, [GRID["mm"]])],
+        {enori_empowered_block: 0, enori_empowered: 9},
+        result_item=enori_empowered,
+        result_count=9,
+    )
+    craft(
+        "enori shard decompress (1 crystal -> 9 shards)",
+        [(enori_crystal, 1)],
+        [(enori_crystal, [GRID["mm"]])],
+        {enori_crystal: 0, enori_shard: 9},
+        result_item=enori_shard,
+        result_count=9,
+    )
 
     # A: the deliverable craft.
     craft(
@@ -547,6 +1155,476 @@ def main() -> int:
             result_item=fluid_id,
         )
 
+    # N (0.2.47): the rice products. The jar's rice_dough is a shapeless 3 rice -> 2 dough;
+    # two rice is the control that proves the count is checked, not just the item.
+    dough_unlock = run("command", "recipe give @s actuallyadditions:rice_dough")
+    say(f"  recipe give actuallyadditions:rice_dough -> {json.dumps(dough_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(dough_unlock.get("chat", [])):
+        failures.append("actuallyadditions:rice_dough is not in the recipe book")
+    # Off the diagonal: the diagonal is paper's (the shaped recipe wins there),
+    # and dough is shapeless, so an L proves it just as well.
+    craft(
+        "rice dough (3 rice, shapeless)",
+        [("actuallyadditions:rice", 6)],
+        [("actuallyadditions:rice", [GRID["tl"], GRID["tm"], GRID["ml"]])],
+        {"actuallyadditions:rice": 3, "actuallyadditions:rice_dough": 2},
+        result_item="actuallyadditions:rice_dough",
+        result_count=2,
+    )
+    empty_control(
+        "control: two rice in the dough grid (the recipe wants three)",
+        [("actuallyadditions:rice", 4)],
+        [("actuallyadditions:rice", [GRID["tl"], GRID["br"]])],
+    )
+
+    # O (0.2.47): the two slimeball crosses, 4 dough around a water bucket or a potion. The
+    # water bucket is the remainder case: it must come back as an empty bucket (vanilla's
+    # crafting remainder), so the bucket is counted in the inventory AND in the grid.
+    def bucket_total() -> int:
+        n = count("minecraft:bucket")
+        for slot in slots():
+            if 100 <= slot["slot"] <= 108 and slot.get("item") == "minecraft:bucket":
+                n += slot.get("count", 0)
+        return n
+
+    for recipe_id, filler in (("actuallyadditions:rice_slime", "minecraft:water_bucket"),
+                              ("actuallyadditions:rice_slime_potion", "minecraft:potion")):
+        slime_unlock = run("command", f"recipe give @s {recipe_id}")
+        say(f"  recipe give {recipe_id} -> {json.dumps(slime_unlock)}")
+        if "Unlocked 1 recipe" not in " ".join(slime_unlock.get("chat", [])):
+            failures.append(f"{recipe_id} is not in the recipe book")
+        craft(
+            f"rice slimeball ({recipe_id.rsplit(':', 1)[-1]}, 4 dough + {filler})",
+            [("actuallyadditions:rice_dough", 6), (filler, 2)],
+            [
+                ("actuallyadditions:rice_dough", [GRID["tm"], GRID["ml"], GRID["mr"], GRID["bm"]]),
+                (filler, [CENTRE]),
+            ],
+            {
+                "actuallyadditions:rice_dough": 2,
+                filler: 1,
+                "actuallyadditions:rice_slimeball": 1,
+            },
+            result_item="actuallyadditions:rice_slimeball",
+            expect_grid_empty=False,
+        )
+        if filler == "minecraft:water_bucket":
+            buckets = bucket_total()
+            say(f"  the water bucket's remainder: {buckets} empty bucket(s) back")
+            if buckets != 1:
+                failures.append(f"the water bucket did not come back as one empty bucket ({buckets})")
+    empty_control(
+        "control: a stick where one rice dough goes in the slime cross",
+        [("actuallyadditions:rice_dough", 6), ("minecraft:water_bucket", 2),
+         ("minecraft:stick", 2)],
+        [
+            ("actuallyadditions:rice_dough", [GRID["tm"], GRID["ml"], GRID["mr"]]),
+            ("minecraft:stick", [GRID["bm"]]),
+            ("minecraft:water_bucket", [CENTRE]),
+        ],
+    )
+
+    # P (0.2.48): the jar's rice_paper, `R  `/` R `/`  R` -> 3 paper. Rice off the
+    # diagonal is the control: the pattern is checked, not just the rice item.
+    paper_unlock = run("command", "recipe give @s actuallyadditions:rice_paper")
+    say(f"  recipe give actuallyadditions:rice_paper -> {json.dumps(paper_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(paper_unlock.get("chat", [])):
+        failures.append("actuallyadditions:rice_paper is not in the recipe book")
+    craft(
+        "rice paper (3 rice on the diagonal)",
+        [("actuallyadditions:rice", 6)],
+        [("actuallyadditions:rice", [GRID["tl"], GRID["mm"], GRID["br"]])],
+        {"actuallyadditions:rice": 3, "minecraft:paper": 3},
+        result_item="minecraft:paper",
+        result_count=3,
+    )
+    if selftest_ricepaper:
+        made = count("minecraft:paper")
+        if made:
+            raise SystemExit(
+                f"FAIL: SELFTEST ricepaper: the table made {made} paper from 3 rice (the real "
+                "assertion); the flipped assertion 'it makes none' fails, so the real one can fail"
+            )
+        raise SystemExit(
+            "FAIL: SELFTEST ricepaper: the flipped assertion passed (no paper made), so it proves nothing"
+        )
+    # The dough recipe is shapeless, so off-diagonal rice still matches it: the
+    # control proves the paper preference is the diagonal's pattern, not a
+    # blanket override of the rice recipes.
+    craft(
+        "control: rice off the diagonal still makes dough",
+        [("actuallyadditions:rice", 5)],
+        [("actuallyadditions:rice", [GRID["tl"], GRID["tm"], GRID["br"]])],
+        {"actuallyadditions:rice": 2, "actuallyadditions:rice_dough": 2},
+        result_item="actuallyadditions:rice_dough",
+        result_count=2,
+    )
+
+    # R (0.2.49): the Advanced Coil, 8 gold nuggets around a Basic Coil - with the
+    # Enori Crystal one of the two Empowerer-chain keys three machine recipes
+    # named as missing. The stick control proves the ring is item-checked.
+    coil_unlock = run("command", "recipe give @s actuallyadditions:advanced_coil")
+    say(f"  recipe give actuallyadditions:advanced_coil -> {json.dumps(coil_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(coil_unlock.get("chat", [])):
+        failures.append("actuallyadditions:advanced_coil is not in the recipe book")
+    craft(
+        "advanced coil (8 gold nuggets + 1 basic coil)",
+        [("minecraft:gold_nugget", 8), ("actuallyadditions:basic_coil", 1)],
+        [
+            ("minecraft:gold_nugget", [GRID["tl"], GRID["tm"], GRID["tr"], GRID["ml"],
+                                       GRID["mr"], GRID["bl"], GRID["bm"], GRID["br"]]),
+            ("actuallyadditions:basic_coil", [GRID["mm"]]),
+        ],
+        {"minecraft:gold_nugget": 0, "actuallyadditions:basic_coil": 0,
+         "actuallyadditions:advanced_coil": 1},
+        result_item="actuallyadditions:advanced_coil",
+    )
+    empty_control(
+        "control: a stick where a gold nugget goes in the coil ring",
+        [("minecraft:gold_nugget", 8), ("actuallyadditions:basic_coil", 1),
+         ("minecraft:stick", 1)],
+        [
+            ("minecraft:gold_nugget", [GRID["tl"], GRID["tm"], GRID["tr"], GRID["ml"],
+                                       GRID["mr"], GRID["bl"], GRID["bm"]]),
+            ("minecraft:stick", [GRID["br"]]),
+            ("actuallyadditions:basic_coil", [GRID["mm"]]),
+        ],
+    )
+
+    # S (0.2.49): the three machine recipes that named the two chain items as
+    # their missing keys are now carried and craft. Each grid is the jar's.
+    press_unlock = run("command", "recipe give @s actuallyadditions:canola_press")
+    say(f"  recipe give actuallyadditions:canola_press -> {json.dumps(press_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(press_unlock.get("chat", [])):
+        failures.append("actuallyadditions:canola_press is not in the recipe book")
+    craft(
+        "canola press (CEC/CXC/CAC)",
+        [("minecraft:cobblestone", 6), ("actuallyadditions:enori_crystal", 1),
+         ("actuallyadditions:canola", 1), ("actuallyadditions:advanced_coil", 1)],
+        [
+            ("minecraft:cobblestone", [GRID["tl"], GRID["tr"], GRID["ml"], GRID["mr"],
+                                       GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:enori_crystal", [GRID["tm"]]),
+            ("actuallyadditions:canola", [GRID["mm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["bm"]]),
+        ],
+        {"minecraft:cobblestone": 0, "actuallyadditions:enori_crystal": 0,
+         "actuallyadditions:canola": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:canola_press": 1},
+        result_item="actuallyadditions:canola_press",
+    )
+    empty_control(
+        "control: a stick where the enori crystal goes in the press grid",
+        [("minecraft:cobblestone", 6), ("actuallyadditions:canola", 1),
+         ("actuallyadditions:advanced_coil", 1), ("minecraft:stick", 1)],
+        [
+            ("minecraft:cobblestone", [GRID["tl"], GRID["tr"], GRID["ml"], GRID["mr"],
+                                       GRID["bl"], GRID["br"]]),
+            ("minecraft:stick", [GRID["tm"]]),
+            ("actuallyadditions:canola", [GRID["mm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["bm"]]),
+        ],
+    )
+    double_unlock = run("command", "recipe give @s actuallyadditions:crusher_double")
+    say(f"  recipe give actuallyadditions:crusher_double -> {json.dumps(double_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(double_unlock.get("chat", [])):
+        failures.append("actuallyadditions:crusher_double is not in the recipe book")
+    craft(
+        "double crusher (SAS/CIC/SAS)",
+        [("minecraft:cobblestone", 4), ("actuallyadditions:advanced_coil", 2),
+         ("actuallyadditions:crusher", 2), ("actuallyadditions:iron_casing", 1)],
+        [
+            ("minecraft:cobblestone", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:advanced_coil", [GRID["tm"], GRID["bm"]]),
+            ("actuallyadditions:crusher", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:iron_casing", [GRID["mm"]]),
+        ],
+        {"minecraft:cobblestone": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:crusher": 0, "actuallyadditions:iron_casing": 0,
+         "actuallyadditions:crusher_double": 1},
+        result_item="actuallyadditions:crusher_double",
+    )
+    furnace_unlock = run("command", "recipe give @s actuallyadditions:powered_furnace")
+    say(f"  recipe give actuallyadditions:powered_furnace -> {json.dumps(furnace_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(furnace_unlock.get("chat", [])):
+        failures.append("actuallyadditions:powered_furnace is not in the recipe book")
+    craft(
+        "powered furnace (EXC/FIF/CXE)",
+        [("actuallyadditions:enori_crystal", 2), ("actuallyadditions:basic_coil", 2),
+         ("minecraft:cobblestone", 2), ("minecraft:furnace", 2),
+         ("actuallyadditions:iron_casing", 1)],
+        [
+            ("actuallyadditions:enori_crystal", [GRID["tl"], GRID["br"]]),
+            ("actuallyadditions:basic_coil", [GRID["tm"], GRID["bm"]]),
+            ("minecraft:cobblestone", [GRID["tr"], GRID["bl"]]),
+            ("minecraft:furnace", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:iron_casing", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:enori_crystal": 0, "actuallyadditions:basic_coil": 0,
+         "minecraft:cobblestone": 0, "minecraft:furnace": 0,
+         "actuallyadditions:iron_casing": 0, "actuallyadditions:powered_furnace": 1},
+        result_item="actuallyadditions:powered_furnace",
+    )
+
+    # Z (0.2.67): the Energizer, the Enervator and the single battery. All three
+    # recipes resolve from ids this package ships (advanced_coil, iron_casing,
+    # restonia_crystal, enori_crystal), so each unlocks and crafts; a stick in
+    # the energizer's casing cell is the control. Runs before the seeds phase,
+    # which must be last (it leaves its seeds in the inventory for e2e.sh).
+    energizer_unlock = run("command", "recipe give @s actuallyadditions:energizer")
+    say(f"  recipe give actuallyadditions:energizer -> {json.dumps(energizer_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(energizer_unlock.get("chat", [])):
+        failures.append("actuallyadditions:energizer is not in the recipe book")
+    craft(
+        "energizer (R R / A I A / R R)",
+        [("actuallyadditions:restonia_crystal", 4),
+         ("actuallyadditions:advanced_coil", 2),
+         ("actuallyadditions:iron_casing", 1)],
+        [
+            ("actuallyadditions:restonia_crystal",
+             [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:advanced_coil", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:iron_casing", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:restonia_crystal": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:iron_casing": 0, "actuallyadditions:energizer": 1},
+        result_item="actuallyadditions:energizer",
+    )
+    empty_control(
+        "control: a stick where the iron casing goes in the energizer grid",
+        [("actuallyadditions:restonia_crystal", 4),
+         ("actuallyadditions:advanced_coil", 2),
+         ("minecraft:stick", 1)],
+        [
+            ("actuallyadditions:restonia_crystal",
+             [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:advanced_coil", [GRID["ml"], GRID["mr"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+        ],
+    )
+    enervator_unlock = run("command", "recipe give @s actuallyadditions:enervator")
+    say(f"  recipe give actuallyadditions:enervator -> {json.dumps(enervator_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(enervator_unlock.get("chat", [])):
+        failures.append("actuallyadditions:enervator is not in the recipe book")
+    craft(
+        "enervator ( R / A I A / R )",
+        [("actuallyadditions:restonia_crystal", 2),
+         ("actuallyadditions:advanced_coil", 2),
+         ("actuallyadditions:iron_casing", 1)],
+        [
+            ("actuallyadditions:restonia_crystal", [GRID["tm"], GRID["bm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:iron_casing", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:restonia_crystal": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:iron_casing": 0, "actuallyadditions:enervator": 1},
+        result_item="actuallyadditions:enervator",
+    )
+    battery_unlock = run("command", "recipe give @s actuallyadditions:single_battery")
+    say(f"  recipe give actuallyadditions:single_battery -> {json.dumps(battery_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(battery_unlock.get("chat", [])):
+        failures.append("actuallyadditions:single_battery is not in the recipe book")
+    craft(
+        "single battery ( R / I C I / I I I)",
+        [("actuallyadditions:restonia_crystal", 1),
+         ("actuallyadditions:enori_crystal", 5),
+         ("actuallyadditions:advanced_coil", 1)],
+        [
+            ("actuallyadditions:restonia_crystal", [GRID["tm"]]),
+            ("actuallyadditions:enori_crystal",
+             [GRID["ml"], GRID["mr"], GRID["bl"], GRID["bm"], GRID["br"]]),
+            ("actuallyadditions:advanced_coil", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:restonia_crystal": 0, "actuallyadditions:enori_crystal": 0,
+         "actuallyadditions:advanced_coil": 0, "actuallyadditions:single_battery": 1},
+        result_item="actuallyadditions:single_battery",
+    )
+    empty_control(
+        "control: a stick where the advanced coil goes in the battery grid",
+        [("actuallyadditions:restonia_crystal", 1),
+         ("actuallyadditions:enori_crystal", 5),
+         ("minecraft:stick", 1)],
+        [
+            ("actuallyadditions:restonia_crystal", [GRID["tm"]]),
+            ("actuallyadditions:enori_crystal",
+             [GRID["ml"], GRID["mr"], GRID["bl"], GRID["bm"], GRID["br"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+        ],
+    )
+
+    # Z (0.2.68): the Battery Box, shapeless from the Energizer, the Enervator and a
+    # Basic Coil - all shipped - so it unlocks and crafts; a stick where the coil
+    # goes is the control.
+    box_unlock = run("command", "recipe give @s actuallyadditions:battery_box")
+    say(f"  recipe give actuallyadditions:battery_box -> {json.dumps(box_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(box_unlock.get("chat", [])):
+        failures.append("actuallyadditions:battery_box is not in the recipe book")
+    craft(
+        "battery box (energizer + enervator + basic coil, shapeless)",
+        [("actuallyadditions:energizer", 1),
+         ("actuallyadditions:enervator", 1),
+         ("actuallyadditions:basic_coil", 1)],
+        [
+            ("actuallyadditions:energizer", [GRID["tl"]]),
+            ("actuallyadditions:enervator", [GRID["tm"]]),
+            ("actuallyadditions:basic_coil", [GRID["tr"]]),
+        ],
+        {"actuallyadditions:energizer": 0, "actuallyadditions:enervator": 0,
+         "actuallyadditions:basic_coil": 0, "actuallyadditions:battery_box": 1},
+        result_item="actuallyadditions:battery_box",
+    )
+    empty_control(
+        "control: a stick where the basic coil goes in the battery box grid",
+        [("actuallyadditions:energizer", 1),
+         ("actuallyadditions:enervator", 1),
+         ("minecraft:stick", 1)],
+        [
+            ("actuallyadditions:energizer", [GRID["tl"]]),
+            ("actuallyadditions:enervator", [GRID["tm"]]),
+            ("minecraft:stick", [GRID["tr"]]),
+        ],
+    )
+
+    # Z2 (0.2.69): the Energy Laser Relay network. The basic relay is
+    # `OBO/RCR/OBO` (obsidian tag, redstone-block tag, Restonia crystal, Advanced Coil)
+    # and makes four; the advanced and extreme tiers upgrade one relay with two
+    # crystals of their own; the wrench is the linking tool.
+    relay_unlock = run("command", "recipe give @s actuallyadditions:laser_relay")
+    say(f"  recipe give actuallyadditions:laser_relay -> {json.dumps(relay_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(relay_unlock.get("chat", [])):
+        failures.append("actuallyadditions:laser_relay is not in the recipe book")
+    craft(
+        "laser relay ( O B O / R C R / O B O )",
+        [("minecraft:obsidian", 4), ("minecraft:redstone_block", 2),
+         ("actuallyadditions:restonia_crystal", 2), ("actuallyadditions:advanced_coil", 1)],
+        [
+            ("minecraft:obsidian", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("minecraft:redstone_block", [GRID["tm"], GRID["bm"]]),
+            ("actuallyadditions:restonia_crystal", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:advanced_coil", [GRID["mm"]]),
+        ],
+        {"minecraft:obsidian": 0, "minecraft:redstone_block": 0,
+         "actuallyadditions:restonia_crystal": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:laser_relay": 4},
+        result_item="actuallyadditions:laser_relay", result_count=4,
+    )
+    craft(
+        "advanced laser relay ( I / X R X / I )",
+        [("actuallyadditions:enori_crystal", 2), ("actuallyadditions:restonia_crystal", 2),
+         ("actuallyadditions:laser_relay", 1)],
+        [
+            ("actuallyadditions:enori_crystal", [GRID["tm"], GRID["bm"]]),
+            ("actuallyadditions:restonia_crystal", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:laser_relay", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:enori_crystal": 0, "actuallyadditions:restonia_crystal": 0,
+         "actuallyadditions:laser_relay": 0, "actuallyadditions:laser_relay_advanced": 1},
+        result_item="actuallyadditions:laser_relay_advanced",
+    )
+    craft(
+        "extreme laser relay ( I / X R X / I )",
+        [("actuallyadditions:empowered_diamatine_crystal", 2),
+         ("actuallyadditions:restonia_crystal", 2), ("actuallyadditions:laser_relay_advanced", 1)],
+        [
+            ("actuallyadditions:empowered_diamatine_crystal", [GRID["tm"], GRID["bm"]]),
+            ("actuallyadditions:restonia_crystal", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:laser_relay_advanced", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:empowered_diamatine_crystal": 0,
+         "actuallyadditions:restonia_crystal": 0, "actuallyadditions:laser_relay_advanced": 0,
+         "actuallyadditions:laser_relay_extreme": 1},
+        result_item="actuallyadditions:laser_relay_extreme",
+    )
+    craft(
+        "laser wrench ( C / S / S )",
+        [("actuallyadditions:advanced_coil", 1), ("actuallyadditions:enori_crystal", 2)],
+        [
+            ("actuallyadditions:advanced_coil", [GRID["tl"]]),
+            ("actuallyadditions:enori_crystal", [GRID["mm"], GRID["br"]]),
+        ],
+        {"actuallyadditions:advanced_coil": 0, "actuallyadditions:enori_crystal": 0,
+         "actuallyadditions:laser_wrench": 1},
+        result_item="actuallyadditions:laser_wrench",
+    )
+    # Slice 71 (0.2.71): the advanced item relay, shapeless from the item relay, an
+    # Advanced Coil and Black Quartz. The basic item relay's own recipe is a laser
+    # conversion of the fluid relay (out of scope), so the harness gives the item relay.
+    item_relay_unlock = run("command", "recipe give @s actuallyadditions:laser_relay_item_advanced")
+    say(f"  recipe give actuallyadditions:laser_relay_item_advanced -> {json.dumps(item_relay_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(item_relay_unlock.get("chat", [])):
+        failures.append("actuallyadditions:laser_relay_item_advanced is not in the recipe book")
+    craft(
+        "advanced item relay (item relay + advanced coil + black quartz, shapeless)",
+        [("actuallyadditions:laser_relay_item", 1),
+         ("actuallyadditions:advanced_coil", 1),
+         ("actuallyadditions:black_quartz", 1)],
+        [
+            ("actuallyadditions:laser_relay_item", [GRID["tl"]]),
+            ("actuallyadditions:advanced_coil", [GRID["tm"]]),
+            ("actuallyadditions:black_quartz", [GRID["tr"]]),
+        ],
+        {"actuallyadditions:laser_relay_item": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:black_quartz": 0,
+         "actuallyadditions:laser_relay_item_advanced": 1},
+        result_item="actuallyadditions:laser_relay_item_advanced",
+    )
+    # Slice 70 (0.2.70): the range upgrade the relay's slot reads, `GGC/RCR/CGG`
+    # (Restonia crystals, Advanced Coils, compasses) -> two.
+    craft(
+        "laser range upgrade ( G G C / R C R / C G G )",
+        [("actuallyadditions:restonia_crystal", 4), ("actuallyadditions:advanced_coil", 3),
+         ("minecraft:compass", 2)],
+        [
+            ("actuallyadditions:restonia_crystal", [GRID["tl"], GRID["tm"], GRID["bm"], GRID["br"]]),
+            ("actuallyadditions:advanced_coil", [GRID["tr"], GRID["mm"], GRID["bl"]]),
+            ("minecraft:compass", [GRID["ml"], GRID["mr"]]),
+        ],
+        {"actuallyadditions:restonia_crystal": 0, "actuallyadditions:advanced_coil": 0,
+         "minecraft:compass": 0, "actuallyadditions:laser_upgrade_range": 2},
+        result_item="actuallyadditions:laser_upgrade_range", result_count=2,
+    )
+    empty_control(
+        "control: a stick where the compass goes in the range-upgrade grid",
+        [("actuallyadditions:restonia_crystal", 4), ("actuallyadditions:advanced_coil", 3),
+         ("minecraft:stick", 2)],
+        [
+            ("actuallyadditions:restonia_crystal", [GRID["tl"], GRID["tm"], GRID["bm"], GRID["br"]]),
+            ("actuallyadditions:advanced_coil", [GRID["tr"], GRID["mm"], GRID["bl"]]),
+            ("minecraft:stick", [GRID["ml"], GRID["mr"]]),
+        ],
+    )
+    empty_control(
+        "control: a stick where the Advanced Coil goes in the relay grid",
+        [("minecraft:obsidian", 4), ("minecraft:redstone_block", 2),
+         ("actuallyadditions:restonia_crystal", 2), ("minecraft:stick", 1)],
+        [
+            ("minecraft:obsidian", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("minecraft:redstone_block", [GRID["tm"], GRID["bm"]]),
+            ("actuallyadditions:restonia_crystal", [GRID["ml"], GRID["mr"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+        ],
+    )
+
+    # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
+    # control runs first (its own setup clears the inventory); the seeds craft is
+    # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
+    empty_control(
+        "control: a stick in the seeds grid (the recipe wants rice)",
+        [("minecraft:stick", 2)],
+        [("minecraft:stick", [GRID["mm"]])],
+    )
+    seeds_unlock = run("command", "recipe give @s actuallyadditions:rice_seeds")
+    say(f"  recipe give actuallyadditions:rice_seeds -> {json.dumps(seeds_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(seeds_unlock.get("chat", [])):
+        failures.append("actuallyadditions:rice_seeds is not in the recipe book")
+    craft(
+        "rice seeds (1 rice, shapeless)",
+        [("actuallyadditions:rice", 2)],
+        [("actuallyadditions:rice", [GRID["mm"]])],
+        {"actuallyadditions:rice": 1, "actuallyadditions:rice_seeds": 1},
+        result_item="actuallyadditions:rice_seeds",
+    )
+
     try:
         run("close")
     except SystemExit:
@@ -576,7 +1654,32 @@ def main() -> int:
           "nine consumed, while a stick in the centre stays empty; and the Fluid "
           "Collector's and Fluid Placer's own recipes (`BFB`/`BPB`) unlock and craft one "
           "machine each from two buckets and the Auto-Breaker/Auto-Placer (all consumed), "
-          "while a stick in the middle stays empty")
+          "while a stick in the middle stays empty; and the rice products: a shapeless "
+          "three rice crafts two rice dough (three consumed; two rice stays empty), and the "
+          "two slimeball crosses (four dough around a water bucket or a potion) craft one "
+          "rice slimeball each, the water bucket returning one empty bucket, while a stick "
+          "in a dough cell stays empty; and the rice paper/seeds: a diagonal three rice "
+          "crafts 3 paper (three consumed; rice off the diagonal still crafts dough, so the "
+          "paper preference is the pattern), and a "
+          "shapeless one rice crafts one rice_seeds (the rice consumed; a stick in its "
+          "grid stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
+          "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
+          "and the three machines whose recipes named the chain items craft - the Canola "
+          "Press from six cobblestone, one enori crystal, one canola and one Advanced Coil, "
+          "the Double Crusher from four cobblestone, two Advanced Coils, two crushers and "
+          "one iron casing, and the Powered Furnace from two enori crystals, two Basic "
+          "Coils, two cobblestone, two furnaces and one iron casing (every ingredient "
+          "consumed), while a stick in the press's enori cell stays empty; and the Energizer, the "
+          "Enervator and the single battery each unlock and craft from their nine keys, "
+          "every ingredient consumed, while a stick in the energizer's casing cell and "
+          "one in the battery's coil cell stay empty; and the Energy Laser Relay network: "
+          "the basic relay crafts four from the obsidian and redstone-block tags, two "
+          "Restonia crystals and an Advanced Coil (all consumed; a stick in the coil cell "
+          "stays empty), the advanced and extreme relays each upgrade one relay with two "
+          "of their own crystals, and the Laser Wrench crafts from an Advanced Coil and "
+          "two Enori crystals; and the range upgrade crafts two from four Restonia "
+          "crystals, three Advanced Coils and two compasses (all consumed), while a stick "
+          "in the compass cells stays empty")
     return 0
 
 

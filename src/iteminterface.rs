@@ -20,32 +20,36 @@
 //! `AABB(x, y+0.5, z, x+1, y+2, z+1)` into the proxy, and pushes up to 4 items from the
 //! proxy into the handler its `FACING_HOPPER` faces.
 //!
-//! The gate at pin `11cd443`: no Laser Relay block ships in this port and the relay
-//! network is the mod's own laser API with no pin surface —
-//! `blocked(no-laser-relay-network-surface)` for the network binding — and presenting the
-//! bound slots as the interface's own handler through a forwarding capability provider is
-//! unverified at slice scope (`blocked(no-item-interface-proxy-provider)`). The minimal
-//! subset therefore keeps upstream's exactly-one binding rule (`runtime::interface_binding`)
-//! over the neighbours that answer the pin's `horizon:items` capability, and fronts the one
-//! bound inventory through a single pass-through slot: items fed into the slot (by click or
-//! automation insert) are forwarded into the bound inventory on the next tick, and an
-//! unbound interface holds its stack. Remote slot access itself is open at the pin —
+//! Once the Item Laser Relays ship (0.2.71), the interface keeps upstream's exactly-one
+//! binding rule: one adjacent item relay is its network (a second relay clears the
+//! binding), and the relay network's item handlers are visited in the relays' priority
+//! order. With no relay beside it the slice-33 stand-in remains: the one neighbour that
+//! answers the pin's `horizon:items` capability (`runtime::interface_binding`). Presenting
+//! the network's slots as the interface's own handler through a dynamic proxy provider is
+//! still unverified at slice scope (`blocked(no-item-interface-proxy-provider)`), so the
+//! interface fronts them through a single pass-through slot: items fed into the slot (by
+//! click or automation insert) are forwarded on the next tick into the first network
+//! handler that takes them (inventory or relay order), and an unbound interface holds its
+//! stack. Remote slot access itself is open at the pin —
 //! `LevelRef::capability(&ITEMS, pos, side)` answers a vanilla chest's `WorldlyContainer`
 //! sides as readily as a mod container's (the Modern Dynamics / Ender IO conduit
-//! precedents), so the bound scan and the insert both run through it. The hopping collect
-//! rides the same bound inventory: on its twenty-tick beat it sweeps its column for item
-//! entities and adds each whole stack to the slot (the Ranged Collector's route), which
-//! the forward leg then puts into the bound inventory; unbound, it collects nothing (the
-//! upstream proxy has zero slots then). The pull-from-above and push-to-facing legs have
-//! open surfaces (the same capability) but are deferred from this minimal subset.
+//! precedents), so the bound scan and the insert both run through it. The advanced relay's
+//! whitelist filters are empty without its GUI, so the whitelist admits everything. The
+//! hopping collect rides the same binding: on its twenty-tick beat it sweeps its column
+//! for item entities and adds each whole stack to the slot (the Ranged Collector's route),
+//! which the forward leg then puts into the bound inventory; unbound, it collects nothing
+//! (the upstream proxy has zero slots then). The pull-from-above, push-to-facing and
+//! extract-through-proxy legs have open surfaces (the same capability) but are deferred
+//! from this minimal subset.
 //!
-//! Deviations, each recorded in `notes.md`: the binding is adjacency to the one bound
-//! inventory, not adjacency to a relay plus a laser network (slice 1's adjacency stand-in
-//! for a relay, kept consistent); the interface holds a one-item pass-through slot instead
-//! of presenting the bound inventory's slots (no proxy provider, and upstream's whitelist
-//! and relay priority order therefore do not exist here); the binding is re-scanned every
-//! tick and saved in the compound for the readout (upstream re-finds its relay on change
-//! and world start and saves nothing); there is no GUI
+//! Deviations, each recorded in `notes.md`: with no relay beside it the interface falls
+//! back to the one inventory-bearing neighbour (the slice-33 stand-in, kept for the
+//! relay-less rigs); the interface holds a one-item pass-through slot instead of
+//! presenting the network's slots (no proxy provider, so upstream's per-slot whitelist
+//! check and its pull leg are not carried, and the push visits the handlers in priority
+//! order); the binding is re-scanned every tick and saved in the compound for the readout
+//! (upstream re-finds its relay on change and world start and saves nothing); there is no
+//! GUI
 //! (`blocked(no-single-player-mod-screen)`): a right click inserts or reads the status.
 //! A broken interface keeps nothing (upstream's loot is a plain self-drop on both blocks).
 //! Its own craft keys `basic_coil` and `restonia_crystal` (both shipped) and the
@@ -109,6 +113,7 @@ pub fn interface_container() -> ModContainer {
         inputs: vec![0],
         outputs: Vec::new(),
         menu: None,
+        facing: None,
     }
 }
 
@@ -187,17 +192,47 @@ pub(crate) fn line(
 // The binding scan and the legs through it
 // ---------------------------------------------------------------------------
 
-/// The one inventory-bearing neighbour, with the direction from this block to it, under
-/// upstream's exactly-one rule (`:245-268`): the interface family itself never counts as
-/// a bound inventory (the hopping tile excludes `TileEntityItemInterface` neighbours the
-/// same way, `:113,134`). A neighbour counts when the pin's `ITEMS` capability reaches a
-/// handler with slots there — a vanilla chest answers on every side, a mod container on
-/// its declared faces.
-fn scan_bound(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    pos: [i32; 3],
-) -> Option<([i32; 3], Direction)> {
+/// What one interface is bound to: upstream's exactly-one adjacent item relay, or - when no
+/// relay is beside it - the one inventory the pin exposes (the slice-33 stand-in, kept so a
+/// relay-less rig still works).
+#[derive(Clone, Copy, Debug)]
+enum Bound {
+    Relay([i32; 3]),
+    Inventory([i32; 3], Direction),
+}
+
+impl Bound {
+    /// The position the readout names.
+    fn pos(self) -> [i32; 3] {
+        match self {
+            Self::Relay(at) | Self::Inventory(at, _) => at,
+        }
+    }
+}
+
+/// The one adjacent item relay (`TileEntityItemInterface.saveDataOnChangeOrWorldStart`,
+/// `:245-268`: a second relay clears the binding entirely), else the one inventory-bearing
+/// neighbour under the same exactly-one rule: the interface family itself never counts (the
+/// hopping tile excludes `TileEntityItemInterface` neighbours the same way, `:113,134`), and
+/// a neighbour counts when the pin's `ITEMS` capability reaches a handler with slots there.
+fn scan_bound(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<Bound> {
+    let mut relays: Vec<[i32; 3]> = Vec::new();
+    for side in Direction::ALL {
+        let [dx, dy, dz] = side.normal();
+        let neighbour = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+        let kind = level.block(&*host, neighbour).map(|key| key.id(&*host));
+        if kind
+            .as_deref()
+            .is_some_and(crate::laserrelay::is_item_relay)
+        {
+            relays.push(neighbour);
+        }
+    }
+    match relays.as_slice() {
+        [] => {}
+        [relay] => return Some(Bound::Relay(*relay)),
+        _ => return None,
+    }
     let mut candidates: Vec<([i32; 3], Direction)> = Vec::new();
     let mut positions: Vec<Option<[i32; 3]>> = Vec::new();
     for side in Direction::ALL {
@@ -220,12 +255,75 @@ fn scan_bound(
     candidates
         .into_iter()
         .find(|(neighbour, _)| *neighbour == bound)
+        .map(|(at, side)| Bound::Inventory(at, side))
+}
+
+/// Forward the pass-through slot into what the interface is bound to. True when anything
+/// moved.
+fn forward(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    bound: Bound,
+    items: &mut [Option<ItemStack>],
+) -> bool {
+    match bound {
+        Bound::Relay(relay) => forward_network(host, level, relay, items),
+        Bound::Inventory(at, side) => forward_inventory(host, level, at, side, items),
+    }
+}
+
+/// Forward the pass-through slot into the item relay network (`insertItem` on the proxied
+/// slots, `:67-78`): the network's handlers in the interface's order, the first that takes
+/// any of the held stack. The advanced relay's filters are empty without its GUI, so the
+/// whitelist admits everything (`isWhitelisted`'s default).
+fn forward_network(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    relay: [i32; 3],
+    items: &mut [Option<ItemStack>],
+) -> bool {
+    let Some(stack) = items.first().and_then(Option::as_ref) else {
+        return false;
+    };
+    if stack.count() == 0 {
+        return false;
+    }
+    let resource = ItemResource::of(stack);
+    let count = stack.count();
+    let item = stack.item().id(&*host);
+    for handler in crate::laserrelay::item_handlers(host, level, relay) {
+        // `isWhitelisted(info, stack, output = false)`: the advanced relay's input filter.
+        if !crate::laserrelay::relay_allows(&*host, level, handler.relay, &item) {
+            continue;
+        }
+        let Some(capability) = level.capability(
+            &mut *host,
+            &ITEMS,
+            handler.at,
+            Some(handler.side.opposite()),
+        ) else {
+            continue;
+        };
+        let moved = host
+            .transaction(|host, tx| -> Result<u32, ()> {
+                Ok(capability.insert_any(host, tx, &resource, count))
+            })
+            .unwrap_or(0);
+        if moved == 0 {
+            continue;
+        }
+        if let Some(held) = items.get_mut(0).and_then(Option::take) {
+            items[0] = held.shrink(moved);
+        }
+        return true;
+    }
+    false
 }
 
 /// Forward the pass-through slot into the bound inventory (`insertItem` on the switched
 /// handler, `:67-78`): as much of the held stack as the bound inventory takes, in one
 /// transaction, and the slot shrinks by exactly what moved. True when anything moved.
-fn forward(
+fn forward_inventory(
     host: &mut dyn ServerHost,
     level: LevelRef,
     bound: [i32; 3],
@@ -311,15 +409,15 @@ fn tick_ii(
     let slot_before = crate::breakerplacer::slot_text(&*host, items, 0);
     if let Some(level) = level {
         let scanned = scan_bound(host, level, pos);
-        state.bound = scanned.map(|(neighbour, _)| neighbour);
+        state.bound = scanned.map(Bound::pos);
         if hopping
             && state.bound.is_some()
             && hopping_collect_due(level.game_time(&*host).unwrap_or(0))
         {
             collect(host, level, pos, items);
         }
-        if let Some((bound, side)) = scanned {
-            let _ = forward(host, level, bound, side, items);
+        if let Some(bound) = scanned {
+            let _ = forward(host, level, bound, items);
         }
     }
     let slot_after = crate::breakerplacer::slot_text(&*host, items, 0);

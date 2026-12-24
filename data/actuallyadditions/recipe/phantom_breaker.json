@@ -1,0 +1,12 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:breaker",
+    "actuallyadditions:phantom_itemface"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:phantom_breaker"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

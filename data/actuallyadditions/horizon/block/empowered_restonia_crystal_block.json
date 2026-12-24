@@ -1,0 +1,13 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 10.0,
+    "sounds": "minecraft:amethyst_block",
+    "requires_tool": true
+  },
+  "item": true,
+  "components": {
+    "minecraft:enchantment_glint_override": true
+  }
+}

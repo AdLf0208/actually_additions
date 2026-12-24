@@ -521,6 +521,7 @@ pub enum ComparatorMachine {
     OilGenerator,
     FluidCollector,
     FluidPlacer,
+    BatteryBox,
 }
 
 impl ComparatorMachine {
@@ -534,6 +535,7 @@ impl ComparatorMachine {
             "actuallyadditions:oil_generator" => Some(Self::OilGenerator),
             "actuallyadditions:fluid_collector" => Some(Self::FluidCollector),
             "actuallyadditions:fluid_placer" => Some(Self::FluidPlacer),
+            "actuallyadditions:battery_box" => Some(Self::BatteryBox),
             _ => None,
         }
     }
@@ -554,6 +556,7 @@ pub fn analog_strength(machine: ComparatorMachine, energy: i32) -> i32 {
         ComparatorMachine::FluidCollector | ComparatorMachine::FluidPlacer => {
             comparator_strength(energy, FLUID_TANK_CAPACITY_MB)
         }
+        ComparatorMachine::BatteryBox => comparator_strength(energy, BATTERY_BOX_CAPACITY),
     }
 }
 
@@ -2434,6 +2437,34 @@ pub fn phantom_container_signal(slots: &[(u32, u32)]) -> i32 {
     ((fill / slots.len() as f32 * 14.0) as i32 + 1).clamp(0, 15)
 }
 
+/// The redstoneface mirror rule (`TileEntityPhantomRedstoneface.serverTick`
+/// `:45-57`): while the bound thing is in range, the provides arrays take the
+/// bound block's per-facing weak/strong signals (clamped 0..15); unbound or
+/// out of range, the previous arrays stand (upstream only writes inside the
+/// in-range branch — a fresh face's arrays are all zero).
+#[must_use]
+pub fn redstone_mirror(
+    in_range: bool,
+    bound: Option<([i32; 6], [i32; 6])>,
+    previous: ([i32; 6], [i32; 6]),
+) -> ([i32; 6], [i32; 6]) {
+    match bound {
+        Some((weak, strong)) if in_range => {
+            (weak.map(|v| v.clamp(0, 15)), strong.map(|v| v.clamp(0, 15)))
+        }
+        _ => previous,
+    }
+}
+
+/// The array index a `block_signal` answer reads for `face` (the pin hook's
+/// face is the opposite of the vanilla-passed direction, so the upstream
+/// `provides[side.ordinal()]` index is the face index flipped —
+/// DOWN/UP, NORTH/SOUTH, WEST/EAST pairs).
+#[must_use]
+pub fn redstone_signal_index(face_index: usize) -> usize {
+    face_index ^ 1
+}
+
 /// The sides a sharing fluid handler splits over (`TileEntityPhantomLiquiface
 /// .getFluidShareSides`, `:79-81`: every direction; the Fluid Collector source does the
 /// same, `TileEntityFluidCollector:240-242`).
@@ -2480,6 +2511,147 @@ pub const ENERGYFACE_DRAIN_TOTAL_FE: u32 = u32::MAX;
 #[must_use]
 pub fn energyface_drain_share() -> u32 {
     energyface_share_amount(ENERGYFACE_DRAIN_TOTAL_FE)
+}
+
+/// The Phantom Placer's and Phantom Breaker's base reach
+/// (`TileEntityPhantomPlacer.RANGE`, `:47`): doubled per Phantom Booster directly
+/// above the tile, up to three (`upgradeRange`, `TileEntityPhantomface:43-55`).
+pub const PHANTOM_WORKER_RANGE: i64 = 3;
+
+/// The phantom placer/breaker cycle reload (`TileEntityPhantomPlacer.serverTick`,
+/// `:120-127`: `currentTime` 0 reloads to 30, then counts down to the firing tick).
+pub const PHANTOM_WORKER_CYCLE_TICKS: u32 = 30;
+
+/// The phantom placer/breaker reach from its contiguous Phantom Boosters directly
+/// above it: the base 3 doubled per booster, stopping at the first gap.
+#[must_use]
+pub fn phantom_worker_range(boosters_above: [bool; 3]) -> i64 {
+    let mut range = PHANTOM_WORKER_RANGE;
+    for booster in boosters_above {
+        if !booster {
+            break;
+        }
+        range *= 2;
+    }
+    range
+}
+
+/// The placed cell's offset from the bound cell for a placer side index
+/// (`WorldUtil.getDirectionBySidesInOrder`, `:221-239`: 0 up, 1 down, 2 north,
+/// 3 east, 4 south, and anything else west). The placer places the fed block at
+/// `boundPosition.relative(side)` (`WorldUtil.useItemAtSide`, `:174`).
+#[must_use]
+pub fn phantom_worker_side_offset(side: u32) -> [i32; 3] {
+    match side {
+        0 => [0, 1, 0],
+        1 => [0, -1, 0],
+        2 => [0, 0, -1],
+        3 => [1, 0, 0],
+        4 => [0, 0, 1],
+        _ => [-1, 0, 0],
+    }
+}
+
+/// The Phantom Placer's and Phantom Breaker's shared saved state
+/// (`TileEntityPhantomPlacer.java` at `cd9d9c63`: nine slots, one tile class with
+/// `isBreaker` as the variant bit, `boundPosition`, a 30-tick `currentTime` cycle
+/// that fires `doWork` on the bound cell while in range and unpowered, and the
+/// redstone toggle both share (`isRedstoneToggle() = true`) — pulse mode fires
+/// once per rising edge instead). The placer's `side` chooses the cell beside the
+/// bound one its block lands in; the GUI button cycles it upstream, and the
+/// default (0, up) is what this port keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhantomWorker {
+    /// `isBreaker`: the breaker variant (`TileEntityPhantomBreaker` sets it).
+    pub breaker: bool,
+    /// `boundPosition`: the target cell the Phantom Connector passed to the tile.
+    pub bound: Option<[i32; 3]>,
+    /// `currentTime`: ticks until the next free-running firing.
+    pub cycle: u32,
+    /// `isPulseMode`: one firing per rising edge instead of the free-running cycle.
+    pub pulse: bool,
+    /// The level the previous tick read, so a rising edge can be told from a level.
+    pub signal: Signal,
+    /// `side`: the placer's placement side index (0 up by default).
+    pub side: u32,
+}
+
+impl Default for PhantomWorker {
+    fn default() -> Self {
+        Self {
+            breaker: false,
+            bound: None,
+            cycle: 0,
+            pulse: false,
+            signal: Signal::Off,
+            side: 0,
+        }
+    }
+}
+
+impl PhantomWorker {
+    /// The empty phantom breaker (`TileEntityPhantomBreaker`).
+    #[must_use]
+    pub fn breaker() -> Self {
+        Self {
+            breaker: true,
+            ..Self::default()
+        }
+    }
+
+    /// The empty phantom placer (`TileEntityPhantomPlacer`).
+    #[must_use]
+    pub fn placer() -> Self {
+        Self::default()
+    }
+
+    /// One server tick. Returns true when the tile fires now.
+    ///
+    /// Upstream `serverTick` (:118-128) runs the cycle only while the bound thing
+    /// is in range and `!isRedstonePowered && !isPulseMode` (`currentTime` counts
+    /// 30 down to the firing tick, then reloads); a pulse-mode tile fires from
+    /// `activateOnPulse` on a rising edge only, and `doWork` itself re-checks the
+    /// range, so an edge outside range is spent rather than banked.
+    pub fn tick(&mut self, signal: Signal, live: bool) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose && live;
+        }
+        if !live || signal == Signal::On {
+            return false;
+        }
+        if self.cycle > 0 {
+            self.cycle -= 1;
+            return self.cycle == 0;
+        }
+        self.cycle = PHANTOM_WORKER_CYCLE_TICKS;
+        false
+    }
+}
+
+/// Restore a phantom worker from saved fields: the cycle clamps to `0..=30` and
+/// the side to the six orders (anything else reads the upstream default, up).
+#[must_use]
+pub fn restored_phantom_worker(
+    breaker: bool,
+    bound: Option<[i32; 3]>,
+    cycle: i32,
+    pulse: bool,
+    side: i32,
+) -> PhantomWorker {
+    PhantomWorker {
+        breaker,
+        bound,
+        cycle: (cycle.max(0) as u32).min(PHANTOM_WORKER_CYCLE_TICKS),
+        pulse,
+        signal: Signal::Off,
+        side: if (0..=5).contains(&side) {
+            side as u32
+        } else {
+            0
+        },
+    }
 }
 
 /// Whether `drops` fit into the breaker's nine slots (`StackUtil.canAddAll` mapped onto
@@ -3980,6 +4152,232 @@ pub fn pick_weighted(recipes: &[MiningLensRecipe], roll: i32) -> Option<&MiningL
     })
 }
 
+// ---------------------------------------------------------------------------
+// Slice 67 (0.2.67): the Energizer and the Enervator
+// (`TileEntityEnergizer` / `TileEntityEnervator`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// The Energizer's block buffer: upstream `new CustomEnergyStorage(50000, 1000, 0)`.
+pub const ENERGIZER_CAPACITY: i32 = 50_000;
+
+/// What one insert into the Energizer's buffer may take (`CustomEnergyStorage`'s max receive).
+pub const ENERGIZER_MAX_INSERT: i32 = 1_000;
+
+/// The Enervator's block buffer: upstream `new CustomEnergyStorage(50000, 0, 1000)`.
+pub const ENERVATOR_CAPACITY: i32 = 50_000;
+
+/// What one extract from the Enervator's buffer may give (`CustomEnergyStorage`'s max extract).
+pub const ENERVATOR_MAX_EXTRACT: i32 = 1_000;
+
+/// The single battery's capacity: `new ItemBattery(200000, 1000)` (`ActuallyItems.SINGLE_BATTERY`).
+pub const BATTERY_CAPACITY: i32 = 200_000;
+
+/// The battery's per-call transfer, both ways (`ItemEnergy`'s `transfer`).
+pub const BATTERY_TRANSFER: i32 = 1_000;
+
+/// How much the Energizer offers the item in slot 0 (`TileEntityEnergizer.serverTick`): the
+/// buffer, limited by the item's own room. 0 with an empty buffer, an item with no energy
+/// handler (`item_capacity` 0) or an occupied output slot.
+#[must_use]
+pub fn energizer_offer(energy: i32, item: i32, item_capacity: i32, output_occupied: bool) -> i32 {
+    let energy = clamp_energy(energy, ENERGIZER_CAPACITY);
+    if output_occupied || item_capacity <= 0 || energy <= 0 {
+        return 0;
+    }
+    energy.min((item_capacity - item.max(0)).max(0))
+}
+
+/// The Energizer's hand-off after the move: a full item goes to slot 1 while the buffer holds
+/// energy (upstream's `canTakeUp` lives inside its `storage > 0` block).
+#[must_use]
+pub fn energizer_hands_off(item_after: i32, item_capacity: i32, energy_after: i32) -> bool {
+    item_capacity > 0 && item_after >= item_capacity && energy_after > 0
+}
+
+/// How much the Enervator pulls from the item in slot 0 (`TileEntityEnervator.serverTick`): the
+/// buffer's room, limited by the item's charge. 0 with a full buffer, an item with no energy
+/// handler or an occupied output slot.
+#[must_use]
+pub fn enervator_offer(energy: i32, item: i32, item_capacity: i32, output_occupied: bool) -> i32 {
+    let energy = clamp_energy(energy, ENERVATOR_CAPACITY);
+    if output_occupied || item_capacity <= 0 || energy >= ENERVATOR_CAPACITY {
+        return 0;
+    }
+    (ENERVATOR_CAPACITY - energy).min(item.max(0))
+}
+
+/// The Enervator's hand-off after the move: an empty item goes to slot 1 while the buffer has
+/// room (upstream reads `canTakeUp` only inside its `storage < max` block).
+#[must_use]
+pub fn enervator_hands_off(item_after: i32, energy_before: i32) -> bool {
+    item_after <= 0 && energy_before < ENERVATOR_CAPACITY
+}
+
+/// A saved buffer clamped into its capacity (the int the energy capability reads).
+#[must_use]
+pub fn restored_charger(energy: i32, capacity: i32) -> i32 {
+    clamp_energy(energy, capacity)
+}
+
+// ---------------------------------------------------------------------------
+// Slice 68 (0.2.68): the Battery Box (`TileEntityBatteryBox`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// The Battery Box's block buffer: the slot battery's own capacity, because upstream's
+/// `getEnergyStorage` hands back the battery's item capability (`new ItemBattery(200000, 1000)`).
+pub const BATTERY_BOX_CAPACITY: i32 = BATTERY_CAPACITY;
+
+/// The most battery boxes one push walks (`TileEntityBatteryBox.energyPushOffLoop` gives up at
+/// fifteen).
+pub const BATTERY_BOX_CHAIN_MAX: usize = 15;
+
+/// The battery's charge after the buffer's external IO is applied: `buffer` is the block
+/// capability's amount now and `last` its amount at the previous mirror, so their difference is
+/// what another mod inserted or took, and it lands on the battery, clamped into `capacity`.
+#[must_use]
+pub fn battery_box_reconcile(battery: i32, buffer: i32, last: i32, capacity: i32) -> i32 {
+    let capacity = capacity.max(0);
+    let battery = battery.clamp(0, capacity);
+    let delta = buffer.saturating_sub(last);
+    battery.saturating_add(delta).clamp(0, capacity)
+}
+
+/// How much one target is offered (`TileEntityBatteryBox.serverTick`): the source's charge split
+/// evenly over `targets`, the whole charge when the split rounds to zero, and never more than the
+/// battery's per-call `transfer`.
+#[must_use]
+pub fn battery_box_offer(stored: i32, targets: usize, transfer: i32) -> i32 {
+    if targets == 0 || stored <= 0 {
+        return 0;
+    }
+    let count = i32::try_from(targets).unwrap_or(i32::MAX);
+    let per = stored / count;
+    let per = if per <= 0 { stored } else { per };
+    per.min(transfer.max(0)).min(stored)
+}
+
+/// What one target receives of `offer`: its room, and never more than `transfer`.
+#[must_use]
+pub fn battery_box_received(
+    offer: i32,
+    target_stored: i32,
+    target_capacity: i32,
+    transfer: i32,
+) -> i32 {
+    let room = target_capacity.max(0).saturating_sub(target_stored.max(0));
+    offer.max(0).min(room).min(transfer.max(0))
+}
+
+#[cfg(test)]
+mod battery_box_tests {
+    use super::*;
+
+    #[test]
+    fn the_buffers_external_difference_lands_in_the_battery() {
+        assert_eq!(
+            battery_box_reconcile(1_000, 5_000, 1_000, BATTERY_BOX_CAPACITY),
+            5_000,
+            "a cable inserted 4,000 into the buffer, so the battery gains 4,000"
+        );
+        assert_eq!(
+            battery_box_reconcile(5_000, 3_000, 5_000, BATTERY_BOX_CAPACITY),
+            3_000,
+            "a machine took 2,000 from the buffer, so the battery loses 2,000"
+        );
+        assert_eq!(
+            battery_box_reconcile(4_000, 4_000, 4_000, BATTERY_BOX_CAPACITY),
+            4_000,
+            "an idle buffer changes nothing"
+        );
+    }
+
+    #[test]
+    fn a_reconciled_battery_stays_inside_its_capacity() {
+        assert_eq!(
+            battery_box_reconcile(199_000, 210_000, 199_000, BATTERY_BOX_CAPACITY),
+            BATTERY_BOX_CAPACITY,
+            "more inserted than the battery can hold is clamped"
+        );
+        assert_eq!(
+            battery_box_reconcile(1_000, 0, 1_000, BATTERY_BOX_CAPACITY),
+            0,
+            "taking the whole buffer empties the battery, never below zero"
+        );
+        assert_eq!(
+            battery_box_reconcile(-5, 0, 0, BATTERY_BOX_CAPACITY),
+            0,
+            "a negative component reads as empty"
+        );
+    }
+
+    #[test]
+    fn the_split_divides_the_source_over_the_targets() {
+        assert_eq!(
+            battery_box_offer(3_000, 2, BATTERY_TRANSFER),
+            BATTERY_TRANSFER,
+            "1,500 each is capped by the battery's 1,000 transfer"
+        );
+        assert_eq!(
+            battery_box_offer(400, 2, BATTERY_TRANSFER),
+            200,
+            "two targets split 400 evenly"
+        );
+        assert_eq!(
+            battery_box_offer(2, 3, BATTERY_TRANSFER),
+            2,
+            "a split that rounds to zero falls back to the whole charge"
+        );
+        assert_eq!(
+            battery_box_offer(4_000, 1, BATTERY_TRANSFER),
+            BATTERY_TRANSFER,
+            "one target still takes no more than a transfer a call"
+        );
+        assert_eq!(
+            battery_box_offer(4_000, 0, BATTERY_TRANSFER),
+            0,
+            "no target, nothing offered"
+        );
+    }
+
+    #[test]
+    fn a_target_takes_only_its_room_and_the_transfer() {
+        assert_eq!(
+            battery_box_received(1_000, 199_500, BATTERY_CAPACITY, BATTERY_TRANSFER),
+            500,
+            "a nearly full target takes only its room"
+        );
+        assert_eq!(
+            battery_box_received(333, 0, BATTERY_CAPACITY, BATTERY_TRANSFER),
+            333,
+            "an empty target takes the whole offer"
+        );
+        assert_eq!(
+            battery_box_received(1_000, BATTERY_CAPACITY, BATTERY_CAPACITY, BATTERY_TRANSFER),
+            0,
+            "a full target takes nothing, so the source keeps it"
+        );
+    }
+
+    #[test]
+    fn the_battery_box_comparator_steps_its_200000_buffer() {
+        assert_eq!(
+            analog_strength(ComparatorMachine::BatteryBox, 0),
+            0,
+            "an empty battery box reads 0"
+        );
+        assert_eq!(
+            analog_strength(ComparatorMachine::BatteryBox, 100_000),
+            7,
+            "floor(100000 / 200000 * 15) is 7"
+        );
+        assert_eq!(
+            analog_strength(ComparatorMachine::BatteryBox, BATTERY_BOX_CAPACITY),
+            15,
+            "a full battery box reads 15"
+        );
+    }
+}
+
 #[cfg(test)]
 mod reconstructor_tests {
     use super::*;
@@ -4944,6 +5342,263 @@ fn the_carried_empowering_recipe_matches_when_its_tags_accept_their_members() {
 }
 
 #[test]
+fn the_enori_empowering_row_matches_with_its_own_tags() {
+    // The jar's enori row: base `enori_crystal`; modifiers `#c:dyes/gray`, snowball,
+    // stone button, `#c:cobblestones` (`EmpoweringRecipeGenerator`). The accepts closure
+    // stands in for the host's `Ingredient.test`, which accepts a tag's members - here a
+    // cobblestone member that is not the tag's first value proves membership, not equality.
+    let recipes = carried_empowering_recipes();
+    let enori = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_enori_crystal")
+        .expect("the carried table holds the enori recipe");
+    assert_eq!(
+        enori.base,
+        vec!["actuallyadditions:enori_crystal".to_owned()],
+        "the jar's base is the plain enori crystal"
+    );
+    assert_eq!(enori.energy_per_stand, 5_000);
+    assert_eq!(enori.time, 50);
+    let stands = [
+        Some("minecraft:gray_dye"),
+        Some("minecraft:snowball"),
+        Some("minecraft:stone_button"),
+        Some("minecraft:mossy_cobblestone"),
+    ];
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:gray_dye",
+        3 => matches!(
+            id,
+            "minecraft:cobblestone"
+                | "minecraft:mossy_cobblestone"
+                | "minecraft:cobbled_deepslate"
+                | "minecraft:infested_cobblestone"
+        ),
+        _ => enori.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    assert!(
+        enori.matches_accepting("actuallyadditions:enori_crystal", &stands, &accepts),
+        "the enori row matches its base and the four modifier items"
+    );
+    assert!(
+        !enori.matches_accepting("actuallyadditions:restonia_crystal", &stands, &accepts),
+        "the base item separates the two carried rows"
+    );
+    let restonia = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_restonia_crystal")
+        .expect("the restonia row stays carried");
+    assert!(
+        !restonia.matches_accepting("actuallyadditions:enori_crystal", &stands, &accepts),
+        "the enori ring must not match the restonia row"
+    );
+}
+
+#[test]
+fn the_diamatine_empowering_row_repeats_a_modifier_and_needs_two_stands_for_it() {
+    // The jar's diamatine row: base `diamatine_crystal`; modifiers
+    // `#c:dyes/light_blue`, clay ball, clay ball, clay - the first carried row
+    // that lists one modifier twice. The greedy walk claims one modifier slot
+    // per stand, so both clay balls are needed, and one clay ball is not enough.
+    let recipes = carried_empowering_recipes();
+    let diamatine = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_diamatine_crystal")
+        .expect("the carried table holds the diamatine recipe");
+    assert_eq!(
+        diamatine.base,
+        vec!["actuallyadditions:diamatine_crystal".to_owned()],
+        "the jar's base is the plain diamatine crystal"
+    );
+    assert_eq!(diamatine.energy_per_stand, 5_000);
+    assert_eq!(diamatine.time, 50);
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:light_blue_dye",
+        _ => diamatine.modifiers[modifier]
+            .iter()
+            .any(|entry| entry == id),
+    };
+    let stands = [
+        Some("minecraft:light_blue_dye"),
+        Some("minecraft:clay_ball"),
+        Some("minecraft:clay_ball"),
+        Some("minecraft:clay"),
+    ];
+    assert!(
+        diamatine.matches_accepting("actuallyadditions:diamatine_crystal", &stands, &accepts),
+        "the row matches with a clay ball on two different stands"
+    );
+    let one_ball = [
+        Some("minecraft:light_blue_dye"),
+        Some("minecraft:clay_ball"),
+        Some("minecraft:clay"),
+        Some("minecraft:clay"),
+    ];
+    assert!(
+        !diamatine.matches_accepting("actuallyadditions:diamatine_crystal", &one_ball, &accepts),
+        "one clay ball claims one slot; the second clay slot stays unclaimed, so the row must not match"
+    );
+}
+
+#[test]
+fn the_palis_empowering_row_repeats_a_modifier_three_times() {
+    // The jar's palis row: base `palis_crystal`; modifiers
+    // `#c:dyes/cyan`, prismarine shard, prismarine shard, prismarine shard - the
+    // first carried row that lists one modifier three times. The greedy walk
+    // claims one modifier slot per stand, so three stands must hold the shard.
+    let recipes = carried_empowering_recipes();
+    let palis = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_palis_crystal")
+        .expect("the carried table holds the palis recipe");
+    assert_eq!(
+        palis.base,
+        vec!["actuallyadditions:palis_crystal".to_owned()],
+        "the jar's base is the plain palis crystal"
+    );
+    assert_eq!(palis.energy_per_stand, 5_000);
+    assert_eq!(palis.time, 50);
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:cyan_dye",
+        _ => palis.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    let three_shards = [
+        Some("minecraft:cyan_dye"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:prismarine_shard"),
+    ];
+    assert!(
+        palis.matches_accepting("actuallyadditions:palis_crystal", &three_shards, &accepts),
+        "the row matches with a prismarine shard on three different stands"
+    );
+    let two_shards = [
+        Some("minecraft:cyan_dye"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:prismarine_shard"),
+        Some("minecraft:brick"),
+    ];
+    assert!(
+        !palis.matches_accepting("actuallyadditions:palis_crystal", &two_shards, &accepts),
+        "two shards claim two slots; the third shard slot stays unclaimed, so the row must not match"
+    );
+}
+
+#[test]
+fn the_emeradic_empowering_row_mixes_plain_items_and_tags() {
+    // The jar's emeradic row: base `emeradic_crystal`; modifiers
+    // `#c:dyes/lime`, short grass, `#minecraft:saplings`, `#c:slimeballs` - the
+    // first carried row whose tag modifiers outnumber its plain items, and the
+    // first to name a vanilla tag (`minecraft:saplings`, not a `c:` one).
+    let recipes = carried_empowering_recipes();
+    let emeradic = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_emeradic_crystal")
+        .expect("the carried table holds the emeradic recipe");
+    assert_eq!(
+        emeradic.base,
+        vec!["actuallyadditions:emeradic_crystal".to_owned()],
+        "the jar's base is the plain emeradic crystal"
+    );
+    assert_eq!(emeradic.energy_per_stand, 5_000);
+    assert_eq!(emeradic.time, 50);
+    assert_eq!(
+        emeradic.modifiers,
+        vec![
+            vec!["#c:dyes/lime".to_owned()],
+            vec!["minecraft:short_grass".to_owned()],
+            vec!["#minecraft:saplings".to_owned()],
+            vec!["#c:slimeballs".to_owned()],
+        ],
+        "the jar's modifier list, in its own order"
+    );
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:lime_dye",
+        // Two different saplings prove membership of the vanilla tag, not equality.
+        2 => matches!(id, "minecraft:oak_sapling" | "minecraft:birch_sapling"),
+        3 => id == "minecraft:slime_ball",
+        _ => emeradic.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    let ring = [
+        Some("minecraft:lime_dye"),
+        Some("minecraft:short_grass"),
+        Some("minecraft:oak_sapling"),
+        Some("minecraft:slime_ball"),
+    ];
+    assert!(
+        emeradic.matches_accepting("actuallyadditions:emeradic_crystal", &ring, &accepts),
+        "the row matches its base and the four modifier items"
+    );
+    let swapped = [
+        Some("minecraft:lime_dye"),
+        Some("minecraft:short_grass"),
+        Some("minecraft:birch_sapling"),
+        Some("minecraft:stick"),
+    ];
+    assert!(
+        !emeradic.matches_accepting("actuallyadditions:emeradic_crystal", &swapped, &accepts),
+        "a stick is neither a sapling nor a slimeball, so a modifier slot stays unclaimed"
+    );
+}
+
+#[test]
+fn the_void_empowering_row_keys_on_vanilla_coals_and_stones() {
+    // The jar's void row: base `void_crystal`; modifiers
+    // `#c:dyes/black`, `#minecraft:coals`, flint, `#c:stones` - the first
+    // carried row that names two vanilla tags (`minecraft:coals` here,
+    // `minecraft:saplings` in the emeradic row).
+    let recipes = carried_empowering_recipes();
+    let void = recipes
+        .iter()
+        .find(|recipe| recipe.output == "actuallyadditions:empowered_void_crystal")
+        .expect("the carried table holds the void recipe");
+    assert_eq!(
+        void.base,
+        vec!["actuallyadditions:void_crystal".to_owned()],
+        "the jar's base is the plain void crystal"
+    );
+    assert_eq!(void.energy_per_stand, 5_000);
+    assert_eq!(void.time, 50);
+    assert_eq!(
+        void.modifiers,
+        vec![
+            vec!["#c:dyes/black".to_owned()],
+            vec!["#minecraft:coals".to_owned()],
+            vec!["minecraft:flint".to_owned()],
+            vec!["#c:stones".to_owned()],
+        ],
+        "the jar's modifier list, in its own order"
+    );
+    let accepts = |modifier: usize, _stand: usize, id: &str| match modifier {
+        0 => id == "minecraft:black_dye",
+        // Both members of the game's `minecraft:coals` prove it is a tag.
+        1 => matches!(id, "minecraft:coal" | "minecraft:charcoal"),
+        3 => matches!(id, "minecraft:stone" | "minecraft:deepslate"),
+        _ => void.modifiers[modifier].iter().any(|entry| entry == id),
+    };
+    let ring = [
+        Some("minecraft:black_dye"),
+        Some("minecraft:coal"),
+        Some("minecraft:flint"),
+        Some("minecraft:stone"),
+    ];
+    assert!(
+        void.matches_accepting("actuallyadditions:void_crystal", &ring, &accepts),
+        "the row matches its base and the four modifier items"
+    );
+    let swapped = [
+        Some("minecraft:black_dye"),
+        Some("minecraft:coal"),
+        Some("minecraft:stick"),
+        Some("minecraft:stone"),
+    ];
+    assert!(
+        !void.matches_accepting("actuallyadditions:void_crystal", &swapped, &accepts),
+        "a stick is not the flint modifier, so a slot stays unclaimed"
+    );
+}
+
+#[test]
 fn the_empowerer_spends_five_thousand_over_fifty_ticks_from_each_of_four_stands() {
     let recipe = restonia_recipe();
     assert_eq!(
@@ -5381,7 +6036,7 @@ mod tests {
         );
     }
 
-    // The ore's generation (0.2.5). The carried `worldgen/configured_feature` and
+    // The ore's generation (0.2.5; folder fixed in 0.2.42). The carried `worldgen/feature` and
     // `placed_feature` only generate when a biome modifier attaches them, and 1.3.26's own
     // `add_black_quartz.json` names `actuallyadditions:bool_config_feature_modifier`, a type the
     // pin does not read. The port declares the same addition itself, so these pin the fields the
@@ -6558,6 +7213,46 @@ mod tests {
     }
 
     #[test]
+    fn redstone_mirror_takes_bound_signals_only_in_range() {
+        // In range: the bound block's per-facing arrays replace the stored
+        // ones, clamped to 0..15 (TileEntityPhantomRedstoneface :45-57).
+        let (weak, strong) = redstone_mirror(
+            true,
+            Some(([0, 5, 5, 5, 5, 5], [0, 0, 0, 0, 0, 0])),
+            ([0; 6], [0; 6]),
+        );
+        assert_eq!(weak, [0, 5, 5, 5, 5, 5]);
+        assert_eq!(strong, [0; 6]);
+        let (weak, _) =
+            redstone_mirror(true, Some(([99, -3, 5, 5, 5, 5], [0; 6])), ([0; 6], [0; 6]));
+        assert_eq!(weak, [15, 0, 5, 5, 5, 5], "signals clamp to 0..15");
+        // Out of range or unbound: upstream writes nothing, arrays stand.
+        let previous = ([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1]);
+        assert_eq!(
+            redstone_mirror(false, Some(([9; 6], [9; 6])), previous),
+            previous
+        );
+        assert_eq!(redstone_mirror(true, None, previous), previous);
+        assert_eq!(
+            redstone_mirror(false, None, ([0; 6], [0; 6])),
+            ([0; 6], [0; 6]),
+            "a fresh unbound face provides zero on every facing"
+        );
+    }
+
+    #[test]
+    fn redstone_signal_index_flips_the_face_pair() {
+        // Vanilla ordinal pairs DOWN/UP, NORTH/SOUTH, WEST/EAST: the pin
+        // hook's face is the opposite of the vanilla-passed side.
+        assert_eq!(redstone_signal_index(0), 1);
+        assert_eq!(redstone_signal_index(1), 0);
+        assert_eq!(redstone_signal_index(2), 3);
+        assert_eq!(redstone_signal_index(3), 2);
+        assert_eq!(redstone_signal_index(4), 5);
+        assert_eq!(redstone_signal_index(5), 4);
+    }
+
+    #[test]
     fn a_phantom_face_reaches_squared_range_and_only_valid_targets() {
         // isBoundThingInRange (:169): distSqr <= range * range, both sides squared.
         assert!(phantom_in_range([16, 100, 0], [0, 100, 0], PHANTOM_RANGE));
@@ -6593,6 +7288,122 @@ mod tests {
         );
         assert_eq!(restored_phantom_face(0, 5, 100, 0), PhantomFace::default());
         assert_eq!(restored_phantom_face(9, 5, 100, 0), PhantomFace::default());
+    }
+
+    #[test]
+    fn a_phantom_worker_doubles_its_range_three_per_contiguous_booster() {
+        // TileEntityPhantomPlacer.RANGE (:47) is 3; upgradeRange doubles it per
+        // booster directly above, stopping at the first gap (TileEntityPhantomface:43-55).
+        assert_eq!(phantom_worker_range([false, false, false]), 3);
+        assert_eq!(phantom_worker_range([true, false, false]), 6);
+        assert_eq!(phantom_worker_range([true, true, false]), 12);
+        assert_eq!(phantom_worker_range([true, true, true]), 24);
+        assert_eq!(phantom_worker_range([false, true, true]), 3);
+        assert!(phantom_in_range(
+            [3, 100, 0],
+            [0, 100, 0],
+            PHANTOM_WORKER_RANGE
+        ));
+        assert!(!phantom_in_range(
+            [4, 100, 0],
+            [0, 100, 0],
+            PHANTOM_WORKER_RANGE
+        ));
+    }
+
+    #[test]
+    fn a_phantom_worker_side_order_matches_world_util() {
+        // WorldUtil.getDirectionBySidesInOrder (:221-239): 0 up, 1 down, 2 north,
+        // 3 east, 4 south, anything else west. The placer places at bound + side.
+        assert_eq!(phantom_worker_side_offset(0), [0, 1, 0]);
+        assert_eq!(phantom_worker_side_offset(1), [0, -1, 0]);
+        assert_eq!(phantom_worker_side_offset(2), [0, 0, -1]);
+        assert_eq!(phantom_worker_side_offset(3), [1, 0, 0]);
+        assert_eq!(phantom_worker_side_offset(4), [0, 0, 1]);
+        assert_eq!(phantom_worker_side_offset(5), [-1, 0, 0]);
+        assert_eq!(phantom_worker_side_offset(6), [-1, 0, 0]);
+        assert_eq!(phantom_worker_side_offset(99), [-1, 0, 0]);
+    }
+
+    #[test]
+    fn a_phantom_worker_fires_on_its_thirty_tick_cycle_only_in_range() {
+        // TileEntityPhantomPlacer.serverTick (:120-127): cycle 0 reloads to 30, then
+        // counts down and fires at 0 - a 31-tick period, only while in range and
+        // unpowered in level mode.
+        let mut worker = PhantomWorker::placer();
+        assert!(
+            !worker.tick(Signal::Off, true),
+            "the reload tick does not fire"
+        );
+        assert_eq!(worker.cycle, PHANTOM_WORKER_CYCLE_TICKS);
+        for tick in 0..PHANTOM_WORKER_CYCLE_TICKS {
+            let fired = worker.tick(Signal::Off, true);
+            assert_eq!(fired, tick + 1 == PHANTOM_WORKER_CYCLE_TICKS, "tick {tick}");
+        }
+        assert_eq!(worker.cycle, 0);
+        // Out of range the countdown freezes (the in-range gate wraps the cycle).
+        let mut held = PhantomWorker::breaker();
+        held.cycle = 5;
+        for _ in 0..10 {
+            assert!(!held.tick(Signal::Off, false));
+        }
+        assert_eq!(held.cycle, 5, "out of range the cycle does not move");
+        // Powered in level mode the cycle freezes too.
+        for _ in 0..10 {
+            assert!(!held.tick(Signal::On, true));
+        }
+        assert_eq!(held.cycle, 5, "powered the cycle does not move");
+    }
+
+    #[test]
+    fn a_phantom_worker_pulse_mode_fires_once_per_rising_edge_in_range() {
+        let mut worker = PhantomWorker::placer();
+        worker.pulse = true;
+        assert!(!worker.tick(Signal::Off, true));
+        assert!(worker.tick(Signal::On, true), "the rising edge fires once");
+        assert!(
+            !worker.tick(Signal::On, true),
+            "a held signal does not refire"
+        );
+        assert!(!worker.tick(Signal::Off, true));
+        assert!(
+            worker.tick(Signal::On, true),
+            "the next rising edge fires again"
+        );
+        // The edge outside range is spent, not banked: doWork re-checks the range.
+        let mut away = PhantomWorker::breaker();
+        away.pulse = true;
+        assert!(
+            !away.tick(Signal::On, false),
+            "out of range a pulse does not fire"
+        );
+        assert!(
+            !away.tick(Signal::On, true),
+            "and the spent edge does not fire later"
+        );
+    }
+
+    #[test]
+    fn a_restored_phantom_worker_clamps_its_cycle_and_side() {
+        let restored = restored_phantom_worker(true, Some([4, 100, 0]), 999, true, 99);
+        assert!(restored.breaker);
+        assert_eq!(restored.bound, Some([4, 100, 0]));
+        assert_eq!(restored.cycle, PHANTOM_WORKER_CYCLE_TICKS);
+        assert!(restored.pulse);
+        assert_eq!(
+            restored.side, 0,
+            "an out-of-order side reads the default (up)"
+        );
+        assert_eq!(restored.signal, Signal::Off);
+        let fresh = restored_phantom_worker(false, None, -3, false, 3);
+        assert!(!fresh.breaker);
+        assert_eq!(fresh.cycle, 0);
+        assert_eq!(fresh.side, 3);
+        assert_eq!(
+            PhantomWorker::placer().side,
+            0,
+            "the upstream default side is up"
+        );
     }
 
     #[test]
@@ -7962,24 +8773,1579 @@ pub fn restored_empowerer(process_time: i32) -> Empowerer {
     }
 }
 
-/// The one recipe this slice carries, decoded from `EmpoweringRecipeGenerator.buildRecipes`
+/// The carried empowering recipes, decoded from `EmpoweringRecipeGenerator.buildRecipes`
 /// (upstream `cd9d9c63`): a Restonia Crystal plus red dye, a nether brick, redstone dust and a
-/// brick gives the empowered crystal, 5,000 FE per stand over 50 ticks. The generator's other
-/// rows name crystals and blocks this package does not ship, so they are not carried — the rule
-/// table takes whatever rows the content declares.
+/// brick gives the empowered crystal, an Enori Crystal plus gray dye, a snowball, a stone
+/// button and a cobblestone gives the empowered enori crystal, a Diamatine Crystal plus
+/// light-blue dye, two clay balls and a clay block gives the empowered diamatine crystal,
+/// a Palis Crystal plus cyan dye and three prismarine shards gives the empowered palis
+/// crystal, and an Emeradic Crystal plus a lime dye, short grass, a sapling and a slime ball
+/// gives the empowered emeradic crystal, and a Void Crystal plus a black dye, a coal, a flint and
+/// a stone gives the empowered void crystal, 5,000 FE per stand over 50 ticks each. The
+/// generator's other rows name crystals and blocks this package does not ship, so they are
+/// not carried - the rule table takes whatever rows the content declares.
 #[must_use]
 pub fn carried_empowering_recipes() -> Vec<EmpoweringRecipe> {
-    vec![EmpoweringRecipe {
-        output: "actuallyadditions:empowered_restonia_crystal".to_owned(),
-        output_count: 1,
-        base: vec!["actuallyadditions:restonia_crystal".to_owned()],
-        modifiers: vec![
-            vec!["#c:dyes/red".to_owned()],
-            vec!["minecraft:nether_brick".to_owned()],
-            vec!["#c:dusts/redstone".to_owned()],
-            vec!["minecraft:brick".to_owned()],
-        ],
-        energy_per_stand: 5_000,
-        time: 50,
-    }]
+    vec![
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_restonia_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:restonia_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/red".to_owned()],
+                vec!["minecraft:nether_brick".to_owned()],
+                vec!["#c:dusts/redstone".to_owned()],
+                vec!["minecraft:brick".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_enori_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:enori_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/gray".to_owned()],
+                vec!["minecraft:snowball".to_owned()],
+                vec!["minecraft:stone_button".to_owned()],
+                vec!["#c:cobblestones".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_diamatine_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:diamatine_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/light_blue".to_owned()],
+                vec!["minecraft:clay_ball".to_owned()],
+                vec!["minecraft:clay_ball".to_owned()],
+                vec!["minecraft:clay".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_palis_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:palis_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/cyan".to_owned()],
+                vec!["minecraft:prismarine_shard".to_owned()],
+                vec!["minecraft:prismarine_shard".to_owned()],
+                vec!["minecraft:prismarine_shard".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_emeradic_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:emeradic_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/lime".to_owned()],
+                vec!["minecraft:short_grass".to_owned()],
+                vec!["#minecraft:saplings".to_owned()],
+                vec!["#c:slimeballs".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+        EmpoweringRecipe {
+            output: "actuallyadditions:empowered_void_crystal".to_owned(),
+            output_count: 1,
+            base: vec!["actuallyadditions:void_crystal".to_owned()],
+            modifiers: vec![
+                vec!["#c:dyes/black".to_owned()],
+                vec!["#minecraft:coals".to_owned()],
+                vec!["minecraft:flint".to_owned()],
+                vec!["#c:stones".to_owned()],
+            ],
+            energy_per_stand: 5_000,
+            time: 50,
+        },
+    ]
+}
+
+/// The jar's `data/actuallyadditions/recipe/rice_paper.json`, the shaped diagonal.
+const RICE_PAPER_RECIPE: &str = "actuallyadditions:rice_paper";
+
+/// The recipe to craft when one grid matches several: the jar's shaped rice paper wins over its
+/// shapeless rice dough.
+///
+/// Both take three rice, and dough is shapeless, so it matches every grid paper's diagonal does;
+/// under the first-match rule the diagonal made dough and `actuallyadditions:rice_paper` was
+/// unreachable (measured in game). Paper's pattern matches only its exact diagonal, so choosing it
+/// whenever it matches keeps dough for every other three-rice grid.
+#[must_use]
+pub fn chosen_recipe(recipes: &[String], choice: u32) -> u32 {
+    match recipes.iter().position(|id| id == RICE_PAPER_RECIPE) {
+        Some(index) => u32::try_from(index).unwrap_or(choice),
+        None => choice,
+    }
+}
+
+#[cfg(test)]
+mod recipe_choice_tests {
+    use super::*;
+
+    fn ids(recipes: &[&str]) -> Vec<String> {
+        recipes.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_rice_paper_diagonal_wins_over_the_shapeless_dough() {
+        let dough_first = ids(&[
+            "actuallyadditions:rice_dough",
+            "actuallyadditions:rice_paper",
+        ]);
+        assert_eq!(
+            chosen_recipe(&dough_first, 0),
+            1,
+            "paper is the second match"
+        );
+        let paper_first = ids(&[
+            "actuallyadditions:rice_paper",
+            "actuallyadditions:rice_dough",
+        ]);
+        assert_eq!(
+            chosen_recipe(&paper_first, 1),
+            0,
+            "whichever order they come in"
+        );
+    }
+
+    #[test]
+    fn a_grid_without_paper_keeps_the_choice_it_was_given() {
+        let recipes = ids(&["actuallyadditions:rice_dough", "minecraft:paper"]);
+        assert_eq!(chosen_recipe(&recipes, 0), 0);
+        assert_eq!(
+            chosen_recipe(&recipes, 1),
+            1,
+            "the engine's choice is not overridden"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slice 48 (0.2.49) - the Display Stand and the crystal chain items.
+//
+// Read from `TileEntityDisplayStand.java`, `BlockDisplayStand.java` and
+// `EmpoweringRecipeGenerator.java` (upstream `cd9d9c63`). The Display Stand is one slot and a
+// `CustomEnergyStorage(80000, 1000, 0)`; its stack limit is one (`getMaxStackSize`), so it holds
+// exactly one modifier for the Empowerer. The crystal items are plain items: `enori_crystal` is
+// the Atomic Reconstructor's iron-ingot conversion, `advanced_coil` a shaped craft.
+// ---------------------------------------------------------------------------------------------
+
+/// `TileEntityDisplayStand.getMaxStackSize` returns 1: one modifier per stand.
+pub const DISPLAY_STAND_SLOT_LIMIT: u32 = 1;
+
+/// What a click on a Display Stand does (`BlockDisplayStand.useItemOn`, no GUI half).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StandClick {
+    /// An empty slot under a held item: one item goes in.
+    Insert,
+    /// An empty hand over a filled slot: the item goes to the player.
+    Take,
+    /// Nothing in the hand or the slot: the click only reads the status.
+    Read,
+    /// The slot already holds something: it never merges or replaces.
+    Refuse,
+}
+
+/// Decide a Display Stand click from the slot's item and the held item.
+#[must_use]
+pub fn stand_click(slot: Option<&str>, held: Option<&str>) -> StandClick {
+    match (slot, held) {
+        (None, None) => StandClick::Read,
+        (None, Some(_)) => StandClick::Insert,
+        (Some(_), None) => StandClick::Take,
+        (Some(_), Some(_)) => StandClick::Refuse,
+    }
+}
+
+/// What a placed Display Stand restores: its buffer clamped into
+/// `CustomEnergyStorage(80000, 1000, 0)`. A stale or edited item can name any int.
+#[must_use]
+pub fn restored_stand(energy: i32) -> i32 {
+    energy.clamp(0, DISPLAY_STAND_CAPACITY)
+}
+
+#[cfg(test)]
+mod display_stand_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_stand_takes_one_item_or_reads_the_status() {
+        assert_eq!(
+            stand_click(None, Some("minecraft:brick")),
+            StandClick::Insert,
+            "an empty hand with an item fills the empty slot"
+        );
+        assert_eq!(
+            stand_click(None, None),
+            StandClick::Read,
+            "nothing in either hand or slot only reads"
+        );
+    }
+
+    #[test]
+    fn a_restored_stand_is_clamped_into_its_buffer() {
+        assert_eq!(restored_stand(-5), 0, "a negative buffer is no buffer");
+        assert_eq!(restored_stand(12_345), 12_345, "a real buffer survives");
+        assert_eq!(
+            restored_stand(99_999),
+            80_000,
+            "an edited item cannot exceed CustomEnergyStorage(80000, ...)"
+        );
+    }
+
+    #[test]
+    fn a_full_stand_refuses_a_second_item_and_an_empty_hand_takes_it() {
+        assert_eq!(
+            DISPLAY_STAND_SLOT_LIMIT, 1,
+            "TileEntityDisplayStand.getMaxStackSize returns 1"
+        );
+        assert_eq!(
+            stand_click(Some("minecraft:brick"), Some("minecraft:brick")),
+            StandClick::Refuse,
+            "the slot is full at one, even of the same item"
+        );
+        assert_eq!(
+            stand_click(Some("minecraft:brick"), Some("minecraft:nether_brick")),
+            StandClick::Refuse,
+            "a different item never replaces one"
+        );
+        assert_eq!(
+            stand_click(Some("minecraft:brick"), None),
+            StandClick::Take,
+            "an empty hand takes the stand's item"
+        );
+    }
+}
+
+#[cfg(test)]
+mod charger_tests {
+    use super::*;
+
+    #[test]
+    fn the_energizer_offers_the_buffer_limited_by_the_items_room() {
+        assert_eq!(
+            energizer_offer(4_000, 0, BATTERY_CAPACITY, false),
+            4_000,
+            "an empty battery takes the whole 4,000 buffer"
+        );
+        assert_eq!(
+            energizer_offer(4_000, 198_000, BATTERY_CAPACITY, false),
+            2_000,
+            "a nearly full battery takes only its room"
+        );
+        assert_eq!(
+            energizer_offer(4_000, BATTERY_CAPACITY, BATTERY_CAPACITY, false),
+            0,
+            "a full battery takes nothing"
+        );
+        assert_eq!(
+            energizer_offer(0, 0, BATTERY_CAPACITY, false),
+            0,
+            "an empty buffer offers nothing"
+        );
+        assert_eq!(
+            energizer_offer(4_000, 0, 0, false),
+            0,
+            "an item with no energy handler takes nothing"
+        );
+        assert_eq!(
+            energizer_offer(4_000, 0, BATTERY_CAPACITY, true),
+            0,
+            "an occupied output slot stops the charge"
+        );
+        assert_eq!(
+            energizer_offer(70_000, 0, BATTERY_CAPACITY, false),
+            ENERGIZER_CAPACITY,
+            "an over-capacity buffer is read at its capacity"
+        );
+    }
+
+    #[test]
+    fn a_full_battery_is_handed_off_only_while_the_buffer_holds_energy() {
+        assert!(
+            energizer_hands_off(BATTERY_CAPACITY, BATTERY_CAPACITY, 1_000),
+            "a full battery leaves slot 0 while the buffer is charged"
+        );
+        assert!(
+            !energizer_hands_off(BATTERY_CAPACITY, BATTERY_CAPACITY, 0),
+            "upstream's hand-off is inside its storage > 0 block"
+        );
+        assert!(
+            !energizer_hands_off(BATTERY_CAPACITY - 1, BATTERY_CAPACITY, 1_000),
+            "a battery one FE short is not full"
+        );
+    }
+
+    #[test]
+    fn the_enervator_offers_the_buffers_room_limited_by_the_battery() {
+        assert_eq!(
+            enervator_offer(0, 10_000, BATTERY_CAPACITY, false),
+            10_000,
+            "an empty buffer takes the whole battery"
+        );
+        assert_eq!(
+            enervator_offer(49_500, 10_000, BATTERY_CAPACITY, false),
+            500,
+            "a nearly full buffer takes only its room"
+        );
+        assert_eq!(
+            enervator_offer(ENERVATOR_CAPACITY, 10_000, BATTERY_CAPACITY, false),
+            0,
+            "a full buffer takes nothing"
+        );
+        assert_eq!(
+            enervator_offer(0, 0, BATTERY_CAPACITY, false),
+            0,
+            "an empty battery gives nothing"
+        );
+        assert_eq!(
+            enervator_offer(0, 10_000, 0, false),
+            0,
+            "an item with no energy handler gives nothing"
+        );
+        assert_eq!(
+            enervator_offer(0, 10_000, BATTERY_CAPACITY, true),
+            0,
+            "an occupied output slot stops the drain"
+        );
+    }
+
+    #[test]
+    fn an_empty_battery_is_handed_off_only_while_the_buffer_has_room() {
+        assert!(
+            enervator_hands_off(0, 1_000),
+            "an empty battery leaves slot 0 while the buffer has room"
+        );
+        assert!(
+            !enervator_hands_off(0, ENERVATOR_CAPACITY),
+            "upstream reads canTakeUp only inside its storage < max block"
+        );
+        assert!(
+            !enervator_hands_off(1, 1_000),
+            "a battery holding one FE is not empty"
+        );
+    }
+
+    #[test]
+    fn a_saved_buffer_is_clamped_into_its_capacity() {
+        assert_eq!(restored_charger(-5, ENERGIZER_CAPACITY), 0);
+        assert_eq!(
+            restored_charger(70_000, ENERGIZER_CAPACITY),
+            ENERGIZER_CAPACITY
+        );
+        assert_eq!(restored_charger(1_234, ENERVATOR_CAPACITY), 1_234);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The Energy Laser Relay network
+// ---------------------------------------------------------------------------
+
+/// The three Energy Laser Relay block ids, one per tier (`ActuallyBlocks.LASER_RELAY`,
+/// `LASER_RELAY_ADVANCED`, `LASER_RELAY_EXTREME`).
+pub const RELAY_BLOCKS: [&str; 3] = [
+    "actuallyadditions:laser_relay",
+    "actuallyadditions:laser_relay_advanced",
+    "actuallyadditions:laser_relay_extreme",
+];
+
+/// The energy relay's three tiers (`TileEntityLaserRelayEnergy` and its Advanced/Extreme
+/// subclasses): each carries its own buffer and its own transfer loss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayTier {
+    Basic,
+    Advanced,
+    Extreme,
+}
+
+impl RelayTier {
+    /// Every tier, the jar's block order.
+    pub const ALL: [Self; 3] = [Self::Basic, Self::Advanced, Self::Extreme];
+
+    /// The tier a relay block id names, `None` for any other block.
+    #[must_use]
+    pub fn from_block_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tier| tier.block_id() == id)
+    }
+
+    /// The tier's block id.
+    #[must_use]
+    pub fn block_id(self) -> &'static str {
+        match self {
+            Self::Basic => RELAY_BLOCKS[0],
+            Self::Advanced => RELAY_BLOCKS[1],
+            Self::Extreme => RELAY_BLOCKS[2],
+        }
+    }
+
+    /// The relay's own energy cap: `CAP` is 1,000 on the basic tile, 10,000 on the advanced and
+    /// 100,000 on the extreme one.
+    #[must_use]
+    pub fn cap(self) -> i32 {
+        match self {
+            Self::Basic => 1_000,
+            Self::Advanced => 10_000,
+            Self::Extreme => 100_000,
+        }
+    }
+
+    /// The transfer loss in percent: `getLossPercentage` answers 5 / 8 / 10.
+    #[must_use]
+    pub fn loss_percent(self) -> i32 {
+        match self {
+            Self::Basic => 5,
+            Self::Advanced => 8,
+            Self::Extreme => 10,
+        }
+    }
+
+    /// The readout's name, upstream's `block.actuallyadditions.laser_relay*` translation.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Basic => "Energy Laser Relay",
+            Self::Advanced => "Advanced Energy Laser Relay",
+            Self::Extreme => "Extreme Energy Laser Relay",
+        }
+    }
+}
+
+/// The basic item relay block id (`ActuallyBlocks.LASER_RELAY_ITEM`).
+pub const ITEM_RELAY: &str = "actuallyadditions:laser_relay_item";
+/// The advanced item relay block id (`ActuallyBlocks.LASER_RELAY_ITEM_ADVANCED`).
+pub const ITEM_RELAY_ADVANCED: &str = "actuallyadditions:laser_relay_item_advanced";
+/// The two item relay block ids, the item half of the Laser Relay family.
+pub const ITEM_RELAY_BLOCKS: [&str; 2] = [ITEM_RELAY, ITEM_RELAY_ADVANCED];
+/// The fluid relay block id (`ActuallyBlocks.LASER_RELAY_FLUIDS`).
+pub const FLUID_RELAY: &str = "actuallyadditions:laser_relay_fluids";
+
+/// A relay's LaserType (`LaserType`): the energy, item and fluid relays form separate
+/// networks, and the Laser Wrench links two relays only of one type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaserKind {
+    Energy,
+    Item,
+    Fluid,
+}
+
+/// One relay block: an energy tier, one of the two item relays, or the fluid relay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayKind {
+    Energy(RelayTier),
+    Item { advanced: bool },
+    Fluid,
+}
+
+impl RelayKind {
+    /// Every relay block, the jar's order.
+    pub const ALL: [Self; 6] = [
+        Self::Energy(RelayTier::Basic),
+        Self::Energy(RelayTier::Advanced),
+        Self::Energy(RelayTier::Extreme),
+        Self::Item { advanced: false },
+        Self::Item { advanced: true },
+        Self::Fluid,
+    ];
+
+    /// The relay a block id names, `None` for any other block.
+    #[must_use]
+    pub fn from_block_id(id: &str) -> Option<Self> {
+        if let Some(tier) = RelayTier::from_block_id(id) {
+            return Some(Self::Energy(tier));
+        }
+        match id {
+            ITEM_RELAY => Some(Self::Item { advanced: false }),
+            ITEM_RELAY_ADVANCED => Some(Self::Item { advanced: true }),
+            FLUID_RELAY => Some(Self::Fluid),
+            _ => None,
+        }
+    }
+
+    /// The relay's block id.
+    #[must_use]
+    pub fn block_id(self) -> &'static str {
+        match self {
+            Self::Energy(tier) => tier.block_id(),
+            Self::Item { advanced: false } => ITEM_RELAY_BLOCKS[0],
+            Self::Item { advanced: true } => ITEM_RELAY_BLOCKS[1],
+            Self::Fluid => FLUID_RELAY,
+        }
+    }
+
+    /// The relay's LaserType: the wrench links only two of one type.
+    #[must_use]
+    pub fn laser_type(self) -> LaserKind {
+        match self {
+            Self::Energy(_) => LaserKind::Energy,
+            Self::Item { .. } => LaserKind::Item,
+            Self::Fluid => LaserKind::Fluid,
+        }
+    }
+
+    /// The relay's item transfer priority (`TileEntityLaserRelayItem.getPriority`): 0 on the
+    /// basic item relay, 10 on the advanced one (`super.getPriority() + 10`); the energy
+    /// relays move FE and the fluid relay moves mB, so both have none.
+    #[must_use]
+    pub fn priority(self) -> i32 {
+        match self {
+            Self::Item { advanced: true } => 10,
+            Self::Energy(_) | Self::Item { advanced: false } | Self::Fluid => 0,
+        }
+    }
+
+    /// The readout's name, upstream's `block.actuallyadditions.laser_relay*` translation.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Energy(tier) => tier.name(),
+            Self::Item { advanced: false } => "Item Laser Relay",
+            Self::Item { advanced: true } => "Advanced Item Laser Relay",
+            Self::Fluid => "Fluid Laser Relay",
+        }
+    }
+}
+
+/// Whether two relays may be linked by one wrench: the same LaserType
+/// (`ItemLaserWrench.useOn`'s `savedRelay.type == relay.type`).
+#[must_use]
+pub fn relay_same_type(first: RelayKind, second: RelayKind) -> bool {
+    first.laser_type() == second.laser_type()
+}
+
+/// Whether an advanced relay's whitelist admits `item` (`FilterSettings.check` with the
+/// default whitelist mode): an entry naming the item admits it; with no match the whitelist
+/// refuses (`return !whitelist`). An empty filter therefore admits nothing - the advanced
+/// relay's default until its GUI (blocked at this pin) or the harness command sets one. The
+/// basic relay has no filter and admits everything.
+#[must_use]
+pub fn relay_filter_allows(filter: &[String], item: &str) -> bool {
+    filter.iter().any(|entry| entry == item)
+}
+
+/// The energy relay's transfer mode (`TileEntityLaserRelayEnergy.Mode`), cycled by a click with
+/// the relay configure item (a redstone torch by default): `Both`, then `OutputOnly`, then
+/// `InputOnly`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayMode {
+    Both,
+    OutputOnly,
+    InputOnly,
+}
+
+impl RelayMode {
+    /// The next mode of the cycle (`Mode.getNext`).
+    #[must_use]
+    pub fn next(self) -> Self {
+        match self {
+            Self::Both => Self::OutputOnly,
+            Self::OutputOnly => Self::InputOnly,
+            Self::InputOnly => Self::Both,
+        }
+    }
+
+    /// The readout's word for the mode.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Both => "both",
+            Self::OutputOnly => "output-only",
+            Self::InputOnly => "input-only",
+        }
+    }
+
+    /// The mode a saved int names (`0` both is the default of a fresh compound).
+    #[must_use]
+    pub fn from_saved(value: i32) -> Self {
+        match value {
+            1 => Self::OutputOnly,
+            2 => Self::InputOnly,
+            _ => Self::Both,
+        }
+    }
+
+    /// The int the mode is saved as.
+    #[must_use]
+    pub fn saved(self) -> i32 {
+        match self {
+            Self::Both => 0,
+            Self::OutputOnly => 1,
+            Self::InputOnly => 2,
+        }
+    }
+}
+
+/// How far a link reaches without an upgrade (`TileEntityLaserRelay.MAX_DISTANCE`).
+pub const RELAY_RANGE: i32 = 15;
+
+/// The range upgrade's item id (`ActuallyItems.LASER_UPGRADE_RANGE`): the one item the relay's
+/// single slot reads for a longer reach.
+pub const RELAY_UPGRADE_RANGE: &str = "actuallyadditions:laser_upgrade_range";
+
+/// How far a link reaches with the range upgrade in the relay's slot
+/// (`TileEntityLaserRelay.MAX_DISTANCE_RANGED`).
+pub const RELAY_RANGE_UPGRADED: i32 = 35;
+
+/// The most relays one network walk visits: the port's guard (upstream's network has no size
+/// limit; a cycle in the link table would otherwise walk forever).
+pub const RELAY_NETWORK_MAX: usize = 256;
+
+/// The ticks after an upgrade insert during which an empty-hand click must not take it
+/// back: one click arrives as a use-on-block plus an air use (the akashictome fact at this
+/// pin), and the second half would undo the first.
+pub const UPGRADE_TAKE_GUARD: i64 = 5;
+
+/// Whether an empty-hand click may take a relay's upgrade out, given the game time of the
+/// last insert at that relay: a take within the guard is the insert click's second half.
+#[must_use]
+pub fn take_allowed(now: i64, inserted_at: Option<i64>) -> bool {
+    match inserted_at {
+        None => true,
+        Some(at) => now.saturating_sub(at) >= UPGRADE_TAKE_GUARD,
+    }
+}
+
+/// Whether an empty-hand click may take a relay's upgrade out at all: the **main hand** only,
+/// and past the insert guard. One use press is dispatched for both hands (`startUseItem`'s
+/// `for hand in Hand::BOTH`), so the off hand's empty click would otherwise take back what
+/// the main hand just put in - measured in game: the wrench click after an insert emptied
+/// the relay's slot (hosted run 50936522543).
+#[must_use]
+pub fn take_hand_allowed(main_hand: bool, now: i64, inserted_at: Option<i64>) -> bool {
+    main_hand && take_allowed(now, inserted_at)
+}
+
+/// Whether two relays may be linked (`ItemLaserWrench.useOn`): different positions, and the
+/// distance no more than the shorter of their ranges (`lowestRange`).
+#[must_use]
+pub fn relay_can_link(
+    first: [i32; 3],
+    second: [i32; 3],
+    first_range: i32,
+    second_range: i32,
+) -> bool {
+    if first == second {
+        return false;
+    }
+    let range = i64::from(first_range.min(second_range).max(0));
+    let [dx, dy, dz] = [
+        i64::from(first[0]) - i64::from(second[0]),
+        i64::from(first[1]) - i64::from(second[1]),
+        i64::from(first[2]) - i64::from(second[2]),
+    ];
+    dx * dx + dy * dy + dz * dz <= range * range
+}
+
+/// The relay positions reachable from `start` over the link table, `start` first then
+/// breadth-first: the connected component of upstream's `Network` pair set. `links` answers one
+/// relay's stored link list; every position is visited once however many pairs name it, and the
+/// walk stops at `limit`.
+#[must_use]
+pub fn relay_network(
+    start: [i32; 3],
+    limit: usize,
+    links: &dyn Fn([i32; 3]) -> Vec<[i32; 3]>,
+) -> Vec<[i32; 3]> {
+    let mut seen = vec![start];
+    let mut index = 0;
+    while index < seen.len() && seen.len() < limit {
+        let at = seen[index];
+        index += 1;
+        for next in links(at) {
+            if seen.contains(&next) {
+                continue;
+            }
+            seen.push(next);
+            if seen.len() >= limit {
+                break;
+            }
+        }
+    }
+    seen
+}
+
+/// The order an item network's relays are visited: highest priority first, ties keeping the
+/// walk's order (`TileEntityItemInterface` sorts its `GenericItemHandlerInfo` by
+/// `getPriority` descending before exposing the handlers; the advanced relay is +10).
+#[must_use]
+pub fn relay_priority_order(relays: &[([i32; 3], RelayKind)]) -> Vec<[i32; 3]> {
+    let mut ordered = relays.to_vec();
+    ordered.sort_by_key(|(_, kind)| std::cmp::Reverse(kind.priority()));
+    ordered.into_iter().map(|(pos, _)| pos).collect()
+}
+
+/// The share one receiver is offered: the relay's transfer split evenly over `receivers`, and
+/// the whole transfer when the split rounds to zero (`transferEnergyToReceiverInNeed`).
+#[must_use]
+pub fn relay_share(max_transfer: i32, receivers: usize) -> i32 {
+    let Ok(count) = i32::try_from(receivers) else {
+        return 0;
+    };
+    if count <= 0 {
+        return 0;
+    }
+    let split = max_transfer / count;
+    if split <= 0 { max_transfer } else { split }
+}
+
+/// The loss one transfer pays: `Mth.ceil(transferred * percentage / 100)`, waived when it would
+/// swallow the whole transfer (upstream's small-number guard).
+#[must_use]
+pub fn relay_loss(transferred: i32, loss_percent: i32) -> i32 {
+    if transferred <= 0 || loss_percent <= 0 {
+        return 0;
+    }
+    // `Mth.ceil(transferred * (loss / 100))`, in integers: the ceiling of the exact product.
+    let scaled = i64::from(transferred) * i64::from(loss_percent);
+    let loss = i32::try_from((scaled + 99) / 100).unwrap_or(i32::MAX);
+    // Upstream's small-number guard: a loss that would swallow the transfer is waived.
+    if loss >= transferred { 0 } else { loss }
+}
+
+/// The cap one transfer between two relays uses: the lower of the two tiers' caps
+/// (`Math.min(theRelay.getEnergyCap(), this.getEnergyCap())`).
+#[must_use]
+pub fn relay_effective_cap(first: RelayTier, second: RelayTier) -> i32 {
+    first.cap().min(second.cap())
+}
+
+/// The loss one transfer between two relays pays: the higher of the two tiers' percentages
+/// (`Math.max(theRelay.getLossPercentage(), this.getLossPercentage())`).
+#[must_use]
+pub fn relay_effective_loss(first: RelayTier, second: RelayTier) -> i32 {
+    first.loss_percent().max(second.loss_percent())
+}
+
+/// A relay's link reach: 15, or 35 while its slot holds the range upgrade
+/// (`TileEntityLaserRelay.getMaxRange` reads `inv.getStackInSlot(0)`).
+#[must_use]
+pub fn relay_range(upgrade: Option<&str>) -> i32 {
+    if upgrade == Some(RELAY_UPGRADE_RANGE) {
+        RELAY_RANGE_UPGRADED
+    } else {
+        RELAY_RANGE
+    }
+}
+
+/// The links of one relay that fall outside its reach and are removed when the range shrinks
+/// (`TileEntityLaserRelay.serverTick`: a pair whose squared distance is over the range squared
+/// is removed once `lastRange` changes): exactly the positions a link at that range could not
+/// have made.
+#[must_use]
+pub fn relay_out_of_range(links: &[[i32; 3]], at: [i32; 3], range: i32) -> Vec<[i32; 3]> {
+    links
+        .iter()
+        .copied()
+        .filter(|other| !relay_can_link(at, *other, range, range))
+        .collect()
+}
+
+/// The Fluid Laser Relay's transfer rate: `Machines.FLUID_LASER_TRANSFER_RATE`'s default,
+/// 10,000 mB a tick (the input mode's pull, `WorldUtil.doFluidInteraction`'s `maxTransfer`).
+pub const FLUID_RELAY_RATE: u32 = 10_000;
+
+/// The Fluid Laser Relay's staging tank in this port: upstream forwards synchronously and has
+/// no tank, so the buffer is the port's shape and holds one transfer rate.
+pub const FLUID_RELAY_CAPACITY: i32 = 10_000;
+
+/// How much an input-only fluid relay may pull from one neighbour this tick: the rate, capped
+/// by the room left in its buffer.
+#[must_use]
+pub fn fluid_relay_pull(buffer: i32, capacity: i32, rate: u32) -> u32 {
+    let room = capacity.saturating_sub(buffer.max(0));
+    u32::try_from(room).unwrap_or(0).min(rate)
+}
+
+/// The share one fluid receiver is offered: upstream's `amount / receivers`, and the whole
+/// amount when that split rounds to zero (`transferFluidToReceiverInNeed`).
+#[must_use]
+pub fn fluid_relay_share(amount: u32, receivers: usize) -> u32 {
+    let Ok(count) = u32::try_from(receivers) else {
+        return 0;
+    };
+    if count == 0 {
+        return 0;
+    }
+    let split = amount / count;
+    if split == 0 { amount } else { split }
+}
+
+// ---------------------------------------------------------------------------
+// The relay's exact shape (0.2.72)
+// ---------------------------------------------------------------------------
+
+/// Upstream's `VoxelShapes.LaserRelayShapes.SHAPE_U`: the 23 `Block.box` entries the union joins,
+/// in 1/16 pixel units, exactly as the artefact lists them. The union covers 472 of the cell's
+/// 4,096 unit voxels; a content declaration holds at most 16 boxes, which is why the declared
+/// fallback carries a 16-box subset and the block entity publishes this full list.
+pub const RELAY_UP_BOXES_PX: [[i32; 6]; 23] = [
+    [1, 0, 1, 15, 1, 15],
+    [4, 2, 4, 12, 4, 12],
+    [6, 4, 6, 7, 5, 7],
+    [9, 4, 9, 10, 5, 10],
+    [6, 4, 9, 7, 5, 10],
+    [3, 1, 12, 4, 5, 13],
+    [12, 1, 12, 13, 5, 13],
+    [3, 1, 3, 4, 5, 4],
+    [12, 1, 3, 13, 5, 4],
+    [3, 4, 4, 4, 5, 12],
+    [3, 1, 4, 4, 2, 12],
+    [12, 4, 4, 13, 5, 12],
+    [12, 1, 4, 13, 2, 12],
+    [4, 4, 12, 12, 5, 13],
+    [4, 4, 3, 12, 5, 4],
+    [4, 1, 12, 12, 2, 13],
+    [4, 1, 3, 12, 2, 4],
+    [9, 4, 6, 10, 5, 7],
+    [7, 4, 7, 9, 6, 9],
+    [7, 6, 7, 9, 11, 9],
+    [6, 5, 6, 10, 6, 10],
+    [6, 7, 6, 10, 8, 10],
+    [6, 9, 6, 10, 10, 10],
+];
+
+/// One box turned as `VoxelShapeUtils.rotate(AABB, Direction)` turns it (the Mekanism code the
+/// artefact copies): moved to the block's centre, the axis swap and negation of the direction,
+/// then moved back with each axis' min/max put in order.
+#[must_use]
+fn rotate_box(b: [f64; 6], facing: &str) -> [f64; 6] {
+    let [x1, y1, z1, x2, y2, z2] = [
+        b[0] - 0.5,
+        b[1] - 0.5,
+        b[2] - 0.5,
+        b[3] - 0.5,
+        b[4] - 0.5,
+        b[5] - 0.5,
+    ];
+    let (a, b, c, d, e, f) = match facing {
+        "down" => (x1, y1, z1, x2, y2, z2),
+        "up" => (x1, -y1, -z1, x2, -y2, -z2),
+        "north" => (x1, -z1, y1, x2, -z2, y2),
+        "south" => (-x1, -z1, -y1, -x2, -z2, -y2),
+        "west" => (y1, -z1, -x1, y2, -z2, -x2),
+        _ => (-y1, -z1, x1, -y2, -z2, x2), // east, the direction match's default
+    };
+    [
+        a.min(d) + 0.5,
+        b.min(e) + 0.5,
+        c.min(f) + 0.5,
+        a.max(d) + 0.5,
+        b.max(e) + 0.5,
+        c.max(f) + 0.5,
+    ]
+}
+
+/// The exact Laser Relay shape for one facing, as its block entity publishes it: `SHAPE_U` for
+/// up, `rotate(SHAPE_U, UP)` for down, and that turned by the side's direction - the six values
+/// `BlockLaserRelay.getShape` answers.
+#[must_use]
+pub fn relay_shape_boxes(facing: &str) -> Vec<[f64; 6]> {
+    let up = RELAY_UP_BOXES_PX.map(|b| b.map(|v| f64::from(v) / 16.0));
+    let down = up.map(|b| rotate_box(b, "up"));
+    match facing {
+        "up" => up.to_vec(),
+        "down" => down.to_vec(),
+        side => down.iter().map(|&b| rotate_box(b, side)).collect(),
+    }
+}
+
+/// The unit voxels (1/16 each) a list of block-local boxes covers, overlaps counted once: the
+/// union's volume. Every box is put on the 1/16 grid, which every shape the relay publishes is.
+#[must_use]
+pub fn shape_voxels(boxes: &[[f64; 6]]) -> u32 {
+    let mut cells = std::collections::BTreeSet::new();
+    for b in boxes {
+        let [x1, y1, z1, x2, y2, z2] = b.map(|v| (v * 16.0).round() as i32);
+        for x in x1..x2 {
+            for y in y1..y2 {
+                for z in z1..z2 {
+                    cells.insert((x, y, z));
+                }
+            }
+        }
+    }
+    u32::try_from(cells.len()).unwrap_or(u32::MAX)
+}
+
+// ---------------------------------------------------------------------------
+// The Double Crusher's screen (0.2.72)
+// ---------------------------------------------------------------------------
+
+/// The Double Crusher screen's auto-split button, `[x, y, width, height]` in GUI pixels:
+/// upstream `CrusherScreen.init` puts a 16x16 "S" button at `leftPos - 10, topPos`; the port's
+/// mod screen has no menu panel, so the button sits just inside the window's top-left.
+pub const CRUSHER_SCREEN_BUTTON: [f32; 4] = [8.0, 8.0, 16.0, 16.0];
+
+/// Whether `point` is inside `rect` (`[x, y, width, height]`), half-open as a widget's hit test.
+#[must_use]
+pub fn screen_button_hit(rect: [f32; 4], point: [f32; 2]) -> bool {
+    (rect[0]..rect[0] + rect[2]).contains(&point[0])
+        && (rect[1]..rect[1] + rect[3]).contains(&point[1])
+}
+
+/// The button's label: upstream's "S" tinted dark green when on and red when off; the port
+/// spells the state out instead of drawing a coloured glyph.
+#[must_use]
+pub fn screen_button_label(auto_split: bool) -> &'static str {
+    if auto_split {
+        "Auto-split: on"
+    } else {
+        "Auto-split: off"
+    }
+}
+
+/// The Double Crusher screen's state while it is open: the machine it was opened for and the
+/// flag its button shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CrusherScreen {
+    pub pos: [i32; 3],
+    pub auto_split: bool,
+}
+
+impl CrusherScreen {
+    /// A screen for `pos` showing `auto_split`.
+    #[must_use]
+    pub fn new(pos: [i32; 3], auto_split: bool) -> Self {
+        Self { pos, auto_split }
+    }
+
+    /// A press at `point`: on the button it flips the shown flag and answers the machine whose
+    /// flag the press applies, `None` off the button.
+    pub fn click(&mut self, point: [f32; 2]) -> Option<[i32; 3]> {
+        if !screen_button_hit(CRUSHER_SCREEN_BUTTON, point) {
+            return None;
+        }
+        self.auto_split = !self.auto_split;
+        Some(self.pos)
+    }
+}
+
+#[cfg(test)]
+mod relay_shape_screen_tests {
+    use super::*;
+
+    /// The 16-box subset the content declaration carried before the block entity published the
+    /// union (`tools/assemble_content.py` `RELAY_UP_BOXES`): the measured fallback.
+    const RELAY_UP_BOXES_16_PX: [[i32; 6]; 16] = [
+        [1, 0, 1, 15, 1, 15],
+        [3, 0, 3, 4, 2, 13],
+        [3, 0, 3, 4, 5, 4],
+        [3, 0, 3, 13, 2, 4],
+        [3, 0, 12, 4, 5, 13],
+        [3, 0, 12, 13, 2, 13],
+        [3, 4, 3, 4, 5, 13],
+        [3, 4, 3, 13, 5, 4],
+        [3, 4, 12, 13, 5, 13],
+        [4, 2, 4, 12, 4, 12],
+        [6, 5, 6, 10, 6, 10],
+        [6, 7, 6, 10, 8, 10],
+        [6, 9, 6, 10, 10, 10],
+        [7, 2, 7, 9, 11, 9],
+        [12, 0, 3, 13, 2, 13],
+        [12, 4, 3, 13, 5, 13],
+    ];
+
+    #[test]
+    fn the_relay_shape_is_the_jars_union_in_every_facing() {
+        assert_eq!(
+            RELAY_UP_BOXES_PX.len(),
+            23,
+            "SHAPE_U's 23 Block.box entries"
+        );
+        assert_eq!(
+            shape_voxels(&relay_shape_boxes("up")),
+            472,
+            "the union's 472 unit voxels"
+        );
+        for facing in ["up", "down", "north", "south", "east", "west"] {
+            assert_eq!(
+                shape_voxels(&relay_shape_boxes(facing)),
+                472,
+                "{facing} keeps the union's volume"
+            );
+        }
+        let subset = RELAY_UP_BOXES_16_PX.map(|b| b.map(|v| f64::from(v) / 16.0));
+        assert_eq!(
+            shape_voxels(&subset),
+            464,
+            "the declared 16-box fallback missed exactly eight voxels"
+        );
+    }
+
+    #[test]
+    fn the_sides_are_the_down_shape_turned_and_a_double_flip_is_the_identity() {
+        let up = relay_shape_boxes("up");
+        assert_ne!(relay_shape_boxes("north"), up, "north is not up");
+        assert_ne!(relay_shape_boxes("down"), up, "down is not up");
+        for b in &up {
+            assert_eq!(
+                rotate_box(rotate_box(*b, "up"), "up"),
+                *b,
+                "flipping a box twice gives it back"
+            );
+        }
+        let down = relay_shape_boxes("down");
+        assert_eq!(
+            down,
+            up.iter().map(|&b| rotate_box(b, "up")).collect::<Vec<_>>(),
+            "down is SHAPE_U turned by UP"
+        );
+        assert_eq!(
+            relay_shape_boxes("east"),
+            down.iter()
+                .map(|&b| rotate_box(b, "east"))
+                .collect::<Vec<_>>(),
+            "a side is SHAPE_D turned by its direction"
+        );
+    }
+
+    #[test]
+    fn the_screen_button_is_hit_only_inside_it() {
+        let rect = CRUSHER_SCREEN_BUTTON;
+        assert!(
+            screen_button_hit(rect, [rect[0], rect[1]]),
+            "the top-left corner is inside"
+        );
+        assert!(
+            screen_button_hit(rect, [rect[0] + rect[2] - 0.5, rect[1] + rect[3] - 0.5]),
+            "the far corner is inside"
+        );
+        assert!(
+            !screen_button_hit(rect, [rect[0] - 0.5, rect[1]]),
+            "left of it is outside"
+        );
+        assert!(
+            !screen_button_hit(rect, [rect[0] + rect[2], rect[1]]),
+            "the right edge is half-open"
+        );
+        assert!(
+            !screen_button_hit(rect, [rect[0], rect[1] + rect[3]]),
+            "the bottom edge is half-open"
+        );
+    }
+
+    #[test]
+    fn a_click_on_the_button_flips_the_shown_flag_and_names_its_machine() {
+        let mut screen = CrusherScreen::new([3, 100, -7], false);
+        assert_eq!(screen_button_label(screen.auto_split), "Auto-split: off");
+        assert_eq!(
+            screen.click([1.0, 1.0]),
+            None,
+            "off the button nothing happens"
+        );
+        assert!(!screen.auto_split, "the flag is untouched");
+        assert_eq!(screen.click([12.0, 12.0]), Some([3, 100, -7]));
+        assert!(screen.auto_split, "a press on the button flips it");
+        assert_eq!(screen_button_label(screen.auto_split), "Auto-split: on");
+        assert_eq!(screen.click([12.0, 12.0]), Some([3, 100, -7]));
+        assert!(!screen.auto_split, "a second press flips it back");
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn the_tiers_carry_the_jars_buffer_and_loss_numbers() {
+        assert_eq!(
+            RelayTier::Basic.cap(),
+            1_000,
+            "TileEntityLaserRelayEnergy.CAP"
+        );
+        assert_eq!(RelayTier::Advanced.cap(), 10_000, "the advanced tile's CAP");
+        assert_eq!(RelayTier::Extreme.cap(), 100_000, "the extreme tile's CAP");
+        assert_eq!(RelayTier::Basic.loss_percent(), 5, "getLossPercentage");
+        assert_eq!(
+            RelayTier::Advanced.loss_percent(),
+            8,
+            "the advanced tile's loss"
+        );
+        assert_eq!(
+            RelayTier::Extreme.loss_percent(),
+            10,
+            "the extreme tile's loss"
+        );
+        for tier in RelayTier::ALL {
+            assert_eq!(
+                RelayTier::from_block_id(tier.block_id()),
+                Some(tier),
+                "every relay block id reads back as its tier"
+            );
+        }
+        assert_eq!(RelayTier::from_block_id("actuallyadditives:crusher"), None);
+        assert_eq!(
+            RelayTier::from_block_id("actuallyadditions:laser_relay_item"),
+            None,
+            "the item relay is another LaserType, not an energy tier"
+        );
+        assert_eq!(RelayTier::Basic.name(), "Energy Laser Relay");
+        assert_eq!(RelayTier::Advanced.name(), "Advanced Energy Laser Relay");
+        assert_eq!(RelayTier::Extreme.name(), "Extreme Energy Laser Relay");
+    }
+
+    #[test]
+    fn a_link_needs_two_different_relays_within_the_shorter_range() {
+        assert!(
+            !relay_can_link([0, 100, 0], [0, 100, 0], RELAY_RANGE, RELAY_RANGE),
+            "a relay cannot link to itself"
+        );
+        assert!(
+            relay_can_link([0, 100, 0], [15, 100, 0], RELAY_RANGE, RELAY_RANGE),
+            "fifteen blocks is exactly the range (225 = 15 squared)"
+        );
+        assert!(
+            !relay_can_link([0, 100, 0], [16, 100, 0], RELAY_RANGE, RELAY_RANGE),
+            "sixteen blocks is past it (256 > 225)"
+        );
+        assert!(
+            relay_can_link([0, 100, 0], [8, 100, 0], 8, RELAY_RANGE),
+            "the range upgrade's 35 does not reach here, but 8 does: both ranges are at least 8"
+        );
+        assert!(
+            !relay_can_link([0, 100, 0], [9, 100, 0], 8, RELAY_RANGE),
+            "the shorter range (8) is the limit: 81 > 64"
+        );
+    }
+
+    #[test]
+    fn the_network_is_the_connected_component_of_the_link_table() {
+        let a = [0, 100, 0];
+        let b = [1, 100, 0];
+        let c = [2, 100, 0];
+        let d = [10, 100, 0];
+        let e = [11, 100, 0];
+        let x = [50, 100, 0];
+        let mut table: HashMap<[i32; 3], Vec<[i32; 3]>> = HashMap::new();
+        table.insert(a, vec![b]);
+        table.insert(b, vec![a, c, x]);
+        table.insert(c, vec![b]);
+        table.insert(d, vec![e]);
+        table.insert(e, vec![d]);
+        let links = |at: [i32; 3]| table.get(&at).cloned().unwrap_or_default();
+        assert_eq!(
+            relay_network(b, RELAY_NETWORK_MAX, &links),
+            vec![b, a, c, x],
+            "b reaches both its neighbors and the dangling x, breadth-first"
+        );
+        assert_eq!(
+            relay_network(c, RELAY_NETWORK_MAX, &links),
+            vec![c, b, a, x],
+            "the component is the same from any member"
+        );
+        assert_eq!(
+            relay_network(d, RELAY_NETWORK_MAX, &links),
+            vec![d, e],
+            "a separate pair is its own network"
+        );
+        assert_eq!(
+            relay_network([99, 100, 0], RELAY_NETWORK_MAX, &links),
+            vec![[99, 100, 0]],
+            "an unlinked relay is a network of one"
+        );
+        assert_eq!(
+            relay_network(b, 2, &links),
+            vec![b, a],
+            "the walk stops at the limit"
+        );
+    }
+
+    #[test]
+    fn the_share_splits_evenly_and_falls_back_to_the_whole() {
+        assert_eq!(
+            relay_share(400, 1),
+            400,
+            "one receiver takes the whole transfer"
+        );
+        assert_eq!(relay_share(400, 2), 200, "two split it evenly");
+        assert_eq!(
+            relay_share(401, 2),
+            200,
+            "an odd transfer splits down (upstream divides)"
+        );
+        assert_eq!(
+            relay_share(2, 3),
+            2,
+            "a split that rounds to zero falls back to the whole"
+        );
+        assert_eq!(relay_share(0, 2), 0, "an empty relay shares nothing");
+        assert_eq!(relay_share(400, 0), 0, "no receiver, nothing shared");
+    }
+
+    #[test]
+    fn the_loss_is_the_ceiling_and_vanishes_when_it_would_swallow_the_transfer() {
+        assert_eq!(relay_loss(100, 5), 5, "5% of 100 is exactly 5");
+        assert_eq!(relay_loss(20, 5), 1, "ceil(1.0) is 1");
+        assert_eq!(relay_loss(99, 5), 5, "ceil(4.95) is 5");
+        assert_eq!(relay_loss(10, 8), 1, "ceil(0.8) is 1");
+        assert_eq!(relay_loss(10_000, 10), 1_000, "10% of 10,000 is 1,000");
+        assert_eq!(
+            relay_loss(1, 5),
+            0,
+            "a loss that would swallow the transfer is waived"
+        );
+        assert_eq!(relay_loss(0, 5), 0, "nothing transferred, nothing lost");
+    }
+
+    #[test]
+    fn a_mixed_link_takes_the_lower_cap_and_the_higher_loss() {
+        assert_eq!(
+            relay_effective_cap(RelayTier::Basic, RelayTier::Extreme),
+            1_000,
+            "the basic cap bounds a link to an extreme relay"
+        );
+        assert_eq!(
+            relay_effective_cap(RelayTier::Advanced, RelayTier::Extreme),
+            10_000,
+            "the advanced cap bounds the same link"
+        );
+        assert_eq!(
+            relay_effective_cap(RelayTier::Extreme, RelayTier::Extreme),
+            100_000,
+            "two extremes take the extreme cap"
+        );
+        assert_eq!(
+            relay_effective_loss(RelayTier::Basic, RelayTier::Extreme),
+            10,
+            "the extreme loss governs a mixed link"
+        );
+        assert_eq!(
+            relay_effective_loss(RelayTier::Advanced, RelayTier::Basic),
+            8,
+            "the advanced loss governs it too"
+        );
+        assert_eq!(
+            relay_effective_loss(RelayTier::Basic, RelayTier::Basic),
+            5,
+            "two basics pay the basic loss"
+        );
+    }
+
+    #[test]
+    fn the_mode_cycles_both_output_input() {
+        assert_eq!(RelayMode::Both.next(), RelayMode::OutputOnly);
+        assert_eq!(RelayMode::OutputOnly.next(), RelayMode::InputOnly);
+        assert_eq!(RelayMode::InputOnly.next(), RelayMode::Both);
+        for mode in [RelayMode::Both, RelayMode::OutputOnly, RelayMode::InputOnly] {
+            assert_eq!(
+                RelayMode::from_saved(mode.saved()),
+                mode,
+                "every mode reads back from its saved int"
+            );
+        }
+        assert_eq!(
+            RelayMode::from_saved(0),
+            RelayMode::Both,
+            "a fresh compound is both"
+        );
+        assert_eq!(
+            RelayMode::from_saved(99),
+            RelayMode::Both,
+            "an unknown int is both"
+        );
+        assert_eq!(RelayMode::Both.name(), "both");
+        assert_eq!(RelayMode::OutputOnly.name(), "output-only");
+        assert_eq!(RelayMode::InputOnly.name(), "input-only");
+    }
+
+    #[test]
+    fn the_range_upgrade_extends_a_relays_reach_to_thirty_five() {
+        assert_eq!(
+            relay_range(None),
+            RELAY_RANGE,
+            "an empty slot is the base 15"
+        );
+        assert_eq!(
+            relay_range(Some("minecraft:stick")),
+            RELAY_RANGE,
+            "another item changes nothing"
+        );
+        assert_eq!(
+            relay_range(Some("actuallyadditions:laser_upgrade_invisibility")),
+            RELAY_RANGE,
+            "the invisibility upgrade is not the range one"
+        );
+        assert_eq!(
+            relay_range(Some(RELAY_UPGRADE_RANGE)),
+            RELAY_RANGE_UPGRADED,
+            "MAX_DISTANCE_RANGED with the range upgrade in the slot"
+        );
+    }
+
+    #[test]
+    fn the_prune_takes_exactly_the_links_beyond_the_current_range() {
+        let at = [0, 100, 0];
+        let links = [
+            [10, 100, 0],
+            [15, 100, 0],
+            [20, 100, 0],
+            [0, 100, 34],
+            [0, 100, 36],
+        ];
+        assert_eq!(
+            relay_out_of_range(&links, at, RELAY_RANGE),
+            vec![[20, 100, 0], [0, 100, 34], [0, 100, 36]],
+            "15 is exactly in range; 20, 34 and 36 are not"
+        );
+        assert_eq!(
+            relay_out_of_range(&links, at, RELAY_RANGE_UPGRADED),
+            vec![[0, 100, 36]],
+            "the upgrade keeps 34 but not 36"
+        );
+        assert!(
+            relay_out_of_range(&[], at, RELAY_RANGE).is_empty(),
+            "a relay with no links has nothing to prune"
+        );
+    }
+
+    #[test]
+    fn an_upgrade_cannot_be_taken_back_by_the_click_that_inserted_it() {
+        assert!(
+            take_allowed(100, None),
+            "nothing was inserted, nothing to guard"
+        );
+        assert!(
+            !take_allowed(100, Some(100)),
+            "the same tick is the insert click's second half"
+        );
+        assert!(
+            !take_allowed(104, Some(100)),
+            "four ticks later is still the same click"
+        );
+        assert!(
+            take_allowed(105, Some(100)),
+            "the guard expires after five ticks"
+        );
+        assert!(
+            take_allowed(200, Some(100)),
+            "a later deliberate click takes it"
+        );
+        assert!(
+            !take_allowed(99, Some(100)),
+            "a clock that went backwards cannot open it"
+        );
+    }
+
+    #[test]
+    fn only_the_main_hand_takes_an_upgrade_out() {
+        assert!(
+            take_hand_allowed(true, 200, Some(100)),
+            "a later main-hand click takes it"
+        );
+        assert!(
+            !take_hand_allowed(false, 200, Some(100)),
+            "the off hand's empty click of the same press never takes it"
+        );
+        assert!(
+            !take_hand_allowed(false, 100, None),
+            "the off hand is refused even with nothing inserted"
+        );
+        assert!(
+            !take_hand_allowed(true, 104, Some(100)),
+            "the insert guard still holds on the main hand"
+        );
+    }
+
+    #[test]
+    fn the_item_relays_are_the_item_laser_type_with_the_advanced_priority() {
+        let basic = RelayKind::from_block_id("actuallyadditions:laser_relay_item");
+        let advanced = RelayKind::from_block_id("actuallyadditions:laser_relay_item_advanced");
+        assert_eq!(basic, Some(RelayKind::Item { advanced: false }));
+        assert_eq!(advanced, Some(RelayKind::Item { advanced: true }));
+        assert_eq!(
+            RelayKind::from_block_id("actuallyadditions:laser_relay"),
+            Some(RelayKind::Energy(RelayTier::Basic)),
+            "the energy tier still reads as its own kind"
+        );
+        assert_eq!(RelayKind::from_block_id("actuallyadditives:crusher"), None);
+        for kind in RelayKind::ALL {
+            assert_eq!(
+                RelayKind::from_block_id(kind.block_id()),
+                Some(kind),
+                "every relay block id reads back as its kind"
+            );
+        }
+        assert_eq!(
+            basic.map(RelayKind::laser_type),
+            Some(LaserKind::Item),
+            "LaserType.ITEM"
+        );
+        assert_eq!(
+            RelayKind::Energy(RelayTier::Extreme).laser_type(),
+            LaserKind::Energy
+        );
+        assert_eq!(
+            basic.map(RelayKind::priority),
+            Some(0),
+            "the basic priority"
+        );
+        assert_eq!(
+            advanced.map(RelayKind::priority),
+            Some(10),
+            "the advanced relay is getPriority() + 10"
+        );
+        assert_eq!(
+            RelayKind::Energy(RelayTier::Basic).priority(),
+            0,
+            "the energy relay moves FE and has no item priority"
+        );
+        assert_eq!(
+            basic.map(RelayKind::name),
+            Some("Item Laser Relay"),
+            "the jar's block.actuallyadditions.laser_relay_item"
+        );
+        assert_eq!(
+            advanced.map(RelayKind::name),
+            Some("Advanced Item Laser Relay")
+        );
+    }
+
+    #[test]
+    fn a_wrench_links_two_relays_of_one_laser_type_only() {
+        let energy = RelayKind::Energy(RelayTier::Basic);
+        let extreme = RelayKind::Energy(RelayTier::Extreme);
+        let item = RelayKind::Item { advanced: false };
+        let advanced = RelayKind::Item { advanced: true };
+        let fluid = RelayKind::Fluid;
+        assert!(
+            relay_same_type(energy, extreme),
+            "two energy relays are one type however different their tiers"
+        );
+        assert!(
+            relay_same_type(item, advanced),
+            "the two item relays are one type too"
+        );
+        assert!(
+            !relay_same_type(energy, item),
+            "an energy relay and an item relay cannot link (LaserType differs)"
+        );
+        assert!(!relay_same_type(item, extreme));
+        assert!(
+            relay_same_type(fluid, fluid),
+            "two fluid relays are LaserType.FLUID"
+        );
+        assert!(
+            !relay_same_type(fluid, energy) && !relay_same_type(fluid, item),
+            "the fluid relay links to neither an energy nor an item relay"
+        );
+    }
+
+    #[test]
+    fn the_fluid_relay_is_the_fluid_laser_type() {
+        let fluid = RelayKind::from_block_id("actuallyadditions:laser_relay_fluids");
+        assert_eq!(fluid, Some(RelayKind::Fluid));
+        assert_eq!(
+            fluid.map(RelayKind::laser_type),
+            Some(LaserKind::Fluid),
+            "LaserType.FLUID"
+        );
+        assert_eq!(
+            fluid.map(RelayKind::priority),
+            Some(0),
+            "the fluid relay moves mB and has no item priority"
+        );
+        assert_eq!(
+            fluid.map(RelayKind::name),
+            Some("Fluid Laser Relay"),
+            "the jar's block.actuallyadditions.laser_relay_fluids"
+        );
+        for kind in RelayKind::ALL {
+            assert_eq!(
+                RelayKind::from_block_id(kind.block_id()),
+                Some(kind),
+                "every relay block id reads back as its kind"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_whitelist_admits_nothing_and_a_named_item_passes() {
+        let empty: Vec<String> = Vec::new();
+        assert!(
+            !relay_filter_allows(&empty, "minecraft:coal"),
+            "an empty whitelist is the advanced relay's default and admits nothing"
+        );
+        let coal = vec!["minecraft:coal".to_owned()];
+        assert!(relay_filter_allows(&coal, "minecraft:coal"));
+        assert!(
+            !relay_filter_allows(&coal, "minecraft:stick"),
+            "an item the whitelist does not name is refused"
+        );
+    }
+
+    #[test]
+    fn the_item_network_visits_the_highest_priority_relay_first() {
+        let a = [0, 100, 0];
+        let b = [10, 100, 0];
+        let c = [20, 100, 0];
+        let basic = RelayKind::Item { advanced: false };
+        let advanced = RelayKind::Item { advanced: true };
+        assert_eq!(
+            relay_priority_order(&[(a, basic), (b, advanced), (c, basic)]),
+            vec![b, a, c],
+            "the advanced relay's +10 sorts it first and equal priorities keep their order"
+        );
+        assert_eq!(
+            relay_priority_order(&[(c, basic), (a, basic)]),
+            vec![c, a],
+            "two basics keep the walk's order"
+        );
+        assert!(
+            relay_priority_order(&[]).is_empty(),
+            "an empty network has no relay to visit"
+        );
+    }
+
+    #[test]
+    fn a_fluid_relay_pulls_up_to_its_rate_and_its_room() {
+        assert_eq!(
+            fluid_relay_pull(0, 10_000, FLUID_RELAY_RATE),
+            10_000,
+            "an empty relay pulls a whole rate"
+        );
+        assert_eq!(
+            fluid_relay_pull(4_000, 10_000, FLUID_RELAY_RATE),
+            6_000,
+            "the room left caps the pull"
+        );
+        assert_eq!(
+            fluid_relay_pull(10_000, 10_000, FLUID_RELAY_RATE),
+            0,
+            "a full relay pulls nothing"
+        );
+        assert_eq!(
+            fluid_relay_pull(0, 10_000, 2_500),
+            2_500,
+            "a lower rate caps the pull"
+        );
+        assert_eq!(
+            fluid_relay_pull(-5, 10_000, FLUID_RELAY_RATE),
+            10_000,
+            "a corrupt buffer reads as empty first"
+        );
+    }
+
+    #[test]
+    fn a_fluid_transfer_is_shared_over_its_receivers_and_never_rounds_to_nothing() {
+        assert_eq!(fluid_relay_share(3_000, 4), 750);
+        assert_eq!(
+            fluid_relay_share(3, 4),
+            3,
+            "a split below one mB is the whole amount"
+        );
+        assert_eq!(
+            fluid_relay_share(1_000, 0),
+            0,
+            "with no receiver, nothing is offered"
+        );
+        assert_eq!(fluid_relay_share(1_000, 1), 1_000);
+    }
 }

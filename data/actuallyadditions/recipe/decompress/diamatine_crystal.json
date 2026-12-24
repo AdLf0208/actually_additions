@@ -1,0 +1,11 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:diamatine_crystal_block"
+  ],
+  "result": {
+    "count": 9,
+    "id": "actuallyadditions:diamatine_crystal"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

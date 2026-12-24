@@ -1,0 +1,20 @@
+{
+  "category": "misc",
+  "key": {
+    "C": "#c:cobblestones",
+    "E": "actuallyadditions:enori_crystal",
+    "F": "minecraft:furnace",
+    "I": "actuallyadditions:iron_casing",
+    "X": "actuallyadditions:basic_coil"
+  },
+  "pattern": [
+    "EXC",
+    "FIF",
+    "CXE"
+  ],
+  "result": {
+    "count": 1,
+    "id": "actuallyadditions:powered_furnace"
+  },
+  "type": "minecraft:crafting_shaped"
+}
