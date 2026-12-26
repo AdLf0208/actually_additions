@@ -2129,6 +2129,9 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
             crate::laserrelay::transfer(host, level, generator);
             // ... and publishes its exact 23-box shape once per facing (0.2.72).
             crate::laserrelay::publish_shape(host, level, generator);
+        } else if kind.as_deref() == Some(crate::shock::SHOCK) {
+            // The Shock Suppressor publishes its exact 22-box shape once (0.2.76).
+            crate::shock::publish_shape(host, level, generator);
         }
     }
     if !later.is_empty() {
@@ -2934,6 +2937,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::charger::ENERGIZER
         && kind != crate::charger::ENERVATOR
         && kind != crate::batterybox::BATTERY_BOX
+        && kind != crate::shock::SHOCK
         && !crate::laserrelay::is_relay(&kind)
     {
         return NO_MACHINE.to_owned();
@@ -3236,6 +3240,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     if kind == crate::batterybox::BATTERY_BOX {
         return crate::batterybox::line(host, level, pos, t);
     }
+    if kind == crate::shock::SHOCK {
+        return crate::shock::line(host, level, pos, t);
+    }
     if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
     {
         let breaker = kind == crate::phantomworker::PHANTOM_BREAKER;
@@ -3443,7 +3450,14 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
             let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
                 return Flow::Continue;
             };
-            let line = crate::laserrelay::shape_line(host, *pos);
+            let kind = host
+                .level(host.dimension())
+                .and_then(|level| block_id(&*host, level, *pos));
+            let line = if kind.as_deref() == Some(crate::shock::SHOCK) {
+                crate::shock::shape_line(host, *pos)
+            } else {
+                crate::laserrelay::shape_line(host, *pos)
+            };
             let _ = host.commands().feedback(Text::literal(line));
         }
         _ => return Flow::Continue,
@@ -3478,6 +3492,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::farmer::FARMER
         && kind != crate::charger::ENERGIZER
         && kind != crate::batterybox::BATTERY_BOX
+        && kind != crate::shock::SHOCK
         && !crate::laserrelay::is_energy_relay(&kind)
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
@@ -3492,8 +3507,8 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
     let mut inserted = 0u32;
     // The buffer takes `max_insert` a call, so one insert is not enough; a buffer that takes
     // nothing (full, or no capability) ends the loop. The bound covers the largest buffer
-    // this command fills: the Lava Factory's 300,000 FE at 2,000 a call is 150 inserts.
-    for _ in 0..512 {
+    // this command fills: the Shock Suppressor's 300,000 FE at 400 a call is 750 inserts.
+    for _ in 0..1024 {
         if inserted >= wanted {
             break;
         }

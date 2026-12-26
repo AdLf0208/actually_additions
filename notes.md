@@ -14973,6 +14973,15 @@ Visual: screenshots read-open 26 frame(s), sha256 e47414cfb837d66eb6929efdf57e68
 
 CI: backend=github (run 51977538417 on AdLf0208/actually_additions, branch test/github-actions-actuallyadditions, head 97c0305dbf87383aacfa8ee6c200f31d48cba036, ubuntu-24.04, watch-status backend=github runner=ubuntu-24.04; GitHub-hosted); single backend: no other backend tried
 
+CF: post-publish release validation PASS (`cf-slice.sh validate-release actuallyadditions 0.2.75`; evidence `ports/_shared/cloudflare/evidence/release-validation/actuallyadditions-0.2.75/f399ff55-4fb8-49c6-adfe-b495b0998aa2/`; PR #4148 `Update actuallyadditions 0.2.75`, OPEN):
+```
+ROUTE_DECISION backend=cloudflare kind=release_validation_result mod=actuallyadditions version=0.2.75 build=f399ff55-4fb8-49c6-adfe-b495b0998aa2 trigger=push_event outcome=success version_id=413576bd-abcd-4cd0-a66d-ccdbff4b46be sha256=ddd7dad962e54544d2ecdc6490ad720407d0d0aed30aae2f8d76fc192c064b11 size=815302
+BUILD_UUID=f399ff55-4fb8-49c6-adfe-b495b0998aa2
+VERSION_ID=413576bd-abcd-4cd0-a66d-ccdbff4b46be
+LIVE_VALIDATION=PASS mod=actuallyadditions version=0.2.75 sha256=ddd7dad962e54544d2ecdc6490ad720407d0d0aed30aae2f8d76fc192c064b11 size_bytes=815302
+EXIT:0
+```
+
 **Changelog (0.2.75):**
 
 > **0.2.75 — PR #4148 texture compliance: own Black Quartz Ore overlay and own Oil Generator top animation.** The two textures the reviewer blocked on 0.2.74 are replaced by the port's own: `block/black_quartz_ore.png` (old 650 B sha256 `c6bdc49e896572ebd3b541b1c25bd711929d3358dccbcef1c15486e98f2662a4`, stone with ore drawn on it) is now 219 B sha256 `9fb8029bb39b445ead52911c3110f0b36598a75902b66a4ea106417b5841be8f`, only the 67 ore-spot pixels on a transparent background (0/256 pixels equal stone), layered over `minecraft:block/stone` in `models/block/black_quartz_ore.json` (layer0 stone, layer1 ore); `block/oil_generator_top_animation.png` (old 2,075 B sha256 `f306090ae490e55079a63879f09607880cedc4a5df0669f5e1cac52ed72913f4`, lava_still frame 0 recoloured, corr 0.9949) is now 565 B sha256 `bb89bb90e59bbbd5fea18710da1be7fe34420533c8eb7ac2e6890372aac414b7`, the port's own four-frame oil painting (corr <= 0.03 with lava_still, 0/256 same pixels). Both are written deterministically by `tools/gen_textures.py` (`--check` OK). Also the 8 `macro_rules!` in `src/` were expanded into explicit impls so the package satisfies native-subset R17/R19; R12 remains named only for the required `native.game` 26.3 -> 26.4.1 of the ee172b7 re-cut (Cargo.toml differs only in version). Hosted green run 51977538417 (GitHub ubuntu-24.04): 288 tests, fmt/clippy EXIT:0, package built twice byte-identical 815,302 B sha256 `ddd7dad962e54544d2ecdc6490ad720407d0d0aed30aae2f8d76fc192c064b11`, CHECK/FITS EXIT:0 (ee172b7 made for, game 26.4.1), default e2e 74 phases PASS EXIT:0, inverted SELFTEST EXIT:1, SHOT_GATE=PASS with 26 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-51977538417/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
@@ -14996,3 +15005,194 @@ uncharged (or redstone-powered) suppressor removes the blocks and spends nothing
 away is never protected. `SELFTEST=shock` inverts the "blocks stand" assertion to `EXIT:1`. Out of
 scope: the GUI (`blocked(no-single-player-mod-screen)`), the remaining invisibility upgrade render,
 the interface provider gap.
+
+## Slice 76 (0.2.76, 2026-12-27) — the Shock Suppressor
+
+**Family:** the Shock Suppressor (`actuallyadditions:shock_suppressor`), the last machine in
+`FINDINGS.md:110`'s energy list: a block entity with a 300,000 FE buffer (insert 400/call,
+extract 0, `CustomEnergyStorage(300000, 400, 0)`), no slots, the jar's 22-box
+`VoxelShapes.SUPPRESSOR_SHAPE` and `defaultPickProps(20F, 2000F)`; while not redstone-powered it
+cancels an explosion's listed positions and entities within `RANGE = 5` blocks, spending
+`USE_PER = 300` FE from the buffer directly for each (`extractEnergyInternal`) until the buffer
+holds less than 300 FE. Gap line: slice 75 coverage (`Shock Suppressor | not carried`) and
+`FINDINGS.md:110`.
+
+### What changed
+
+- `src/shock.rs` (new): the block entity Part (`block_entity` empty compound, ticks on, registers
+  `(level, pos)` in the loaded-suppressor list each tick, publishes the exact shape once through
+  the push queue at `level_tick_post`), the 300,000/400/0 `ModEnergyBuffer` capability,
+  `/actuallyadditions info` line `Shock Suppressor at x,y,z: N/300000 FE (powered true|false,
+  t=…)`, `/actuallyadditions shape` line, and the `explosion_detonate` hook
+  (`on_explosion_detonate`).
+- `src/runtime.rs`: `SHOCK_CAPACITY = 300_000`, `SHOCK_MAX_INSERT = 400`,
+  `SHOCK_MAX_EXTRACT = 0`, `SHOCK_USE_PER = 300`, `SHOCK_RANGE = 5`, `SHOCK_SHAPE_PX` (22 boxes),
+  `shock_block_in_range`, `shock_entity_in_range`, `shock_affordable`, `shock_shape_boxes`;
+  `shock_tests` (3 tests).
+- `src/lib.rs`: `shock::declare`, `explosion_detonate` hook forwarding to
+  `shock::on_explosion_detonate`, `shock::clear_suppressors` on `world_lifecycle`.
+- `src/support.rs`: `Shock Suppressor` in the `info` allowlist and dispatch, in the `charge`
+  allowlist (loop bound 512 -> 1024 for 750 inserts of 400), `shock::publish_shape` in the
+  `level_tick_post` queue, and `/actuallyadditions shape` dispatch for the suppressor.
+- `tools/assemble_content.py`: the Shock Suppressor's carried blockstate/items/models/texture
+  (`shock_absorber_springs.png`)/loot/recipe (`OAO/ACA/OAO`: 4 `#c:obsidians`, 4
+  `empowered_void_crystal`, 1 `advanced_coil`), its `horizon/block/shock_suppressor.json`
+  declaration (beacon template, hardness 20, resistance 2000, stone sound, pickaxe; the best
+  16-of-22-box subset declared with `shapes_from_block_entity: true`), the pickaxe tag and the
+  creative tab. `tools/check_recipe_keys.py --resources …/26.3`: `39 recipe(s), 80 craftable,
+  0 blocked, 0 failure(s)` exit 0.
+- `tools/craft_check.py`: the Shock Suppressor recipe leg (four `minecraft:crying_obsidian` for
+  `#c:obsidians`, four `empowered_void_crystal`, one `advanced_coil`, all consumed; a stick in
+  the coil cell stays empty).
+- `tools/e2e.sh`: `shock_suppressor_phase` (rigs B uncharged, A charged 30,000, C powered,
+  D far TNT 14 blocks, E underfunded 600 FE), the `shock` SELFTEST early block, the info/energy
+  regex entries, the closing PASS clause; plus a stance re-assert before every crystal-block and
+  cluster `ctl break` (the 0.2.76 red-run flake below).
+- `horizon-mod.toml` / `Cargo.toml` 0.2.76 (+ description/README note). Pin unchanged
+  (`ee172b7`/`4b21053b`, game 26.4.1).
+
+### TDD and hosted runs (Tier G primary, GitHub Actions)
+
+Branch `test/github-actions-actuallyadditions`, repo `AdLf0208/actually_additions`.
+
+| Run | Result | Detail |
+|---|---|---|
+| `52006910046` | cancelled (routing) | first dispatch routed to the sengi managed runner label (`sengi-basic-4-ubuntu-2404`) and sat `queued` for ~12 min without starting; cancelled, then dispatched with `--backend github` |
+| `52008969745` | ladder FAIL (fmt) | `cargo fmt --check` showed 7 diffs (our added tests/shock.rs wrapping); fixed to rustfmt's exact layout; e2e skipped |
+| `52009711257` | ladder FAIL (compile) | `E0277: the trait bound ShockPart: BlockPart is not satisfied` - a `block_entity_part` Part needs both `BlockPart` and `BlockEntityPart`; added `#[mod_api::horizon_part] impl BlockPart for ShockPart {}` |
+| `52010432432` | ladder FAIL (**TDD red**) | fmt `EXIT:0`; `running 293 tests` / `290 passed; 3 failed` - exactly the three new `runtime::shock_tests` at `todo!()` (`not yet implemented: the Shock Suppressor's block reach is not carried yet`, `... per-position cost ...`, `... shape ...`); `EXIT:101`, e2e skipped |
+| `52011140186` | ladder success, e2e FAIL (harness flake) | the new package `826005 B` sha `dc55a383…`; the default e2e died in the pre-existing crystal-block phase: `FAIL: the empowered_palis_crystal_block did not break: {"error":"block [24, 100, -6] is 13.2 blocks away, out of reach (4.5); goto it first"}` (the documented survival-fall stance race, previously measured at 7.8/13.6 blocks in runs 50550045551/50561653898); added `stand_at` before every crystal/cluster `ctl break`; no product change |
+| `52013986542` | **GREEN** | ladder + e2e success; the evidence run recorded below |
+
+### Hosted evidence (run 52013986542)
+
+Head `46e6818507162b238b0ba8df1e7d76c9e67f45a3`; mirror
+`ports/_shared/evidence/github-actions-probes/actuallyadditions/run-52013986542/`.
+
+- Ladder: `fmt.log EXIT:0`; `unit.log` `running 293 tests` / `test result: ok. 293 passed;
+  0 failed; 0 ignored; 0 measured; 0 filtered out` (doc-tests 0 passed), `EXIT:0`; `clippy.log
+  EXIT:0`, 0 warnings; `package-manifest.txt`: `PACKAGE_SIZE=826005`,
+  `BUILD1_SHA256=BUILD2_SHA256=dc55a383…`, `BUILD_CMP=identical`,
+  `SDK_PIN=ee172b7b26ebc080a62d0914363e5e3c4de68c84`, `CHECK_EXIT=0`, `FITS_EXIT=0`;
+  `package-check.log`: `actuallyadditions 0.2.76 (native-mod, format
+  native-1/ee172b7…/4b21053…, for 26.4.1)`, `826005 bytes, SHA-256 dc55a383…`, `EXIT:0`;
+  `package-fits.log`: `Actually Additions:` / `ee172b7  made for`, `EXIT:0`.
+- Default e2e `e2e-human.log`: **75** `== … ==` phases (74 -> 75), `PASS:` at line 3009 and
+  `EXIT:0` at line 3010.
+- Inverted leg `e2e-selftest.log` (`SELFTEST=shock`): `FAIL: SELFTEST shock: the charged
+  suppressor kept all 56 cube blocks standing (the real assertion); the flipped assertion 'the
+  blocks are destroyed' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+- Screenshots: `SHOT_GATE=PASS frames=27`; `screenshot-gate.log`: `screenshot gate: 27 PNG
+  frame(s) captured in the default e2e leg`; all 27 frames read-open with the native image
+  reader against the parsed assertions, hashes + per-frame verdicts in
+  `ports/_shared/evidence/actuallyadditions/shots-52013986542/VISUAL-VERDICT.txt`, PNGs deleted;
+  3 residual PNGs from the failed run 52011140186 swept into
+  `ports/_shared/evidence/actuallyadditions/SCREENSHOT-HASHES.txt` and deleted (0 PNGs remain).
+- Official texture review on the final package (`run_texture_review_local.py
+  actuallyadditions.hmod`): `No matching Minecraft textures found.` exit 0.
+
+### New phase transcript (run 52013986542, `e2e-human.log` lines 2954-3006)
+
+```
+== the Shock Suppressor: 300 FE per in-range explosion position/entity, 22-box shape, recipe (0.2.76) ==
+  block(20,100,-300) = actuallyadditions:shock_suppressor
+  differential rig B, before the blast: Shock Suppressor at 20,100,-300: 0/300000 FE (powered false, t=71296)
+  differential rig B, after the blast: cube stone 46/56 (D=10 destroyed), cows at 4 HP: 0
+  differential rig B, after the blast: Shock Suppressor at 20,100,-300: 0/300000 FE (powered false, t=71348)
+  block(20,100,-280) = actuallyadditions:shock_suppressor
+  suppressor shape: actuallyadditions:shock_suppressor at 20,100,-280: facing none, collision 22 box(es), 1596 voxel(s), box sum 76.375
+  rig A, before the charge: Shock Suppressor at 20,100,-280: 0/300000 FE (powered false, t=71397)
+  rig A, charged: Shock Suppressor at 20,100,-280: 30000/300000 FE (powered false, t=71410)
+  rig A, after the blast: cube stone 56/56, suppressor x1; Shock Suppressor at 20,100,-280: 15600/300000 FE (powered false, t=71459); cows at 4 HP: 1
+  rig A spent 14400 FE = 300 x 48 positions/entities (cube drop D=10 plus air positions plus 1 cow); buffer 15600/300000 FE
+  block(20,100,-320) = actuallyadditions:shock_suppressor
+  powered rig C, charged: Shock Suppressor at 20,100,-320: 30000/300000 FE (powered true, t=71506)
+  powered rig C, after the blast: cube stone 47/58, suppressor x1; Shock Suppressor at 20,100,-320: 30000/300000 FE (powered true, t=71554)
+  block(20,100,-340) = actuallyadditions:shock_suppressor
+  far-TNT rig D, charged: Shock Suppressor at 20,100,-340: 30000/300000 FE (powered false, t=71596)
+  far-TNT rig D, after the blast: witness stone 11/26; Shock Suppressor at 20,100,-340: 30000/300000 FE (powered false, t=71644)
+  block(20,100,-360) = actuallyadditions:shock_suppressor
+  underfunded rig E, charged: Shock Suppressor at 20,100,-360: 600/300000 FE (powered false, t=71688)
+  underfunded rig E, after the blast: cube stone 48/58; Shock Suppressor at 20,100,-360: 0/300000 FE (powered false, t=71735)
+  the Shock Suppressor (0.2.76): the 30,000 FE rig kept all 56 cube blocks and its cow standing and paid 300 FE per in-range position/entity (D=10 cube blocks + air + 1 cow = 48), the uncharged and redstone-powered rigs lost blocks and spent nothing, TNT 14 blocks away was never protected, and 600 FE paid for exactly two positions before the cube lost blocks
+  screenshot: shock-suppressor.png (read-open by the agent, never committed)
+```
+
+The recipe leg in the same log (`e2e-human.log:497`) includes: *"and the Shock Suppressor crafts
+from four crying obsidian (#c:obsidians), four Empowered Void Crystals and one Advanced Coil (all
+consumed; a stick in the coil cell stays empty)"*.
+
+### Coverage (slice 76)
+
+| Family | State |
+|---|---|
+| `actuallyadditions:shock_suppressor` block, item, model, texture (`shock_absorber_springs.png`), loot table, pickaxe tag, creative tab | **tested** - placed at 20,100,-280/-300/-320/-340/-360 and read back; the block entity publishes the jar's exact 22-box union (`/actuallyadditions shape`: `collision 22 box(es), 1596 voxel(s), box sum 76.375`), replacing the 16-box declaration (1,512 voxels); official texture review: no matching Minecraft textures |
+| own craft `OAO/ACA/OAO` (4 `#c:obsidians`, 4 `empowered_void_crystal`, 1 `advanced_coil`) | **tested** - `craft_check.py` leg: unlocks and crafts one from four `minecraft:crying_obsidian` (tag member), four Empowered Void Crystals and one Advanced Coil, all consumed, empty grid; a stick in the coil cell stays empty; `check_recipe_keys.py` 39 recipes / 80 craftable / 0 blocked |
+| 300,000 FE buffer, 400 FE insert/call, extract 0 | **tested** - unit test on `ModEnergyBuffer`; `/actuallyadditions charge` fills 0 -> 30,000 FE through the capability (75 inserts of 400); the explosion handler spends internally (`15600/300000 FE` left after 14,400 spent); a broken suppressor carries no FE (the jar's loot table has no `copy_components`, upstream behaviour) |
+| explosion protection, unpowered + charged (rig A) | **tested in game** - TNT two blocks away from a 30,000 FE suppressor: cube stone 56/56, suppressor x1, in-range cow still 4 HP; spent 14,400 FE = 300 x 48 listed positions/entities (10 cube stone + 37 air cells + 1 cow) |
+| uncharged differential (rig B) | **tested in game** - same rig uncharged: cube stone 46/56 (D=10 destroyed), cow not 4 HP (hurt), suppressor 0 FE |
+| redstone-powered differential (rig C) | **tested in game** - charged 30,000 FE, redstone block beside: reads `powered true`; blast destroys blocks (cube stone 47/58), suppressor x1 stands, buffer stays 30000/300000 FE |
+| TNT out of reach (rig D) | **tested in game** - TNT 14 blocks away: witness cube 11/26 stone (blast happened), suppressor stays 30000/300000 FE (nothing within reach 5) |
+| per-position cost and stop-when-short (rig E) | **tested in game** - 600 FE pays for exactly two positions (600 -> 0 FE) and the cube still loses blocks (48/58 stone); a 1 FE-per-position cost would have spared it |
+| `SELFTEST=shock` inversion | **tested** - hosted inverted leg failed as required: `FAIL: SELFTEST shock: the charged suppressor kept all 56 cube blocks standing … (selftest: must fail)` + `EXIT:1` |
+| all earlier families (0.2.5-0.2.75) | **re-proved green in the same run** (75 phases, `EXIT:0`) |
+| GUI / HUD / particles, invisibility upgrade render, interface provider gap | **unchanged** - `blocked(no-single-player-mod-screen)` / not carried |
+
+### Deviations and gaps this slice adds
+
+1. **Deterministic order instead of `Collections.shuffle`.** Upstream shuffles the in-range
+   positions and entities before spending, so an underfunded suppressor spares a random subset;
+   the port walks `event.blocks` then `event.entities` in the event's own order, sparing the same
+   count (`floor(energy / 300)`). Recorded; no gameplay difference when funded.
+2. **The cost is per listed position, including air.** The pin's `explosion_detonate` `blocks`
+   list is `toBlow` (the ray cells, air included - NeoForge's `getAffectedBlocks()` shape), and
+   the port pays 300 FE per in-range listed position as upstream's `getAffectedBlocks()` loop
+   does; the measured run spent 300 x 48 (10 cube stone + 37 air + 1 cow). The brief's
+   `29700/300000 FE` (100 positions) was a pre-measure guess; the run's exact invariant is
+   `after = 30000 - 300 x k` with `k = 48`, printed and asserted (k >= D + 1, k <= 100, spent a
+   multiple of 300).
+3. **Shape declaration holds a 16-box subset.** A content declaration holds at most 16 boxes;
+   the block file declares the best 16-of-22 subset (1,512 of 1,596 voxels) with
+   `shapes_from_block_entity: true`, and the block entity publishes the exact 22-box union
+   (1,596 voxels), proved by `/actuallyadditions shape`.
+4. **No GUI/HUD/particles** (`blocked(no-single-player-mod-screen)`); no break-state carry
+   (upstream's own loot table carries none); the 1/200 per-1000-tick random lava/magma removal
+   is upstream's own 0.5%-per-1000-ticks side effect and is not exercised in the e2e.
+5. **Harness only:** the crystal-block and cluster break loops now re-assert `stand_at` before
+   every `ctl break` after run 52011140186 measured a survival fall 13.2 blocks away mid-family.
+
+### Upstream defects fixed
+
+None: the jar's behaviour matches the artefact (`TileEntityShockSuppressor` +
+`BlockShockSuppressor.onExplosion`); the per-position air cost is the artefact's own semantics.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 27 frame(s), sha256 b839aeb2f8b63951c14f02b4e91644ae2e6164b74c1a4a3ca6558248b8677d96 (shock-suppressor, NEW 0.2.76) plus the other 26 run-52013986542 frames recorded in ports/_shared/evidence/actuallyadditions/shots-52013986542/VISUAL-VERDICT.txt (all 27 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend run=52013986542 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; an earlier sengi managed-runner dispatch 52006910046 stayed queued and was cancelled); single backend: no other backend tried
+
+CF: __CF_BLOCK__
+
+**Changelog (0.2.76):**
+
+> **0.2.76 — the Shock Suppressor.** The last machine of the jar's energy list ships: a 300,000 FE buffer (400 FE a call in, none out), no slots, and the exact 22-box `VoxelShapes.SUPPRESSOR_SHAPE` published by its block entity (1,596 voxels; the declaration holds a 16-box subset). While no neighbour signal powers it, an explosion's listed positions and entities within 5 blocks each cost 300 FE to spare, paid from the buffer directly until it holds less than 300 FE: in game a 30,000 FE suppressor kept all 56 stone blocks of a 3×4×5 cube and an in-range cow standing against TNT two blocks away, spending 14,400 FE (300 × 48 listed positions/entities: 10 cube stone + 37 air + 1 cow), while the same rig uncharged lost 10 cube blocks and hurt the cow (0 FE), a redstone-powered rig lost blocks and spent nothing (30,000 FE kept), TNT 14 blocks away destroyed its witness cube without a charge (30,000 FE kept), and 600 FE paid for exactly two positions before the cube lost blocks. Its own craft (`OAO/ACA/OAO`: four `#c:obsidians`, four Empowered Void Crystals, one Advanced Coil) crafts in a vanilla table. Hosted green run 52013986542 (GitHub ubuntu-24.04): 293 tests, fmt/clippy EXIT:0, package built twice byte-identical 826,005 B sha256 `dc55a38325cfa471fbe27a6cbd89f74d4a159b5f357f7186daae14deb7abc1c5`, CHECK/FITS EXIT:0 (ee172b7 made for, game 26.4.1), default e2e 75 phases PASS EXIT:0, inverted SELFTEST=shock EXIT:1, SHOT_GATE=PASS with 27 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-52013986542/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
+
+## Next slice
+
+**Family:** the Heat Collector (`actuallyadditions:heat_collector`), the next machine in
+`FINDINGS.md` "The rest of the mod" generation list (*"Generation/energy: … Heat Collector …"*):
+a block entity with a 30,000 FE buffer (`CustomEnergyStorage(30000, 0, 80)`), `ENERGY_PRODUCE = 40`
+FE a tick and `BLOCKS_NEEDED = 4`, counting its five non-down neighbours (`WorldUtil.getDirectionBySidesInOrder(1..5)`)
+for `#minecraft:lava` fluid or `magma_block`; with at least four it adds 40 FE a tick (when the
+buffer has room) and every 1000 ticks has a 1/200 chance to remove one random counted side; it
+shares its stored FE to all six neighbours (`ISharingEnergyProvider`). Gap line: slice 76
+coverage (energy list complete; the next family is the generation list) and `FINDINGS.md` "The
+rest of the mod". Tier fit: `machines` — block entity + energy capability + neighbour fluid/block
+reads + `level_tick_post` sharing. In-game assertion that can fail: place a Heat Collector at
+`20 100 -380` with lava sources in the four horizontal neighbour cells and air above, charge 0
+and wait 40 ticks: `/actuallyadditions info 20 100 -380` reads about `1600/30000 FE` (40 FE/t);
+a control with only three lava neighbours reads `0/30000 FE`; an adjacent Crusher receives the
+shared FE. `SELFTEST=heat-collector` inverts the 4-neighbour FE assertion to `EXIT:1`. Out of
+scope: the GUI (`blocked(no-single-player-mod-screen)`), the remaining invisibility upgrade
+render, the interface provider gap.

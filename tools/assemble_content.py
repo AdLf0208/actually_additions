@@ -261,6 +261,60 @@ SINGLE_BATTERY = "single_battery"
 # the `VoxelShapes.BATBOX_SHAPE` union; its craft (energizer + enervator + basic_coil,
 # shapeless) resolves from ids this package ships.
 BATTERY_BOX = "battery_box"
+# Slice 76 (0.2.76): the Shock Suppressor (`BlockShockSuppressor`,
+# `TileEntityShockSuppressor`): a block entity with a 300,000 FE buffer (400 a call
+# in, none out), no slots, `USE_PER = 300` FE per protected position/entity within
+# `RANGE = 5` blocks while not redstone-powered, and the jar's 22-box
+# `VoxelShapes.SUPPRESSOR_SHAPE` (declared as a 16-box subset; the block entity
+# publishes the exact union). `defaultPickProps(20F, 2000F)` is the stone copy at
+# hardness 20 / resistance 2000; its craft (`OAO/ACA/OAO`: 4 `#c:obsidians`, 4
+# empowered_void_crystal, 1 advanced_coil) resolves from ids this package ships.
+SHOCK_SUPPRESSOR = "shock_suppressor"
+SHOCK_SHAPE_PX = (
+    (0, 0, 0, 1, 1, 16),
+    (1, 0, 15, 15, 1, 16),
+    (15, 0, 0, 16, 1, 16),
+    (1, 0, 0, 15, 1, 1),
+    (0, 15, 0, 1, 16, 16),
+    (15, 15, 0, 16, 16, 16),
+    (1, 15, 0, 15, 16, 1),
+    (1, 15, 15, 15, 16, 16),
+    (0, 1, 15, 1, 15, 16),
+    (15, 1, 15, 16, 15, 16),
+    (15, 1, 0, 16, 15, 1),
+    (0, 1, 0, 1, 15, 1),
+    (1, 14, 1, 15, 15, 15),
+    (1, 0, 1, 15, 2, 15),
+    (9, 2, 3, 13, 14, 7),
+    (9, 15, 3, 13, 16, 7),
+    (3, 15, 3, 7, 16, 7),
+    (9, 2, 9, 13, 14, 13),
+    (9, 15, 9, 13, 16, 13),
+    (3, 2, 9, 7, 14, 13),
+    (3, 15, 9, 7, 16, 13),
+    (3, 2, 3, 7, 14, 7),
+)
+# The best 16-of-22 subset (brute force over all 74,613 combinations): 1,512 of the
+# union's 1,596 unit voxels. A content declaration holds at most 16 boxes; the block
+# entity publishes the full 22-box union (shapes_from_block_entity).
+SHOCK_DECL_SHAPE_PX = (
+    (0, 0, 0, 1, 1, 16),
+    (1, 0, 15, 15, 1, 16),
+    (15, 0, 0, 16, 1, 16),
+    (1, 0, 0, 15, 1, 1),
+    (0, 15, 0, 1, 16, 16),
+    (15, 15, 0, 16, 16, 16),
+    (1, 14, 1, 15, 15, 15),
+    (1, 0, 1, 15, 2, 15),
+    (9, 2, 3, 13, 14, 7),
+    (9, 15, 3, 13, 16, 7),
+    (3, 15, 3, 7, 16, 7),
+    (9, 2, 9, 13, 14, 13),
+    (9, 15, 9, 13, 16, 13),
+    (3, 2, 9, 7, 14, 13),
+    (3, 15, 9, 7, 16, 13),
+    (3, 2, 3, 7, 14, 7),
+)
 # Slice 69 (0.2.69): the Energy Laser Relay network. `BlockLaserRelay` is one class for the
 # three energy tiers (`defaultPickProps()`: stone copy 1.5/10, stone sound, pickaxe) with the
 # `VoxelShapes.LaserRelayShapes` union and a block entity; the tiers differ only in their
@@ -2068,6 +2122,7 @@ def main() -> None:
                         LASER_RELAY_ADVANCED,
                         LASER_RELAY_EXTREME,
                         LASER_RELAY_FLUIDS,
+                        SHOCK_SUPPRESSOR,
                     )
                 ]
             },
@@ -3682,6 +3737,47 @@ def main() -> None:
         + "\n",
     )
 
+    # Slice 76 (0.2.76): the Shock Suppressor. `BlockShockSuppressor` is
+    # `defaultPickProps(20F, 2000F)` (stone copy, hardness 20 / resistance 2000, stone
+    # sound, pickaxe) with the `VoxelShapes.SUPPRESSOR_SHAPE` union and a block entity,
+    # so it is the beacon template with the best 16-box subset declared and
+    # `shapes_from_block_entity` (the block entity publishes the exact 22-box union).
+    # Its craft keys on `#c:obsidians`, `empowered_void_crystal` and `advanced_coil`,
+    # all shipped, so the recipe is carried.
+    for source, target in (
+        (f"assets/actuallyadditions/blockstates/{SHOCK_SUPPRESSOR}.json", assets / f"blockstates/{SHOCK_SUPPRESSOR}.json"),
+        (f"assets/actuallyadditions/items/{SHOCK_SUPPRESSOR}.json", assets / f"items/{SHOCK_SUPPRESSOR}.json"),
+        (f"assets/actuallyadditions/models/block/{SHOCK_SUPPRESSOR}.json", assets / f"models/block/{SHOCK_SUPPRESSOR}.json"),
+        (f"assets/actuallyadditions/models/item/{SHOCK_SUPPRESSOR}.json", assets / f"models/item/{SHOCK_SUPPRESSOR}.json"),
+        (f"assets/actuallyadditions/textures/block/shock_absorber_springs.png", assets / "textures/block/shock_absorber_springs.png"),
+        (f"data/actuallyadditions/loot_table/blocks/{SHOCK_SUPPRESSOR}.json", data / f"loot_table/blocks/{SHOCK_SUPPRESSOR}.json"),
+        (f"data/actuallyadditions/recipe/{SHOCK_SUPPRESSOR}.json", data / f"recipe/{SHOCK_SUPPRESSOR}.json"),
+    ):
+        copy(CARRY / source, target)
+    shape = [[edge / 16 for edge in box] for box in SHOCK_DECL_SHAPE_PX]
+    write(
+        data / f"horizon/block/{SHOCK_SUPPRESSOR}.json",
+        json.dumps(
+            {
+                "template": "minecraft:beacon",
+                "properties": {
+                    "hardness": 20.0,
+                    "explosion_resistance": 2000.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:stone",
+                    "occludes": False,
+                },
+                "shapes": {"default": shape},
+                "collision_shapes": {"default": shape},
+                "shapes_from_block_entity": True,
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # Slice 69 (0.2.69): the Energy Laser Relay network. The three energy tiers share one
     # block class and one model/texture; the raw carry guessed `minecraft:carved_pumpkin`
     # (horizontal facing only), so each declaration is the end rod template (six facings,
@@ -3831,6 +3927,7 @@ def main() -> None:
             f"actuallyadditions:{LASER_RELAY_FLUIDS}",
             f"actuallyadditions:{LASER_WRENCH}",
             f"actuallyadditions:{LASER_UPGRADE_RANGE}",
+            f"actuallyadditions:{SHOCK_SUPPRESSOR}",
         ]
     )
     write(tab_path, json.dumps(tab, indent=2) + "\n")

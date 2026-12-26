@@ -29,10 +29,10 @@
 //! | comparator output (hook 64) | `BlockPart::has_analog_output` + `BlockPart::analog_output` on the three machines, mirroring the artefact's formulas from their saved buffers |
 use mod_api::{
     self, BlockDropsEvent, CanEatEvent, ClientHost, ClientTickPreEvent, CraftingRecipeChoiceEvent,
-    Flow, Hooks, Host, HostSide, LevelHost, LevelTickPostEvent, LivingEntityUseItemFinishEvent,
-    LoopContext, RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
-    RunModCommandEvent, ScreenClosingEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenRenderPostEvent, ServerHost, WorldLifecycleEvent,
+    ExplosionDetonateEvent, Flow, Hooks, Host, HostSide, LevelHost, LevelTickPostEvent,
+    LivingEntityUseItemFinishEvent, LoopContext, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RightClickBlockEvent, RunModCommandEvent, ScreenClosingEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost, WorldLifecycleEvent,
 };
 
 pub mod barrel;
@@ -61,6 +61,7 @@ pub mod playerinterface;
 pub mod press;
 pub mod redstoneface;
 pub mod runtime;
+pub mod shock;
 pub mod support;
 pub mod xp;
 
@@ -186,6 +187,9 @@ impl Hooks for Mod {
         // insert-only buffer, linked by the Laser Wrench and moving FE along the network
         // at the level tick's end with the tier's cap and loss.
         laserrelay::declare(registrar);
+        // Slice 76 (0.2.76): the Shock Suppressor — a 300,000 FE buffer (400 in / none out)
+        // that spends 300 FE per explosion position/entity within 5 blocks while unpowered.
+        shock::declare(registrar);
     }
 
     /// The components this package registers before content loads: the battery's
@@ -261,6 +265,17 @@ impl Hooks for Mod {
         support::clear_push_queue();
         support::clear_analog_cache();
         redstoneface::clear_signal_cache();
+        shock::clear_suppressors();
+    }
+
+    /// An explosion is about to break its listed positions and reach its listed entities: every
+    /// loaded, unpowered Shock Suppressor within reach spends its FE to spare them.
+    fn explosion_detonate(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut ExplosionDetonateEvent<'_>,
+    ) {
+        shock::on_explosion_detonate(host, event);
     }
 
     /// A use ran its time: a drunk coffee cup applies the effects it carries and takes one

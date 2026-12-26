@@ -1605,6 +1605,42 @@ def main() -> int:
         ],
     )
 
+    # Slice 76 (0.2.76): the Shock Suppressor, `OAO/ACA/OAO` (O = `#c:obsidians`,
+    # A = `empowered_void_crystal`, C = `advanced_coil`). All shipped, so it unlocks
+    # and crafts; the obsidian cells use `minecraft:crying_obsidian` (the tag's
+    # second member) and the control puts a stick in the coil cell and stone in the
+    # obsidian cells.
+    shock_unlock = run("command", "recipe give @s actuallyadditions:shock_suppressor")
+    say(f"  recipe give actuallyadditions:shock_suppressor -> {json.dumps(shock_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(shock_unlock.get("chat", [])):
+        failures.append("actuallyadditions:shock_suppressor is not in the recipe book")
+    craft(
+        "shock suppressor ( O A O / A C A / O A O )",
+        [("minecraft:crying_obsidian", 4),
+         ("actuallyadditions:empowered_void_crystal", 4),
+         ("actuallyadditions:advanced_coil", 1)],
+        [
+            ("minecraft:crying_obsidian", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:empowered_void_crystal",
+             [GRID["tm"], GRID["ml"], GRID["mr"], GRID["bm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["mm"]]),
+        ],
+        {"minecraft:crying_obsidian": 0, "actuallyadditions:empowered_void_crystal": 0,
+         "actuallyadditions:advanced_coil": 0, "actuallyadditions:shock_suppressor": 1},
+        result_item="actuallyadditions:shock_suppressor",
+    )
+    empty_control(
+        "control: a stick where the advanced coil goes in the shock suppressor grid",
+        [("minecraft:obsidian", 4), ("actuallyadditions:empowered_void_crystal", 4),
+         ("minecraft:stick", 1)],
+        [
+            ("minecraft:obsidian", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:empowered_void_crystal",
+             [GRID["tm"], GRID["ml"], GRID["mr"], GRID["bm"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+        ],
+    )
+
     # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
     # control runs first (its own setup clears the inventory); the seeds craft is
     # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
@@ -1662,7 +1698,9 @@ def main() -> int:
           "crafts 3 paper (three consumed; rice off the diagonal still crafts dough, so the "
           "paper preference is the pattern), and a "
           "shapeless one rice crafts one rice_seeds (the rice consumed; a stick in its "
-          "grid stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
+          "grid stays empty); and the Shock Suppressor crafts from four crying obsidian "
+          "(#c:obsidians), four Empowered Void Crystals and one Advanced Coil (all consumed; "
+          "a stick in the coil cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
           "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
           "and the three machines whose recipes named the chain items craft - the Canola "
           "Press from six cobblestone, one enori crystal, one canola and one Advanced Coil, "
