@@ -106,7 +106,6 @@ pub fn farmer_container() -> ModContainer {
         inputs: (0..SEED_SLOTS).collect(),
         outputs: (SEED_SLOTS..SLOTS).collect(),
         menu: None,
-        facing: None,
     }
 }
 
@@ -119,7 +118,6 @@ pub fn farmer_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 

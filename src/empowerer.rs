@@ -78,7 +78,6 @@ pub fn container() -> ModContainer {
         inputs: vec![SLOT_BASE],
         outputs: Vec::new(),
         menu: None,
-        facing: None,
     }
 }
 
@@ -91,7 +90,6 @@ pub fn stand_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 

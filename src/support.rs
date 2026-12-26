@@ -226,7 +226,6 @@ pub(crate) fn generator_container() -> ModContainer {
         inputs: vec![INPUT_SLOT],
         outputs: vec![],
         menu: None,
-        facing: None,
     }
 }
 
@@ -240,7 +239,6 @@ pub(crate) fn crusher_container() -> ModContainer {
         inputs: vec![INPUT_SLOT],
         outputs: vec![OUTPUT_ONE, OUTPUT_TWO],
         menu: None,
-        facing: None,
     }
 }
 
@@ -255,7 +253,6 @@ pub(crate) fn double_crusher_container() -> ModContainer {
         inputs: vec![INPUT_SLOT, INPUT_TWO],
         outputs: vec![OUTPUT_ONE, OUTPUT_TWO, OUTPUT_TWO_ONE, OUTPUT_TWO_TWO],
         menu: None,
-        facing: None,
     }
 }
 
@@ -268,7 +265,6 @@ pub(crate) fn generator_battery() -> ModEnergyBuffer {
         max_extract: GENERATOR_MAX_EXTRACT,
         insert_faces: [false; 6],
         extract_faces: [true; 6],
-        facing: None,
     }
 }
 
@@ -281,7 +277,6 @@ pub(crate) fn crusher_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 
@@ -295,7 +290,6 @@ pub(crate) fn powered_furnace_container() -> ModContainer {
         inputs: vec![INPUT_SLOT, FURNACE_INPUT_TWO],
         outputs: vec![FURNACE_OUTPUT_ONE, FURNACE_OUTPUT_TWO],
         menu: None,
-        facing: None,
     }
 }
 
@@ -307,7 +301,6 @@ pub(crate) fn powered_furnace_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 
@@ -322,7 +315,6 @@ pub(crate) fn reconstructor_container() -> ModContainer {
         inputs: vec![],
         outputs: vec![],
         menu: None,
-        facing: None,
     }
 }
 
@@ -335,7 +327,6 @@ pub(crate) fn reconstructor_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 

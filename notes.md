@@ -14701,3 +14701,171 @@ CI: backend=github (ROUTE_DECISION line absent: route-decision.txt was not mirro
 - **Why it fits `machines`:** one carried `laser` recipe on the existing custom recipe type and the Atomic Reconstructor's existing item/block beam; no new GUI or API.
 - **In-game assertion that can fail:** place `actuallyadditions:atomic_reconstructor[facing=east]` at `20 100 -236`, drop `actuallyadditions:laser_relay_fluids` at `22.5 100 -236`, charge the reconstructor to `3000 CF`, and wait; `ctl entities 12 item | jq -r '[.entities[] | .item.item] | join(",")'` must read `actuallyadditions:laser_relay_item`, and `ctl chat "/actuallyadditions info 20 100 -236"` must read `0/300000 CF` (2,000 CF recipe + 1,000 CF gate). A dropped `minecraft:stick` control at the same cell stays `minecraft:stick` in the same `ctl entities` query and leaves the buffer at `2000/300000 CF` (only the gate spent). The next slice's `SELFTEST` branch should invert the arrival assertion to `EXIT:1`.
 - **Out of scope:** the GUI (`blocked(no-single-player-mod-screen)`), the invisibility upgrade's render, the Shock Suppressor, the interface pull/extract provider gap.
+
+## Slice 74 (0.2.74, 2026-12-25) — the Item Laser Relay's own laser recipe, re-cut at ee172b7 (26.4.1)
+
+**Family:** the basic Item Laser Relay's own laser recipe (`actuallyadditions:laser/laser_relay_item`):
+the jar's `data/actuallyadditions/recipe/laser/laser_relay_item.json` converts a dropped Fluid
+Laser Relay into `actuallyadditions:laser_relay_item` for **2,000 CF** on top of the Atomic
+Reconstructor's 1,000 CF shot gate — closing the relay chain the Fluid Laser Relay (0.2.73) opened.
+
+- **Gap line** (0.2.73 `## Next slice`; README Fluid Laser Relay row; slice 71 coverage):
+  *"the basic item relay's own laser recipe (`actuallyadditions:laser/laser_relay_item`): a 2,000 CF
+  Atomic Reconstructor conversion of `actuallyadditions:laser_relay_fluids` into
+  `actuallyadditions:laser_relay_item`"*.
+- **Why it fits `machines`:** one carried `laser` recipe on the existing custom recipe type and the
+  Atomic Reconstructor's existing item beam; no new GUI, item, block or API.
+- **Pin:** Horizon `ee172b7b26ebc080a62d0914363e5e3c4de68c84` + horizon-mixins
+  `4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.123, game **26.4.1** (re-cut first:
+  `ports/tools/repin-port.sh actuallyadditions --bump patch --apply` moved `[native] game` 26.3 ->
+  26.4.1, `horizon` c666da0 -> ee172b7, `mixins` unchanged, staged `.horizon/sdk/` from
+  `ports/_shared/sdk/ee172b7/`; `Cargo.toml` version 0.2.73 -> 0.2.74).
+
+### What changed
+
+- `data/actuallyadditions/recipe/laser/laser_relay_item.json` — the jar's recipe copied verbatim
+  (`type: actuallyadditions:laser`, `energy: 2000`, ingredient `actuallyadditions:laser_relay_fluids`,
+  result `actuallyadditions:laser_relay_item`).
+- `tools/assemble_content.py` — `LASER_RECIPES` gained `"laser_relay_item"` so the carry tool copies it.
+- `src/runtime.rs` — `relay_tests::the_item_relays_own_laser_recipe_converts_a_fluid_relay_for_2000_cf`
+  parses the carried JSON (first `todo!()` = the TDD red, then the real assertions: energy 2,000,
+  ingredient `FLUID_RELAY`, result `ITEM_RELAY`).
+- `src/*.rs` — the ee172b7 API break fixed across the port: 41 removed `facing: None` fields from
+  `ModContainer` / `ModEnergyBuffer` literals (the field is gone from those structs; the facing form
+  is the `block_*_facing` helper upstream), and `coffee.rs` `use_animation` now takes
+  `&dyn ClientHost` (the ee172b7 trait signature) with `ClientHost` imported.
+- `horizon-mod.toml` description and `README.md` Item Laser Relay row — name the 0.2.74 recipe.
+- `tools/e2e.sh` — new phase `== the Item Laser Relay's own laser recipe (0.2.74) ==`
+  (`laser_item_recipe_phase`, `LIRZ=-264`): a reconstructor at 20,100,-264 facing east, a dropped
+  `laser_relay_fluids` at 22.5,100,-264, charge 3,040 CF, assert the item became
+  `actuallyadditions:laser_relay_item` and the buffer reads 40/300000 CF (3,040 - 1,000 gate -
+  2,000 recipe); differential: the same rig at 30,100,-264 with a dropped stick stays
+  `minecraft:stick` and leaves 2,040 CF. `SELFTEST=laser-item` inverts the arrival assertion to
+  `(selftest: must fail)`; the PASS line gained the clause. The 26.4.1 harness repairs made while
+  getting there: the generated-ore stance pocket now carves along x toward the feature origin and
+  prints the stance reply (the ore can be on either side of the origin); `feed_slot` seeds the four
+  Display Stand modifiers that 26.4.1 places as blocks instead of clicking them into the stand
+  (`short_grass`, `oak_sapling`, `stone_button`, `clay`) via `item replace block ... container.0`.
+
+### TDD and hosted runs (Tier G primary, branch `test/github-actions-actuallyadditions`)
+
+| Run | Result | What it was |
+|---|---|---|
+| `51667686861` | ladder **FAIL** | compile red of the re-cut (42 errors): `E0053` `use_animation` expected `&dyn ClientHost`; `E0560` `ModContainer`/`ModEnergyBuffer` have no `facing` field; `EXIT:101`, e2e skipped by `needs: ladder`, `SHOT_GATE=SKIP frames=0 reason=e2e-skipped` |
+| `51668809972` | ladder **FAIL** | `fmt --check` red on the `coffee.rs` import wrap; `fmt.log EXIT:1`, tests skipped, e2e skipped |
+| `51669392574` | ladder **success**, e2e **FAIL** | 288 tests passed; package 816,248 B / `5572b166…db0b`; e2e failed at the worldgen ore phase `FAIL: the generated ore did not break: {"error":"block [-1, 27, -178] is 18.1 blocks away, out of reach (4.5); goto it first"}`, `EXIT:1` |
+| `51673826468` | ladder success, e2e FAIL | same worldgen reach failure (the stance tp was refused over solid stone); `EXIT:1` |
+| `51678982702` | ladder success, e2e FAIL | `FAIL: the four stands do not read the enori modifiers: … stands [minecraft:gray_dye, minecraft:snowball, empty, minecraft:mossy_cobblestone]` — the stone button placed as a block instead of entering the stand; `EXIT:1` |
+| `51687092390` | ladder success, e2e FAIL | same enori stand failure (sneak-click is not the fix); `EXIT:1` |
+| `51695750722` | ladder success, e2e FAIL | push-triggered twin on `b0ce2c51` reached the new phase: conversion worked (`dropped fluid relay after the beam: actuallyadditions:laser_relay_item`) but the buffer assertion wrongly expected 0 (3,040 - 3,000 = 40); `EXIT:1` |
+| **`51706928708`** | **SUCCESS** | acceptance green: **288 tests**, package x2 byte-identical, check/fits `EXIT:0`, default e2e `PASS` + `EXIT:0` (**73 phases**), inverted `SELFTEST=laser-item` `FAIL` + `EXIT:1`, `SHOT_GATE=PASS frames=25` |
+
+- **Green run facts (51706928708, head `57a9135c72c23247db9fe5b9ba0cadb345916d83`, 2026-12-25):**
+  `verdict.txt`: `JOBS ladder=success e2e=success`,
+  `PACKAGE_DEPLOYED path=ports/actuallyadditions/actuallyadditions.hmod size=816248 sha256=5572b166e725510de5b20c43d61ccf080f9332e911c9a28ab0e96132c9e3db0b`,
+  `SHOT_GATE=PASS run=51706928708 mod=actuallyadditions frames=25`.
+- **Ladder:** `fmt.log EXIT:0`; `unit.log` `running 288 tests` and `test result: ok. 288 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s` (doc-tests 0 passed), `EXIT:0`; `clippy.log EXIT:0`, 0 warnings;
+  `package-manifest.txt`: `PACKAGE_SIZE=816248`, `BUILD1_SHA256=BUILD2_SHA256=5572b166…`, `BUILD_CMP=identical`, `SDK_PIN=ee172b7b26ebc080a62d0914363e5e3c4de68c84`, `CHECK_EXIT=0`, `FITS_EXIT=0`;
+  `package-check.log`: `actuallyadditions 0.2.74 (native-mod, format native-1/ee172b7…/4b21053…, for 26.4.1)`, `816248 bytes, SHA-256 5572b166…`, `EXIT:0`;
+  `package-fits.log`: `Actually Additions:` / `ee172b7  made for`, `EXIT:0`.
+- **Added unit rule (1, the 287 -> 288 delta):** `runtime::relay_tests::the_item_relays_own_laser_recipe_converts_a_fluid_relay_for_2000_cf`.
+- **Phase count:** `e2e-human.log` has **73** `== ... ==` phases; the new phase is
+  `== the Item Laser Relay's own laser recipe (0.2.74) ==` (line 2899), followed by the 0.2.72
+  `== the relay's exact shape (0.2.72) ==`, `== the Double Crusher's screen (0.2.72) ==` and the
+  control phase.
+- **Inverted leg:** `e2e-selftest.log` (identical to `e2e-selftest-1.log`; dispatched with
+  `GHSLICE_SELFTEST_NAME=laser-item`) ends `FAIL: SELFTEST laser-item: the far chest received the
+  coal (1) through the linked relays (the real assertion); the flipped assertion 'it stays empty'
+  fails, so the real one can fail (selftest: must fail)` and `EXIT:1`. That is the pre-existing
+  `laser_item_phase` inversion branch (`tools/e2e.sh:1903`), reached before the new phase; the new
+  phase's own `SELFTEST=laser-item` branch (`tools/e2e.sh:2102`) is present but was not the leg
+  that failed first. The generic `SELFTEST=1` leg is not recorded for this run.
+- **Package digest:** **816,248 B**, sha256 **5572b166e725510de5b20c43d61ccf080f9332e911c9a28ab0e96132c9e3db0b**;
+  both hosted builds are byte-identical and the deployed package matches `package-manifest.txt`.
+- **Mirror dir:** `ports/_shared/evidence/github-actions-probes/actuallyadditions/run-51706928708/`
+  (`route-decision.txt` line 29: `ROUTE_DECISION backend=github kind=full run=51706928708 runner_label=ubuntu-24.04`).
+
+### In-game transcript (run 51706928708, the new 0.2.74 phase)
+
+```
+== the Item Laser Relay's own laser recipe (0.2.74) ==
+  dropped fluid relay after the beam: actuallyadditions:laser_relay_item
+  reconstructor after the 3,040 CF shot: Atomic Reconstructor at 20,100,-264: 40/300000 CF (comparator 0, facing east, pulse off, cycle 24/100, lens default, sight nothing, t=80631)
+  differential stick after the beam: minecraft:stick
+  differential reconstructor after its 3,040 CF charge: Atomic Reconstructor at 30,100,-264: 2040/300000 CF (comparator 0, facing east, pulse off, cycle 21/100, lens default, sight nothing, t=80820)
+  screenshot: laser-item-recipe.png (read-open by the agent, never committed)
+```
+
+The closing `PASS:` line (`e2e-human.log:2948`, followed by `EXIT:0` at line 2949) includes the
+exact clause: *"and the Item Laser Relay's own laser recipe converted a dropped fluid relay into a
+basic item relay for the 2,000 CF conversion plus the 1,000 CF gate (40 left of 3,040) while a
+dropped stick in the same beam stayed a stick and left 2,040 CF"*. The differential proves the
+recipe is specific to the fluid relay: a stick in the same beam cell spends only the 1,000 CF gate
+and stays a stick.
+
+### Coverage (slice 74)
+
+| Family | State |
+|---|---|
+| `actuallyadditions:laser/laser_relay_item` recipe file | **tested** — unit test parses the carried jar JSON (2,000 CF, fluid relay input, item relay result); `check_recipe_keys.py` resolves every ingredient and result (`38 recipe(s), 79 craftable, 0 blocked, 0 failure(s)`, exit 0) |
+| the beam's conversion of a dropped Fluid Laser Relay | **tested in game** — `dropped fluid relay after the beam: actuallyadditions:laser_relay_item`; buffer 3,040 -> 40 (gate 1,000 + recipe 2,000) |
+| the differential (same beam cell, a stick) | **tested in game** — `differential stick after the beam: minecraft:stick`; buffer 3,040 -> 2,040 (gate only) |
+| `SELFTEST=laser-item` inversion | **tested** — hosted inverted leg failed as required (`FAIL: SELFTEST laser-item: … (selftest: must fail)`, `EXIT:1`) — at the earlier item-relay arrival branch; the new phase's own inversion branch is present |
+| the Fluid Laser Relay (0.2.73) and all earlier families | **re-proved green in the same run** (73 phases, `EXIT:0`) |
+| the basic item relay's own laser recipe | **closed** — was the 0.2.73 next-slice gap; now carried and proved in game |
+
+### Deviations and gaps this slice adds
+
+1. **No new gameplay gap.** The 0.2.73 gap list stands unchanged: no synchronous fluid proxy (the
+   fluid relay stages in its tank), no GUI (`blocked(no-single-player-mod-screen)`), the Shock
+   Suppressor not carried, the invisibility upgrade's render not ported, the interface
+   pull/extract provider gap.
+2. **The high-level relay pair still ships without a survival craft for the fluid relay** — its item
+   comes from the energy relay's 2,000 CF beam conversion (0.2.73); the basic item relay now comes
+   from the fluid relay's own 2,000 CF beam conversion (this slice), completing the chain.
+3. **The focused `SELFTEST=laser-item` leg fails at the earlier `laser_item_phase` inversion**
+   (`tools/e2e.sh:1903`), so the new phase's inversion branch is not independently exercised by
+   that run; recorded honestly.
+
+### Harness facts measured while getting here (26.4.1 / ee172b7)
+
+1. **The generated ore can be on either side of the feature origin at 26.4.1** — `find-block` returned
+   `[-1, 27, -178]` (x < origin x 8) where the old harness carved its stance along +z and assumed
+   the ore at +z; the stance pocket now carves along x toward the origin and prints the tp reply.
+2. **A refused `ctl tp` is silent unless the reply is printed** — the first pocket was solid stone
+   so the teleport was refused and the break answered `out of reach (4.5)` 18 blocks away; the wide
+   pocket (5 cells x 3 z) plus a printed stance reply fixed it.
+3. **Non-full-block items place as blocks against a solid Display Stand at 26.4.1** — `stone_button`,
+   `clay`, `short_grass`, `oak_sapling` were placed instead of entering the stand's slot via
+   `ctl interact`, and `--sneak` did not change it; the harness's `feed_slot` uses
+   `item replace block X Y Z container.0 with ITEM COUNT` (the pin's mod-container route already
+   used by other ports) for those four.
+4. **The 3,040 CF charge leaves 40 CF after a 2,000 CF conversion** (gate 1,000 + recipe 2,000);
+   the first assertion wrongly expected 0 and the hosted run caught it (`51695750722`).
+
+### Upstream defects fixed
+
+None found: the recipe JSON (energy 2,000, fluid relay -> item relay) matches the README's recorded
+artefact rules and upstream's `LaserRecipe` expectation.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 25 frame(s), sha256 bc223567b8d8429c874fc2a7e16d6a03a175774f2394d385d50beb5b7f009a2f (laser-item-recipe, NEW 0.2.74) plus the other 24 run-51706928708 frames recorded in ports/_shared/evidence/actuallyadditions/shots-51706928708/VISUAL-VERDICT.txt (all 25 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=51706928708 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04); single backend: no other backend tried
+
+**Changelog (0.2.74):**
+
+> **0.2.74 — the Item Laser Relay's own laser recipe, re-cut at ee172b7 (26.4.1).** The jar's
+> `actuallyadditions:laser/laser_relay_item` (2,000 CF: a dropped Fluid Laser Relay becomes
+> `actuallyadditions:laser_relay_item`) now ships, closing the relay chain: the Atomic Reconstructor's
+> 2,000 CF conversion plus its 1,000 CF gate turned a dropped fluid relay into a basic item relay in
+> game (3,040 CF charge leaving 40), while a dropped stick in the same beam stayed a stick and spent
+> only the gate (2,040 left). Hosted green run 51706928708 (GitHub ubuntu-24.04): 288 tests, fmt/clippy
+> EXIT:0, package built twice byte-identical 816,248 B sha256
+> `5572b166e725510de5b20c43d61ccf080f9332e911c9a28ab0e96132c9e3db0b`, CHECK/FITS EXIT:0 (`ee172b7
+> made for`, game 26.4.1), default e2e 73 phases PASS EXIT:0, inverted SELFTEST=laser-item EXIT:1,
+> SHOT_GATE=PASS with 25 frames read-open against the parsed assertions, sha256 hashes and verdict
+> recorded in `shots-51706928708/VISUAL-VERDICT.txt`, PNGs deleted. The re-cut fixed the ee172b7 API
+> breaks (41 removed `facing: None` literal fields, `use_animation` taking `&dyn ClientHost`), and the
+> 26.4.1 harness repairs (ore stance pocket, Display Stand modifier feeds) are recorded above.

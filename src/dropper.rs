@@ -83,7 +83,6 @@ pub fn dropper_container() -> ModContainer {
         inputs: (0..SLOTS).collect(),
         outputs: all,
         menu: None,
-        facing: None,
     }
 }
 

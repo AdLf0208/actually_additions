@@ -106,7 +106,6 @@ pub fn digger_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 

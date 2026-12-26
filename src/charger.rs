@@ -158,7 +158,6 @@ pub fn container() -> ModContainer {
         inputs: vec![INPUT_SLOT],
         outputs: vec![OUTPUT_SLOT],
         menu: None,
-        facing: None,
     }
 }
 
@@ -171,7 +170,6 @@ pub fn energizer_battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 
@@ -185,7 +183,6 @@ pub fn enervator_battery() -> ModEnergyBuffer {
         max_extract: ENERVATOR_MAX_EXTRACT,
         insert_faces: [false; 6],
         extract_faces: [true; 6],
-        facing: None,
     }
 }
 

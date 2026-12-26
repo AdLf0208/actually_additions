@@ -81,7 +81,6 @@ pub fn collector_container() -> ModContainer {
         inputs: Vec::new(),
         outputs: all,
         menu: None,
-        facing: None,
     }
 }
 

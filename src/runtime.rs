@@ -10348,4 +10348,20 @@ mod relay_tests {
         );
         assert_eq!(fluid_relay_share(1_000, 1), 1_000);
     }
+
+    #[test]
+    fn the_item_relays_own_laser_recipe_converts_a_fluid_relay_for_2000_cf() {
+        let recipe = LaserRecipe::parse(
+            "actuallyadditions:laser/laser_relay_item",
+            include_str!("../data/actuallyadditions/recipe/laser/laser_relay_item.json"),
+        )
+        .expect("the carried recipe parses");
+        assert_eq!(recipe.energy, 2_000, "the jar's laser_relay_item energy");
+        assert_eq!(
+            recipe.ingredient,
+            Json::String(FLUID_RELAY.to_owned()),
+            "the input is the fluid relay (the 0.2.73 laser result)"
+        );
+        assert_eq!(recipe.result_id(), Some(ITEM_RELAY));
+    }
 }

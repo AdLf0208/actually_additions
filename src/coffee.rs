@@ -19,11 +19,11 @@ use std::sync::OnceLock;
 
 use mod_api::{
     self, ActiveEffect, BlockClick, BlockEntityEvent, BlockEntityPart, BlockEntityTickEvent,
-    BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, Compound, FLUIDS, FluidResource,
-    FluidStack, Host, HostTransaction, InteractionResult, ItemKey, ItemPart, ItemPlace,
-    ItemResource, ItemStack, LevelRef, LevelSide, LivingEntityUseItemFinishEvent, ModContainer,
-    ModEnergyBuffer, ModFluidTanks, OnBlockPlacedByEvent, Registrar, ServerHost, Tag, Text,
-    UseAnimation, UseAnimationEvent, UseDurationEvent,
+    BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, ClientHost, Compound, FLUIDS,
+    FluidResource, FluidStack, Host, HostTransaction, InteractionResult, ItemKey, ItemPart,
+    ItemPlace, ItemResource, ItemStack, LevelRef, LevelSide, LivingEntityUseItemFinishEvent,
+    ModContainer, ModEnergyBuffer, ModFluidTanks, OnBlockPlacedByEvent, Registrar, ServerHost, Tag,
+    Text, UseAnimation, UseAnimationEvent, UseDurationEvent,
 };
 
 use mod_api::Identifier;
@@ -106,7 +106,6 @@ pub fn container() -> ModContainer {
         inputs,
         outputs: vec![SLOT_OUTPUT],
         menu: None,
-        facing: None,
     }
 }
 
@@ -119,7 +118,6 @@ pub fn battery() -> ModEnergyBuffer {
         max_extract: 0,
         insert_faces: [true; 6],
         extract_faces: [false; 6],
-        facing: None,
     }
 }
 
@@ -393,7 +391,7 @@ impl ItemPart for CoffeeCupPart {
         event.duration = 32;
     }
 
-    fn use_animation(&self, _host: &dyn Host, event: &mut UseAnimationEvent<'_>) {
+    fn use_animation(&self, _host: &dyn ClientHost, event: &mut UseAnimationEvent<'_>) {
         *event.animation = UseAnimation::Drink;
     }
 }

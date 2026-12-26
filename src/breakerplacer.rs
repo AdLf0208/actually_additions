@@ -110,7 +110,6 @@ pub fn breaker_container() -> ModContainer {
         inputs: Vec::new(),
         outputs: all,
         menu: None,
-        facing: None,
     }
 }
 
@@ -124,7 +123,6 @@ pub fn placer_container() -> ModContainer {
         inputs: (0..SLOTS).collect(),
         outputs: (0..SLOTS).collect(),
         menu: None,
-        facing: None,
     }
 }
 

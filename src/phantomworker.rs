@@ -106,7 +106,6 @@ pub fn phantom_placer_container() -> ModContainer {
         inputs: all,
         outputs: Vec::new(),
         menu: None,
-        facing: None,
     }
 }
 
@@ -121,7 +120,6 @@ pub fn phantom_breaker_container() -> ModContainer {
         inputs: Vec::new(),
         outputs: all,
         menu: None,
-        facing: None,
     }
 }
 

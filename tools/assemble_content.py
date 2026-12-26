@@ -495,6 +495,7 @@ def relay_shapes() -> dict[str, list[list[float]]]:
 LASER_RECIPES = (
     "crystalize_restonia_crystal",
     "laser_relay_fluids",
+    "laser_relay_item",
     "leather",
     "nether_wart",
     "prismarine_shard",
