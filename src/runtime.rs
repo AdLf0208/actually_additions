@@ -9727,6 +9727,85 @@ impl CrusherScreen {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Slice 76 (0.2.76): the Shock Suppressor (`TileEntityShockSuppressor`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// The Shock Suppressor's block buffer: upstream `new CustomEnergyStorage(300000, 400, 0)`.
+pub const SHOCK_CAPACITY: i32 = 300_000;
+
+/// What one insert into the Shock Suppressor's buffer may take (`CustomEnergyStorage`'s max
+/// receive).
+pub const SHOCK_MAX_INSERT: i32 = 400;
+
+/// What one extract from the Shock Suppressor's buffer may give: none; its explosion handler
+/// spends from the storage directly (`extractEnergyInternal`).
+pub const SHOCK_MAX_EXTRACT: i32 = 0;
+
+/// What one protected position or entity costs (`TileEntityShockSuppressor.USE_PER`).
+pub const SHOCK_USE_PER: i32 = 300;
+
+/// The reach's root (`TileEntityShockSuppressor.RANGE`): a position or entity within five blocks
+/// of the suppressor is in reach.
+pub const SHOCK_RANGE: i32 = 5;
+
+/// `VoxelShapes.SUPPRESSOR_SHAPE`, in 1/16 pixel units, exactly as the artefact lists its 22
+/// `Block.box` entries. The union covers 1,596 of the cell's 4,096 unit voxels; a content
+/// declaration holds at most 16 boxes, which is why the declared fallback carries a 16-box
+/// subset and the block entity publishes this full list.
+pub const SHOCK_SHAPE_PX: [[i32; 6]; 22] = [
+    [0, 0, 0, 1, 1, 16],
+    [1, 0, 15, 15, 1, 16],
+    [15, 0, 0, 16, 1, 16],
+    [1, 0, 0, 15, 1, 1],
+    [0, 15, 0, 1, 16, 16],
+    [15, 15, 0, 16, 16, 16],
+    [1, 15, 0, 15, 16, 1],
+    [1, 15, 15, 15, 16, 16],
+    [0, 1, 15, 1, 15, 16],
+    [15, 1, 15, 16, 15, 16],
+    [15, 1, 0, 16, 15, 1],
+    [0, 1, 0, 1, 15, 1],
+    [1, 14, 1, 15, 15, 15],
+    [1, 0, 1, 15, 2, 15],
+    [9, 2, 3, 13, 14, 7],
+    [9, 15, 3, 13, 16, 7],
+    [3, 15, 3, 7, 16, 7],
+    [9, 2, 9, 13, 14, 13],
+    [9, 15, 9, 13, 16, 13],
+    [3, 2, 9, 7, 14, 13],
+    [3, 15, 9, 7, 16, 13],
+    [3, 2, 3, 7, 14, 7],
+];
+
+/// Whether a block position lies within the suppressor's reach: upstream's
+/// `pos.distSqr(supPos) <= RANGE * RANGE` over the integer coordinates.
+#[must_use]
+pub fn shock_block_in_range(pos: [i32; 3], suppressor: [i32; 3]) -> bool {
+    todo!("the Shock Suppressor's block reach is not carried yet")
+}
+
+/// Whether an entity at `pos` lies within the suppressor's reach: upstream's
+/// `entity.position().distanceToSqr(supPos.getX(), supPos.getY(), supPos.getZ()) <= 25`.
+#[must_use]
+pub fn shock_entity_in_range(pos: [f64; 3], suppressor: [i32; 3]) -> bool {
+    todo!("the Shock Suppressor's entity reach is not carried yet")
+}
+
+/// How many positions or entities `energy` pays for at `USE_PER` each: upstream's loop stops as
+/// soon as the buffer holds less than `USE_PER`.
+#[must_use]
+pub fn shock_affordable(energy: i32) -> usize {
+    todo!("the Shock Suppressor's per-position cost is not carried yet")
+}
+
+/// The Shock Suppressor's exact shape for its block entity to publish: `SUPPRESSOR_SHAPE` in
+/// block units.
+#[must_use]
+pub fn shock_shape_boxes() -> Vec<[f64; 6]> {
+    todo!("the Shock Suppressor's shape is not carried yet")
+}
+
 #[cfg(test)]
 mod relay_shape_screen_tests {
     use super::*;
@@ -10363,5 +10442,71 @@ mod relay_tests {
             "the input is the fluid relay (the 0.2.73 laser result)"
         );
         assert_eq!(recipe.result_id(), Some(ITEM_RELAY));
+    }
+}
+
+#[cfg(test)]
+mod shock_tests {
+    use super::*;
+
+    #[test]
+    fn the_shock_suppressor_costs_and_range_are_upstreams() {
+        assert_eq!(SHOCK_CAPACITY, 300_000);
+        assert_eq!(SHOCK_MAX_INSERT, 400);
+        assert_eq!(SHOCK_MAX_EXTRACT, 0);
+        assert_eq!(SHOCK_USE_PER, 300);
+        assert_eq!(SHOCK_RANGE, 5);
+        assert_eq!(shock_affordable(0), 0);
+        assert_eq!(shock_affordable(299), 0);
+        assert_eq!(shock_affordable(300), 1);
+        assert_eq!(shock_affordable(30_000), 100);
+        assert_eq!(shock_affordable(300_000), 1_000);
+        assert_eq!(shock_affordable(-600), 0, "a corrupt buffer pays for nothing");
+    }
+
+    #[test]
+    fn the_shock_reach_is_squared_distance_five() {
+        let suppressor = [20, 102, -280];
+        assert!(shock_block_in_range(suppressor, suppressor));
+        assert!(shock_block_in_range([25, 102, -280], suppressor));
+        assert!(shock_block_in_range([17, 102, -277], suppressor), "3,0,3 is 18 <= 25");
+        assert!(!shock_block_in_range([26, 102, -280], suppressor));
+        assert!(!shock_block_in_range([23, 105, -277], suppressor), "3,3,3 is 27 > 25");
+        assert!(shock_entity_in_range([20.5, 100.0, -280.5], suppressor));
+        assert!(
+            shock_entity_in_range([25.0, 102.0, -280.0], suppressor),
+            "exactly 25 is in reach"
+        );
+        assert!(!shock_entity_in_range([25.5, 102.0, -280.0], suppressor));
+        assert!(!shock_entity_in_range([20.5, 96.9, -280.5], suppressor), "5.1 below is out");
+    }
+
+    #[test]
+    fn the_shock_suppressor_shape_is_the_jars_22_box_union() {
+        let boxes = shock_shape_boxes();
+        assert_eq!(boxes.len(), SHOCK_SHAPE_PX.len());
+        assert_eq!(boxes.len(), 22, "SUPPRESSOR_SHAPE's 22 Block.box entries");
+        assert_eq!(
+            boxes[0],
+            [0.0, 0.0, 0.0, 1.0 / 16.0, 1.0 / 16.0, 1.0],
+            "the first base box"
+        );
+        assert_eq!(
+            boxes[21],
+            [
+                3.0 / 16.0,
+                2.0 / 16.0,
+                3.0 / 16.0,
+                7.0 / 16.0,
+                14.0 / 16.0,
+                7.0 / 16.0,
+            ],
+            "the last spring box"
+        );
+        assert!(
+            boxes.iter().all(|b| b.iter().all(|v| (0.0..=1.0).contains(v))),
+            "every box stays inside the block cell"
+        );
+        assert_eq!(shape_voxels(&boxes), 1_596, "the union's measured unit voxels");
     }
 }
