@@ -400,98 +400,164 @@ fn click(
 
 /// Shared surface: the click, the comparator (the inventory fill signal the tick
 /// publishes), and the tick itself.
-macro_rules! pw_block_part {
-    ($part:ident, $breaker:expr, $kind:expr) => {
-        #[mod_api::horizon_part]
-        impl BlockPart for $part {
-            fn use_item_on(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseItemOnEvent<'_>,
-            ) -> Option<InteractionResult> {
-                click(host, event.click, event.click.stack)
-            }
+fn pw_use_item_on(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    click(host, event.click, event.click.stack)
+}
 
-            fn use_without_item(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseWithoutItemEvent<'_>,
-            ) -> Option<InteractionResult> {
-                click(host, event.click, None)
-            }
+fn pw_use_without_item(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseWithoutItemEvent<'_>,
+) -> Option<InteractionResult> {
+    click(host, event.click, None)
+}
 
-            fn has_analog_output(
-                &self,
-                level: &dyn LevelHost,
-                event: &mut mod_api::HasAnalogOutputEvent,
-            ) {
-                if level.state_block(event.state) == Some($kind) {
-                    event.output = true;
-                }
-            }
+fn pw_has_analog_output(
+    kind: &str,
+    level: &dyn LevelHost,
+    event: &mut mod_api::HasAnalogOutputEvent,
+) {
+    if level.state_block(event.state) == Some(kind) {
+        event.output = true;
+    }
+}
 
-            fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
-                if level.state_block(event.state) == Some($kind) {
-                    event.output = crate::support::analog_at(
-                        event.dimension.key().id(),
-                        [event.pos.x, event.pos.y, event.pos.z],
-                    );
-                }
-            }
-        }
+fn pw_analog_output(kind: &str, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+    if level.state_block(event.state) == Some(kind) {
+        event.output = crate::support::analog_at(
+            event.dimension.key().id(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+    }
+}
 
-        #[mod_api::horizon_part]
-        impl BlockEntityPart for $part {
-            fn block_entity(
-                &self,
-                _level: LevelSide,
-                _event: &mut BlockEntityEvent<'_>,
-            ) -> Option<Compound> {
-                Some(Compound::new())
-            }
-
-            fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-                event.ticks = true;
-            }
-
-            fn block_entity_tick(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut BlockEntityTickEvent<'_>,
-            ) {
-                if event.entity.items.len() != SLOTS {
-                    event.entity.items.resize(SLOTS, None);
-                }
-                let pos = event.pos;
-                let level = crate::support::in_place_level(host);
-                let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
-                let changed = tick_pw(
-                    host,
-                    level,
-                    pos,
-                    &mut saved,
-                    &mut event.entity.items,
-                    $breaker,
-                );
-                if let Tag::Compound(nbt) = saved {
-                    event.entity.nbt = nbt;
-                }
-                if !changed {
-                    *event.reply = BlockEntityTickReply::Unchanged;
-                }
-            }
-        }
-    };
+fn pw_block_entity_tick(
+    host: &mut dyn ServerHost,
+    breaker: bool,
+    event: &mut BlockEntityTickEvent<'_>,
+) {
+    if event.entity.items.len() != SLOTS {
+        event.entity.items.resize(SLOTS, None);
+    }
+    let pos = event.pos;
+    let level = crate::support::in_place_level(host);
+    let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
+    let changed = tick_pw(
+        host,
+        level,
+        pos,
+        &mut saved,
+        &mut event.entity.items,
+        breaker,
+    );
+    if let Tag::Compound(nbt) = saved {
+        event.entity.nbt = nbt;
+    }
+    if !changed {
+        *event.reply = BlockEntityTickReply::Unchanged;
+    }
 }
 
 /// The Phantom Placer: it ticks, binds through the connector, toggles on a held
 /// redstone torch, and publishes its inventory-fill comparator signal.
 pub(crate) struct PhantomPlacerPart;
-pw_block_part!(PhantomPlacerPart, false, PHANTOM_PLACER);
+
+#[mod_api::horizon_part]
+impl BlockPart for PhantomPlacerPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        pw_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        pw_use_without_item(host, event)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        pw_has_analog_output(PHANTOM_PLACER, level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        pw_analog_output(PHANTOM_PLACER, level, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PhantomPlacerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        pw_block_entity_tick(host, false, event);
+    }
+}
 
 /// The Phantom Breaker: the same surface with the breaker's `doWork` branch.
 pub(crate) struct PhantomBreakerPart;
-pw_block_part!(PhantomBreakerPart, true, PHANTOM_BREAKER);
+
+#[mod_api::horizon_part]
+impl BlockPart for PhantomBreakerPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        pw_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        pw_use_without_item(host, event)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        pw_has_analog_output(PHANTOM_BREAKER, level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        pw_analog_output(PHANTOM_BREAKER, level, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PhantomBreakerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        pw_block_entity_tick(host, true, event);
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -6,7 +6,7 @@ Adds Actually Additions' energy machines and gadgets to Horizon — Coal Generat
 
 Actually Additions is a Minecraft tech mod by Ellpeck whose machines turn fuel and crystals into power, ore processing and laser conversions.
 
-This repository is a clean-room Horizon port shipped as one flat `.hmod` package (mod API `0.2`). It carries the Rust for the implemented machines plus the mod’s own blocks, items, models, textures, recipes and lang from the MIT-licensed upstream jar.
+This repository is a clean-room Horizon port shipped as one flat `.hmod` package (mod API `0.2`). It carries the Rust for the implemented machines plus the mod’s own blocks, items, models, textures, recipes and lang from the MIT-licensed upstream jar. Two Minecraft-derived jar textures are replaced by the port’s own: the Black Quartz Ore ships only its own transparent ore spots layered over `minecraft:block/stone` in the block model (layer0 stone, layer1 ore), and the Oil Generator’s top animation is a four-frame oil painting; both are written by `tools/gen_textures.py --check`.
 
 ## Original mod
 

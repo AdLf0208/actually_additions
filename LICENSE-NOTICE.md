@@ -19,7 +19,12 @@ purpose: nothing of ours is mixed into that text.
   `license="MIT"`.
 - The `src/` half is a clean-room Rust rewrite written from the mod's observed behaviour and its
   own data files, not a translation of its Java; the carried `assets/` and `data/` come from the
-  MIT-licensed jar.
+  MIT-licensed jar, except the two textures noted below.
+- Two textures in the upstream jar were derived from Minecraft's own assets and do not ship as
+  such (0.2.75): `assets/actuallyadditions/textures/block/black_quartz_ore.png` is the port's own
+  transparent ore-spot overlay layered over `minecraft:block/stone` in the block model, and
+  `assets/actuallyadditions/textures/block/oil_generator_top_animation.png` is the port's own
+  four-frame oil painting. Both are generated deterministically by `tools/gen_textures.py`.
 
 ## This port's own notice
 

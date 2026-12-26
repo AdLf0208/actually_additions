@@ -464,31 +464,43 @@ pub(crate) struct EnergizerPart;
 /// The Enervator: the same, plus queueing its buffer for the level's energy push.
 pub(crate) struct EnervatorPart;
 
-macro_rules! charger_block_part {
-    ($part:ident) => {
-        #[mod_api::horizon_part]
-        impl BlockPart for $part {
-            fn use_item_on(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseItemOnEvent<'_>,
-            ) -> Option<InteractionResult> {
-                charger_click(host, event.click, event.click.stack)
-            }
+#[mod_api::horizon_part]
+impl BlockPart for EnergizerPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        charger_click(host, event.click, event.click.stack)
+    }
 
-            fn use_without_item(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseWithoutItemEvent<'_>,
-            ) -> Option<InteractionResult> {
-                charger_click(host, event.click, None)
-            }
-        }
-    };
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        charger_click(host, event.click, None)
+    }
 }
 
-charger_block_part!(EnergizerPart);
-charger_block_part!(EnervatorPart);
+#[mod_api::horizon_part]
+impl BlockPart for EnervatorPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        charger_click(host, event.click, event.click.stack)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        charger_click(host, event.click, None)
+    }
+}
 
 /// One machine's tick body, shared by both Parts: move energy between the saved buffer and
 /// the item in slot 0, keep the buffer in the saved compound, and queue the Enervator's
@@ -518,39 +530,43 @@ fn run_tick(host: &mut dyn ServerHost, energizer: bool, event: &mut BlockEntityT
     }
 }
 
-macro_rules! charger_entity_part {
-    ($part:ident, $energizer:expr) => {
-        #[mod_api::horizon_part]
-        impl BlockEntityPart for $part {
-            fn block_entity(
-                &self,
-                _level: LevelSide,
-                _event: &mut BlockEntityEvent<'_>,
-            ) -> Option<Compound> {
-                Some(Compound::new())
-            }
+#[mod_api::horizon_part]
+impl BlockEntityPart for EnergizerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
 
-            fn block_entity_ticks(
-                &self,
-                _host: &dyn mod_api::Host,
-                event: &mut BlockEntityTicksEvent<'_>,
-            ) {
-                event.ticks = true;
-            }
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
 
-            fn block_entity_tick(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut BlockEntityTickEvent<'_>,
-            ) {
-                run_tick(host, $energizer, event);
-            }
-        }
-    };
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        run_tick(host, true, event);
+    }
 }
 
-charger_entity_part!(EnergizerPart, true);
-charger_entity_part!(EnervatorPart, false);
+#[mod_api::horizon_part]
+impl BlockEntityPart for EnervatorPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        run_tick(host, false, event);
+    }
+}
 
 #[cfg(test)]
 mod tests {

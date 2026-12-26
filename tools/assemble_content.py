@@ -37,6 +37,12 @@ copies the two machines' files and applies only the patches listed in
    `c:ore_bearing_ground/netherrack` convention tag. This is the data `LensMining.invoke` reads
    through `ActuallyAdditionsAPI.MINING_LENS_RECIPES`; the miner item's own craft is not carried
    (it needs crystals this package does not ship), so the in-game rig gives it.
+9. (0.2.75 texture compliance) two jar textures were Minecraft-derived and are not carried:
+   `textures/block/black_quartz_ore.png` (stone + ore spots) becomes our own transparent ore
+   spots layered over `minecraft:block/stone` in the block model (`layer0` stone, `layer1`
+   ore), and `textures/block/oil_generator_top_animation.png` (lava_still frame 0 recoloured)
+   becomes four own-painted oil frames. Both are written by `tools/gen_textures.py`, which
+   this script runs at the end.
 
 Run from the campaign root; it writes `assets/` and `data/` at the package root (the SDK
 layout — there is no `content/` folder any more, and the root `horizon-mod.toml` is the only
@@ -48,11 +54,46 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 CARRY = ROOT / "ports/_shared/carry-work/actuallyadditions/carry"
 OUT = ROOT / "ports/actuallyadditions"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gen_textures  # noqa: E402
+
+# The Black Quartz Ore's own ore-spots texture is layered over vanilla stone
+# (layer0 stone, layer1 our own transparent ore spots) instead of carrying the
+# jar's stone-with-ore composite.
+ORE_MODEL = {
+    "parent": "minecraft:block/block",
+    "render_type": "minecraft:cutout",
+    "textures": {
+        "particle": "#layer0",
+        "layer0": "minecraft:block/stone",
+        "layer1": "actuallyadditions:block/black_quartz_ore",
+    },
+    "elements": [
+        {
+            "from": [0, 0, 0],
+            "to": [16, 16, 16],
+            "faces": {
+                face: {"texture": "#layer0", "cullface": face}
+                for face in ("down", "up", "north", "south", "west", "east")
+            },
+        },
+        {
+            "from": [0, 0, 0],
+            "to": [16, 16, 16],
+            "faces": {
+                face: {"texture": "#layer1", "cullface": face}
+                for face in ("down", "up", "north", "south", "west", "east")
+            },
+        },
+    ],
+}
 
 BLOCKS = ("coal_generator", "crusher")
 # Slice 15 (0.2.16): the Double Crusher (`BlockCrusher(true)` / `TileEntityCrusherDouble`).
@@ -920,7 +961,8 @@ def main() -> None:
     for texture in (
         "oil_generator_front_animation.png",
         "oil_generator_front_animation.png.mcmeta",
-        "oil_generator_top_animation.png",
+        # `oil_generator_top_animation.png` is written by tools/gen_textures.py (own oil
+        # animation; the jar's was lava_still frame 0 recoloured).
         "oil_generator_top_animation.png.mcmeta",
     ):
         copy(
@@ -2122,9 +2164,9 @@ def main() -> None:
             CARRY / f"assets/actuallyadditions/{source}/{ORE}.json",
             assets / f"{source}/{ORE}.json",
         )
-    copy(
-        CARRY / f"assets/actuallyadditions/models/block/{ORE}.json",
+    write(
         assets / f"models/block/{ORE}.json",
+        json.dumps(ORE_MODEL, indent=2) + "\n",
     )
     for model in (f"models/item/{ORE}.json", f"models/item/{GEM}.json"):
         copy(CARRY / f"assets/actuallyadditions/{model}", assets / model)
@@ -2132,10 +2174,8 @@ def main() -> None:
         CARRY / f"assets/actuallyadditions/items/{GEM}.json",
         assets / f"items/{GEM}.json",
     )
-    copy(
-        CARRY / f"assets/actuallyadditions/textures/block/{ORE}.png",
-        assets / f"textures/block/{ORE}.png",
-    )
+    # `textures/block/{ORE}.png` is written by tools/gen_textures.py (transparent ore spots
+    # layered over vanilla stone; the jar's was stone with the ore spots drawn on it).
     copy(
         CARRY / f"assets/actuallyadditions/textures/item/{GEM}.png",
         assets / f"textures/item/{GEM}.png",
@@ -3813,6 +3853,11 @@ def main() -> None:
         )
         if upgraded != text:
             loot.write_text(upgraded)
+
+    # The two own-painted textures (0.2.75 texture compliance) are deterministic
+    # replacements for the jar's Mojang-derived black_quartz_ore and oil_generator
+    # top animation; gen_textures.py --check verifies the tree matches.
+    gen_textures.write_all()
 
     print(f"assembled {OUT}")
 

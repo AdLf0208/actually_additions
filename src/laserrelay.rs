@@ -1420,64 +1420,267 @@ pub(crate) fn shape_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
 
 /// A relay's Part: its block and block-entity moments. One type per relay, because a Part
 /// type attaches to one block entity type (the charger slice's rule).
-macro_rules! relay_part {
-    ($name:ident) => {
-        pub(crate) struct $name;
-
-        #[mod_api::horizon_part]
-        impl BlockPart for $name {
-            fn use_item_on(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseItemOnEvent<'_>,
-            ) -> Option<InteractionResult> {
-                relay_click(host, event.click, event.click.stack)
-            }
-
-            fn use_without_item(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseWithoutItemEvent<'_>,
-            ) -> Option<InteractionResult> {
-                relay_click(host, event.click, None)
-            }
-        }
-
-        #[mod_api::horizon_part]
-        impl BlockEntityPart for $name {
-            fn block_entity(
-                &self,
-                _level: LevelSide,
-                _event: &mut BlockEntityEvent<'_>,
-            ) -> Option<Compound> {
-                Some(Compound::new())
-            }
-
-            fn block_entity_ticks(
-                &self,
-                _host: &dyn mod_api::Host,
-                event: &mut BlockEntityTicksEvent<'_>,
-            ) {
-                event.ticks = true;
-            }
-
-            fn block_entity_tick(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut BlockEntityTickEvent<'_>,
-            ) {
-                relay_tick(host, event);
-            }
-        }
-    };
+fn relay_use_item_on(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    relay_click(host, event.click, event.click.stack)
 }
 
-relay_part!(BasicRelayPart);
-relay_part!(AdvancedRelayPart);
-relay_part!(ExtremeRelayPart);
-relay_part!(ItemRelayPart);
-relay_part!(AdvancedItemRelayPart);
-relay_part!(FluidRelayPart);
+fn relay_use_without_item(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseWithoutItemEvent<'_>,
+) -> Option<InteractionResult> {
+    relay_click(host, event.click, None)
+}
+
+fn relay_block_entity() -> Option<Compound> {
+    Some(Compound::new())
+}
+
+fn relay_block_entity_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+    relay_tick(host, event);
+}
+
+pub(crate) struct BasicRelayPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for BasicRelayPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_without_item(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BasicRelayPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        relay_block_entity()
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        relay_block_entity_tick(host, event);
+    }
+}
+
+pub(crate) struct AdvancedRelayPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for AdvancedRelayPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_without_item(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for AdvancedRelayPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        relay_block_entity()
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        relay_block_entity_tick(host, event);
+    }
+}
+
+pub(crate) struct ExtremeRelayPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for ExtremeRelayPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_without_item(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ExtremeRelayPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        relay_block_entity()
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        relay_block_entity_tick(host, event);
+    }
+}
+
+pub(crate) struct ItemRelayPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for ItemRelayPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_without_item(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ItemRelayPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        relay_block_entity()
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        relay_block_entity_tick(host, event);
+    }
+}
+
+pub(crate) struct AdvancedItemRelayPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for AdvancedItemRelayPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_without_item(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for AdvancedItemRelayPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        relay_block_entity()
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        relay_block_entity_tick(host, event);
+    }
+}
+
+pub(crate) struct FluidRelayPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for FluidRelayPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        relay_use_without_item(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for FluidRelayPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        relay_block_entity()
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        relay_block_entity_tick(host, event);
+    }
+}
 
 #[cfg(test)]
 mod tests {

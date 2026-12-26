@@ -1,6 +1,87 @@
 {
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
   "textures": {
-    "all": "actuallyadditions:block/black_quartz_ore"
-  }
+    "particle": "#layer0",
+    "layer0": "minecraft:block/stone",
+    "layer1": "actuallyadditions:block/black_quartz_ore"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#layer0",
+          "cullface": "down"
+        },
+        "up": {
+          "texture": "#layer0",
+          "cullface": "up"
+        },
+        "north": {
+          "texture": "#layer0",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#layer0",
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#layer0",
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#layer0",
+          "cullface": "east"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#layer1",
+          "cullface": "down"
+        },
+        "up": {
+          "texture": "#layer1",
+          "cullface": "up"
+        },
+        "north": {
+          "texture": "#layer1",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#layer1",
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#layer1",
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#layer1",
+          "cullface": "east"
+        }
+      }
+    }
+  ]
 }

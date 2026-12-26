@@ -474,171 +474,231 @@ pub(crate) fn fill_block(
 
 /// Shared BlockPart surface: the redstone-configurator click, the status read, and the
 /// comparator (`(int)(tank / capacity * 15)`, `TileEntityFluidCollector.getComparatorStrength`).
-macro_rules! fluid_block_part {
-    ($part:ident, $placer:expr) => {
-        #[mod_api::horizon_part]
-        impl BlockPart for $part {
-            fn use_item_on(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseItemOnEvent<'_>,
-            ) -> Option<InteractionResult> {
-                click(host, $placer, event.click, event.click.stack)
-            }
+fn fluid_use_item_on(
+    host: &mut dyn ServerHost,
+    placer: bool,
+    event: &mut mod_api::UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    click(host, placer, event.click, event.click.stack)
+}
 
-            fn use_without_item(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseWithoutItemEvent<'_>,
-            ) -> Option<InteractionResult> {
-                let line = crate::support::status_line(host, event.click.pos);
-                if let Some(player) = host.player(event.click.player) {
-                    let _ = player.action_bar(host, Text::literal(line));
-                }
-                Some(InteractionResult::Success)
-            }
+fn fluid_use_without_item(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseWithoutItemEvent<'_>,
+) -> Option<InteractionResult> {
+    let line = crate::support::status_line(host, event.click.pos);
+    if let Some(player) = host.player(event.click.player) {
+        let _ = player.action_bar(host, Text::literal(line));
+    }
+    Some(InteractionResult::Success)
+}
 
-            fn has_analog_output(
-                &self,
-                level: &dyn LevelHost,
-                event: &mut mod_api::HasAnalogOutputEvent,
-            ) {
-                if level
-                    .state_block(event.state)
-                    .and_then(crate::runtime::ComparatorMachine::from_block)
-                    .is_some()
-                {
-                    event.output = true;
-                }
-            }
+fn fluid_has_analog_output(level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+    if level
+        .state_block(event.state)
+        .and_then(crate::runtime::ComparatorMachine::from_block)
+        .is_some()
+    {
+        event.output = true;
+    }
+}
 
-            fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
-                if level
-                    .state_block(event.state)
-                    .and_then(crate::runtime::ComparatorMachine::from_block)
-                    .is_some()
-                {
-                    event.output = crate::support::analog_at(
-                        event.dimension.key().id(),
-                        [event.pos.x, event.pos.y, event.pos.z],
-                    );
-                }
-            }
-        }
+fn fluid_analog_output(level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+    if level
+        .state_block(event.state)
+        .and_then(crate::runtime::ComparatorMachine::from_block)
+        .is_some()
+    {
+        event.output = crate::support::analog_at(
+            event.dimension.key().id(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+    }
+}
 
-        #[mod_api::horizon_part]
-        impl BlockEntityPart for $part {
-            fn block_entity(
-                &self,
-                _level: LevelSide,
-                _event: &mut BlockEntityEvent<'_>,
-            ) -> Option<Compound> {
-                Some(Compound::new())
-            }
-
-            fn block_entity_ticks(
-                &self,
-                _host: &dyn mod_api::Host,
-                event: &mut BlockEntityTicksEvent<'_>,
-            ) {
-                event.ticks = true;
-            }
-
-            fn block_entity_tick(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut BlockEntityTickEvent<'_>,
-            ) {
-                let pos = event.pos;
-                let level = crate::support::in_place_level(host);
-                let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
-                let changed = tick_fluid(host, level, pos, &mut saved, $placer);
-                if let Some(level) = level {
-                    crate::support::publish_analog(
-                        host,
-                        level,
-                        pos,
-                        if ($placer) {
-                            crate::runtime::ComparatorMachine::FluidPlacer
-                        } else {
-                            crate::runtime::ComparatorMachine::FluidCollector
-                        },
-                        &saved,
-                    );
-                }
-                if let Tag::Compound(nbt) = saved {
-                    event.entity.nbt = nbt;
-                }
-                if !changed {
-                    *event.reply = BlockEntityTickReply::Unchanged;
-                }
-            }
-        }
-    };
+fn fluid_block_entity_tick(
+    host: &mut dyn ServerHost,
+    placer: bool,
+    event: &mut BlockEntityTickEvent<'_>,
+) {
+    let pos = event.pos;
+    let level = crate::support::in_place_level(host);
+    let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
+    let changed = tick_fluid(host, level, pos, &mut saved, placer);
+    if let Some(level) = level {
+        let machine = if placer {
+            crate::runtime::ComparatorMachine::FluidPlacer
+        } else {
+            crate::runtime::ComparatorMachine::FluidCollector
+        };
+        crate::support::publish_analog(host, level, pos, machine, &saved);
+    }
+    if let Tag::Compound(nbt) = saved {
+        event.entity.nbt = nbt;
+    }
+    if !changed {
+        *event.reply = BlockEntityTickReply::Unchanged;
+    }
 }
 
 /// The Fluid Collector: it ticks, publishes its comparator strength, and toggles on a held
 /// redstone torch. A held bucket is left to the engine's fluid capability.
 pub(crate) struct CollectorPart;
-fluid_block_part!(CollectorPart, false);
+
+#[mod_api::horizon_part]
+impl BlockPart for CollectorPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        fluid_use_item_on(host, false, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        fluid_use_without_item(host, event)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        fluid_has_analog_output(level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        fluid_analog_output(level, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for CollectorPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        fluid_block_entity_tick(host, false, event);
+    }
+}
 
 /// The Fluid Placer: the same surface with the placer's tank direction and tick branch.
 pub(crate) struct PlacerPart;
-fluid_block_part!(PlacerPart, true);
+
+#[mod_api::horizon_part]
+impl BlockPart for PlacerPart {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        fluid_use_item_on(host, true, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        fluid_use_without_item(host, event)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        fluid_has_analog_output(level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        fluid_analog_output(level, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PlacerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        fluid_block_entity_tick(host, true, event);
+    }
+}
 
 /// One machine item's Part: clamp the cycle and tank an edited item tries to restore.
-macro_rules! fluid_item_part {
-    ($part:ident, $placer:expr, $kind:expr) => {
-        pub(crate) struct $part;
-
-        #[mod_api::horizon_part]
-        impl ItemPart for $part {
-            fn on_block_placed_by(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut OnBlockPlacedByEvent<'_>,
-            ) {
-                let Some(level) = host.level(host.dimension()) else {
-                    return;
-                };
-                let Some(entity) = host.block_entity(level, event.pos) else {
-                    return;
-                };
-                let Some(data) = entity.data(&*host) else {
-                    return;
-                };
-                let kind = level
-                    .block(&*host, event.pos)
-                    .map(|key| key.id(&*host))
-                    .unwrap_or_default();
-                if kind != $kind {
-                    return;
-                }
-                let mut saved = Tag::Compound(data);
-                let current = read_fluid(&saved, $placer);
-                let restored = restored_fluid_machine(
-                    $placer,
-                    current.cycle as i32,
-                    current.pulse,
-                    &current.fluid,
-                    current.mb,
-                );
-                if restored != current {
-                    write_fluid(&mut saved, &restored);
-                    if let Tag::Compound(data) = saved {
-                        let _ = entity.replace_data(host, data);
-                    }
-                }
-            }
-        }
+fn fluid_on_block_placed_by(
+    host: &mut dyn ServerHost,
+    placer: bool,
+    kind_wanted: &str,
+    event: &mut OnBlockPlacedByEvent<'_>,
+) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
     };
+    let Some(entity) = host.block_entity(level, event.pos) else {
+        return;
+    };
+    let Some(data) = entity.data(&*host) else {
+        return;
+    };
+    let kind = level
+        .block(&*host, event.pos)
+        .map(|key| key.id(&*host))
+        .unwrap_or_default();
+    if kind != kind_wanted {
+        return;
+    }
+    let mut saved = Tag::Compound(data);
+    let current = read_fluid(&saved, placer);
+    let restored = restored_fluid_machine(
+        placer,
+        current.cycle as i32,
+        current.pulse,
+        &current.fluid,
+        current.mb,
+    );
+    if restored != current {
+        write_fluid(&mut saved, &restored);
+        if let Tag::Compound(data) = saved {
+            let _ = entity.replace_data(host, data);
+        }
+    }
 }
 
 // The collector item's Part.
-fluid_item_part!(CollectorItemPart, false, COLLECTOR);
+pub(crate) struct CollectorItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for CollectorItemPart {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        fluid_on_block_placed_by(host, false, COLLECTOR, event);
+    }
+}
 
 // The placer's item Part.
-fluid_item_part!(PlacerItemPart, true, PLACER);
+pub(crate) struct PlacerItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for PlacerItemPart {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        fluid_on_block_placed_by(host, true, PLACER, event);
+    }
+}
 
 #[cfg(test)]
 mod tests {

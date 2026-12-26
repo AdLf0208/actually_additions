@@ -14854,6 +14854,15 @@ Visual: screenshots read-open 25 frame(s), sha256 bc223567b8d8429c874fc2a7e16d6a
 
 CI: backend=github (ROUTE_DECISION backend=github kind=full run=51706928708 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04); single backend: no other backend tried
 
+CF: post-publish release validation PASS (`cf-slice.sh validate-release actuallyadditions 0.2.74`; evidence `ports/_shared/cloudflare/evidence/release-validation/actuallyadditions-0.2.74/12827dca-596d-4216-b8ad-4d2589317ab6/`; PR #4148 `Update actuallyadditions 0.2.74`, OPEN):
+```
+ROUTE_DECISION backend=cloudflare kind=release_validation_result mod=actuallyadditions version=0.2.74 build=12827dca-596d-4216-b8ad-4d2589317ab6 trigger=push_event outcome=success version_id=52e1821f-bb70-46b5-afca-7a558a95f759 sha256=5572b166e725510de5b20c43d61ccf080f9332e911c9a28ab0e96132c9e3db0b size=816248
+BUILD_UUID=12827dca-596d-4216-b8ad-4d2589317ab6
+VERSION_ID=52e1821f-bb70-46b5-afca-7a558a95f759
+LIVE_VALIDATION=PASS mod=actuallyadditions version=0.2.74 sha256=5572b166e725510de5b20c43d61ccf080f9332e911c9a28ab0e96132c9e3db0b size_bytes=816248
+EXIT:0
+```
+
 **Changelog (0.2.74):**
 
 > **0.2.74 — the Item Laser Relay's own laser recipe, re-cut at ee172b7 (26.4.1).** The jar's
@@ -14869,3 +14878,121 @@ CI: backend=github (ROUTE_DECISION backend=github kind=full run=51706928708 runn
 > recorded in `shots-51706928708/VISUAL-VERDICT.txt`, PNGs deleted. The re-cut fixed the ee172b7 API
 > breaks (41 removed `facing: None` literal fields, `use_animation` taking `&dyn ClientHost`), and the
 > 26.4.1 harness repairs (ore stance pocket, Display Stand modifier feeds) are recorded above.
+
+## Next slice
+
+**Family:** the Shock Suppressor (`actuallyadditions:shock_suppressor`), the last machine in
+`FINDINGS.md` "The rest of the mod" energy list: a block entity with a 300,000 FE buffer (insert
+400/call, extract 0 in upstream `CustomEnergyStorage(300000, 400, 0)`), `USE_PER = 300` FE per
+protected position/entity and `RANGE = 5` blocks; while not redstone-powered it cancels explosion
+damage to blocks/entities in range, paying 300 FE each. Gap line: slice 74 coverage (`Shock
+Suppressor | not carried`) and `FINDINGS.md:110` (*"Shock Suppressor"* in the energy list). Tier
+fit: `machines` — a block entity with an energy capability and a listener on the explosion hook
+(`explosion_detonate` in the pin's API), plus the jar's block/model/texture/loot/recipe
+(`OAO/ACA/OAO`: 4 `#c:obsidians` + 3 `empowered_void_crystal` + 1 `advanced_coil` — all items and
+the `c:obsidians` tag already ship). In-game assertion that can fail: place a Shock Suppressor at
+`20 100 -264` charged to `30000 FE`, light TNT two blocks away, and assert with `ctl blocks` over
+the 5-block cube that every block is still there and `/actuallyadditions info 20 100 -264` reads
+`29700/300000 FE` (100 affected positions x 300 FE); differential: the same TNT beside an
+uncharged (or redstone-powered) suppressor removes the blocks and spends nothing; a TNT ten blocks
+away is never protected. `SELFTEST=shock` inverts the "blocks stand" assertion to `EXIT:1`. Out of
+scope: the GUI (`blocked(no-single-player-mod-screen)`), the remaining invisibility upgrade render,
+the interface provider gap.
+
+## Slice 75 (0.2.75, 2026-12-26) — PR #4148 texture-compliance repair: own ore overlay, own oil top animation, and the R17/R19 macro cleanup
+
+**Family:** the texture-compliance repair the reviewer blocked on PR #4148 (`NikitaMGrimm`, 2026-12-26T09:57:00Z): two carried jar textures were Minecraft-derived (`block/black_quartz_ore.png` was `block/stone.png` with ore drawn on it, 189/256 pixels unchanged; `block/oil_generator_top_animation.png` was `block/lava_still.png` frame 0 recoloured, brightness correlation 0.9949). No gameplay behaviour changed.
+
+### What changed
+
+- `assets/actuallyadditions/textures/block/black_quartz_ore.png`: old 650 B sha256 `c6bdc49e896572ebd3b541b1c25bd711929d3358dccbcef1c15486e98f2662a4` -> new 219 B sha256 `9fb8029bb39b445ead52911c3110f0b36598a75902b66a4ea106417b5841be8f`: the 67 ore-spot pixels only on a transparent background (189 transparent, 10 colours; 0/256 pixels equal `minecraft:block/stone`). `assets/actuallyadditions/models/block/black_quartz_ore.json` now parents `minecraft:block/block` with `render_type: minecraft:cutout`, `layer0 = minecraft:block/stone`, `layer1 = actuallyadditions:block/black_quartz_ore`, two full-cube elements (so the ore still renders on stone in game without carrying stone bytes).
+- `assets/actuallyadditions/textures/block/oil_generator_top_animation.png`: old 2,075 B sha256 `f306090ae490e55079a63879f09607880cedc4a5df0669f5e1cac52ed72913f4` -> new 565 B sha256 `bb89bb90e59bbbd5fea18710da1be7fe34420533c8eb7ac2e6890372aac414b7`: own 16x64 four-frame dark-olive oil painting, 8 own colours, opaque; each new frame vs `minecraft:block/lava_still.png` frame 0: 0/256 same pixels, brightness correlation 0.0295 / -0.0281 / 0.0119 / 0.0071.
+- `tools/gen_textures.py` (new, stdlib zlib+struct only, reads no jar/vanilla/old texture) writes both deterministically; `tools/gen_textures.py --check` exits 0 (`OK` both files); `tools/assemble_content.py` calls it. `LICENSE-NOTICE.md`, `data/actuallyadditions/license/notice.txt` and `README.md` record the replacement.
+- **R17/R19 cleanup:** the 8 `macro_rules!` definitions (`bp_block_part!`, `bp_item_part!`, `charger_block_part!`, `charger_entity_part!`, `fluid_block_part!`, `fluid_item_part!`, `relay_part!`, `pw_block_part!`) in `src/{breakerplacer,charger,fluid,laserrelay,phantomworker}.rs` were expanded into explicit `#[mod_api::horizon_part]` `impl BlockPart` / `BlockEntityPart` / `ItemPart` blocks (no behaviour change). The packed package has 0 `macro_rules!` and only the allowed macro invocations (R19): `assert*`, `debug_assert*`, `format`, `vec`, `matches`, `write` (no `include!`/`env!`/`concat!` or path-qualified disallowed macros).
+- `horizon-mod.toml` version 0.2.75 and description; `Cargo.toml` version 0.2.75; `README.md` note. `tools/e2e.sh` new phase `== the own Black Quartz Ore overlay model and Oil Generator top animation (0.2.75) ==` (`texture_compliance_phase`, row -272): stone at -2, black_quartz_ore at 0, oil_generator at 3, `expect_block` on each, screenshot `textures-0.2.75.png`; PASS line clause added.
+
+### Auto-check rules R12, R17, R19 (native-subset, horizon-mods main)
+
+The owner-update auto-check comment at `012c8722…` (0.2.74) refused R12, R17, R19. In 0.2.75:
+- **R17** (`macro_rules!`): satisfied — 0 `macro_rules!` in the packed `.rs` files.
+- **R19** (macros): satisfied — only the allowed set remains (verified by scan of the packed `src/`).
+- **R12** (`horizon-mod.toml` differs only in version, description, native.horizon, native.mixins): against `main`'s 0.2.73 the 0.2.75 manifest differs in version, description, native.horizon (`c666da0` -> `ee172b7`), native.mixins (unchanged) **and** native.game (`26.3` -> `26.4.1`). The `native.game` change is required by the ee172b7 SDK re-cut (SDK `ee172b7` declares `build.game = "26.4.1"`; `package-check.log` reads `for 26.4.1`), and R12's allowed-diff list does not include `native.game`, so the auto-check will still name R12 and the update needs a reviewer's merge. `Cargo.toml` differs from 0.2.73 only in version (R8/R9/R10 clean).
+
+### Texture compliance scan (final package)
+
+Official tool (`texture_review_main.py` against Minecraft 26.4.1 textures): `No matching Minecraft textures found.` exit 0. Frame-aware deep scan (byte sha256, palette-independent pattern, 16x16 crop patterns, partial >= 0.35, edited >= 0.55, tint >= 0.85; 4,010 vanilla textures, 7,888 variants, 6,170 pattern keys, 619,439 crop patterns, 152 package PNGs): zero byte-identical/pattern/crop/partial/edited/tint flags on either fixed texture, zero byte-identical matches anywhere; only two pre-existing correlation flags on upstream-jar `block/base_texture.png` (0.903) and `block/base_texture_arrow.png` (0.871) vs `block/jigsaw_bottom.png` with 0 same pixels (untouched by this slice, below the official 0.96 threshold). Full output: `ports/_shared/evidence/actuallyadditions/texture-scan-0.2.75.txt`.
+
+### Hosted run (Tier G primary, GitHub Actions)
+
+Branch `test/github-actions-actuallyadditions`, repo `AdLf0208/actually_additions`; green run **51977538417** (`completed/success`, head `97c0305dbf87383aacfa8ee6c200f31d48cba036`), mirror `ports/_shared/evidence/github-actions-probes/actuallyadditions/run-51977538417/`:
+
+- `verdict.txt`: `JOBS ladder=success e2e=success`; `PACKAGE_DEPLOYED path=ports/actuallyadditions/actuallyadditions.hmod size=815302 sha256=ddd7dad962e54544d2ecdc6490ad720407d0d0aed30aae2f8d76fc192c064b11`; `SHOT_GATE=PASS run=51977538417 mod=actuallyadditions frames=26`.
+- Ladder: `fmt.log EXIT:0`; `unit.log` `running 288 tests` / `test result: ok. 288 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out` (doc-tests 0 passed), `EXIT:0`; `clippy.log EXIT:0`, 0 warnings; `package-manifest.txt`: `PACKAGE_SIZE=815302`, `BUILD1_SHA256=BUILD2_SHA256=ddd7dad9…`, `BUILD_CMP=identical`, `SDK_PIN=ee172b7b26ebc080a62d0914363e5e3c4de68c84`, `CHECK_EXIT=0`, `FITS_EXIT=0`; `package-check.log`: `actuallyadditions 0.2.75 (native-mod, format native-1/ee172b7…/4b21053…, for 26.4.1)`, `815302 bytes, SHA-256 ddd7dad9…`, `EXIT:0`; `package-fits.log`: `Actually Additions:` / `ee172b7  made for`, `EXIT:0`.
+- Default e2e `e2e-human.log`: **74** `== … ==` phases (73 -> 74, the new 0.2.75 phase), `PASS:` at line 2958 and `EXIT:0` at line 2959; the closing PASS clause adds "and the Black Quartz Ore and Oil Generator placed and read back with the own transparent-ore-over-stone model and own oil top animation".
+- Inverted leg `e2e-selftest.log` (identical to `e2e-selftest-1.log`): `FAIL: SELFTEST flipped: the placed machine kept 3060 FE, not 0 (selftest, must fail)` + `EXIT:1` (the generic SELFTEST leg).
+- Screenshots: `SHOT_GATE=PASS frames=26`; `screenshot-gate.log`: `screenshot gate: 26 PNG frame(s) captured in the default e2e leg`; all 26 frames read-open with the native image reader against the parsed assertions, hashes + per-frame verdicts in `ports/_shared/evidence/actuallyadditions/shots-51977538417/VISUAL-VERDICT.txt`, PNGs deleted; older 9 residual PNGs swept into `ports/_shared/evidence/actuallyadditions/SCREENSHOT-HASHES.txt` and deleted.
+
+### New phase transcript (run 51977538417, `e2e-human.log`)
+
+```
+== the own Black Quartz Ore overlay model and Oil Generator top animation (0.2.75) ==
+  block(-2,100,-272) = minecraft:stone
+  block(0,100,-272) = actuallyadditions:black_quartz_ore
+  block(3,100,-272) = actuallyadditions:oil_generator[facing=north,lit=false]
+  texture rig: stone at -2, black_quartz_ore at 0, oil_generator at 3 (row -272)
+  screenshot: textures-0.2.75.png (read-open by the agent, never committed)
+```
+
+### Package
+
+`ports/actuallyadditions/actuallyadditions.hmod` — **815,302 B**, sha256 `ddd7dad962e54544d2ecdc6490ad720407d0d0aed30aae2f8d76fc192c064b11`, declared version **0.2.75**, `[native] game = "26.4.1"`, `horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"`, `mixins = "4b21053b491513f3991272cca1898e39889de06c"`; two hosted builds byte-identical; deployed from run `51977538417`.
+
+### Coverage (slice 75)
+
+| Family | State |
+|---|---|
+| `block/black_quartz_ore.png` own transparent ore overlay + `minecraft:block/stone` layer in the model | **tested** — `gen_textures.py --check` OK; scan 0/256 px equal stone; in game `block(0,100,-272) = actuallyadditions:black_quartz_ore` and the frame shows stone base with ore flecks; official texture_review no matches |
+| `block/oil_generator_top_animation.png` own four-frame oil painting | **tested** — `gen_textures.py --check` OK; 0/256 px and corr <= 0.03 vs `lava_still` frame 0; in game `block(3,100,-272) = actuallyadditions:oil_generator[facing=north,lit=false]` and the frame shows the own dark top; official texture_review no matches |
+| R17/R19 macro cleanup in 5 `src/` files | **tested** — hosted ladder fmt/clippy/tests (288 passed) EXIT:0; packed `src/` has 0 `macro_rules!` and only allowed macros |
+| R12 manifest diff | **needs reviewer** — only `native.game` 26.3 -> 26.4.1 beyond the allowed fields, required by the ee172b7 SDK re-cut |
+| all earlier families (0.2.5-0.2.74) | **re-proved green in the same run** (74 phases, `EXIT:0`) |
+| Shock Suppressor | **not carried** — unchanged next gap |
+| GUI / invisibility upgrade render / interface provider gap | **unchanged** |
+
+### Deviations and gaps this slice adds
+
+None new. The 0.2.74 record is removed from PR #4148's entry because its package carries the two offending textures; the PR entry's newest version is 0.2.75 and its history keeps the compliant earlier versions (0.2.73, …). 0.2.74 was never merged to `main`.
+
+### Upstream defects fixed
+
+Two upstream jar textures were Minecraft-derived (the reviewer's block): replaced with the port's own ore overlay and oil animation, as above.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 26 frame(s), sha256 e47414cfb837d66eb6929efdf57e68706083a4efeb4b1499ac8d06521455e163 (textures-0.2.75, NEW 0.2.75) plus the other 25 run-51977538417 frames recorded in ports/_shared/evidence/actuallyadditions/shots-51977538417/VISUAL-VERDICT.txt (all 26 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (run 51977538417 on AdLf0208/actually_additions, branch test/github-actions-actuallyadditions, head 97c0305dbf87383aacfa8ee6c200f31d48cba036, ubuntu-24.04, watch-status backend=github runner=ubuntu-24.04; GitHub-hosted); single backend: no other backend tried
+
+**Changelog (0.2.75):**
+
+> **0.2.75 — PR #4148 texture compliance: own Black Quartz Ore overlay and own Oil Generator top animation.** The two textures the reviewer blocked on 0.2.74 are replaced by the port's own: `block/black_quartz_ore.png` (old 650 B sha256 `c6bdc49e896572ebd3b541b1c25bd711929d3358dccbcef1c15486e98f2662a4`, stone with ore drawn on it) is now 219 B sha256 `9fb8029bb39b445ead52911c3110f0b36598a75902b66a4ea106417b5841be8f`, only the 67 ore-spot pixels on a transparent background (0/256 pixels equal stone), layered over `minecraft:block/stone` in `models/block/black_quartz_ore.json` (layer0 stone, layer1 ore); `block/oil_generator_top_animation.png` (old 2,075 B sha256 `f306090ae490e55079a63879f09607880cedc4a5df0669f5e1cac52ed72913f4`, lava_still frame 0 recoloured, corr 0.9949) is now 565 B sha256 `bb89bb90e59bbbd5fea18710da1be7fe34420533c8eb7ac2e6890372aac414b7`, the port's own four-frame oil painting (corr <= 0.03 with lava_still, 0/256 same pixels). Both are written deterministically by `tools/gen_textures.py` (`--check` OK). Also the 8 `macro_rules!` in `src/` were expanded into explicit impls so the package satisfies native-subset R17/R19; R12 remains named only for the required `native.game` 26.3 -> 26.4.1 of the ee172b7 re-cut (Cargo.toml differs only in version). Hosted green run 51977538417 (GitHub ubuntu-24.04): 288 tests, fmt/clippy EXIT:0, package built twice byte-identical 815,302 B sha256 `ddd7dad962e54544d2ecdc6490ad720407d0d0aed30aae2f8d76fc192c064b11`, CHECK/FITS EXIT:0 (ee172b7 made for, game 26.4.1), default e2e 74 phases PASS EXIT:0, inverted SELFTEST EXIT:1, SHOT_GATE=PASS with 26 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-51977538417/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
+
+## Next slice
+
+**Family:** the Shock Suppressor (`actuallyadditions:shock_suppressor`), the last machine in
+`FINDINGS.md` "The rest of the mod" energy list: a block entity with a 300,000 FE buffer (insert
+400/call, extract 0 in upstream `CustomEnergyStorage(300000, 400, 0)`), `USE_PER = 300` FE per
+protected position/entity and `RANGE = 5` blocks; while not redstone-powered it cancels explosion
+damage to blocks/entities in range, paying 300 FE each. Gap line: slice 75 coverage (`Shock
+Suppressor | not carried`) and `FINDINGS.md:110` (*"Shock Suppressor"* in the energy list). Tier
+fit: `machines` — a block entity with an energy capability and a listener on the explosion hook
+(`explosion_detonate` in the pin's API), plus the jar's block/model/texture/loot/recipe
+(`OAO/ACA/OAO`: 4 `#c:obsidians` + 3 `empowered_void_crystal` + 1 `advanced_coil` — all items and
+the `c:obsidians` tag already ship). In-game assertion that can fail: place a Shock Suppressor at
+`20 100 -264` charged to `30000 FE`, light TNT two blocks away, and assert with `ctl blocks` over
+the 5-block cube that every block is still there and `/actuallyadditions info 20 100 -264` reads
+`29700/300000 FE` (100 affected positions x 300 FE); differential: the same TNT beside an
+uncharged (or redstone-powered) suppressor removes the blocks and spends nothing; a TNT ten blocks
+away is never protected. `SELFTEST=shock` inverts the "blocks stand" assertion to `EXIT:1`. Out of
+scope: the GUI (`blocked(no-single-player-mod-screen)`), the remaining invisibility upgrade render,
+the interface provider gap.

@@ -681,166 +681,250 @@ pub(crate) fn take_block(host: &mut dyn ServerHost, pos: [i32; 3], slot: u32) ->
 
 /// Shared BlockPart surface: placement facing (`FullyDirectionalBlock.getStateForPlacement`),
 /// the click, and the comparator (the inventory fill signal).
-macro_rules! bp_block_part {
-    ($part:ident, $placer:expr, $kind:expr) => {
-        #[mod_api::horizon_part]
-        impl BlockPart for $part {
-            fn state_for_placement(
-                &self,
-                level: &dyn LevelHost,
-                event: &mut mod_api::StateForPlacementEvent<'_>,
-            ) -> Option<Option<mod_api::BlockState>> {
-                let block = level.state_block(event.state)?;
-                if block != $kind {
-                    return None;
-                }
-                let facing = crate::support::placement_facing(event.context);
-                Some(Some(level.block_state_id(&format!(
-                    "{block}[facing={}]",
-                    facing.name()
-                ))?))
-            }
+fn bp_state_for_placement(
+    kind: &str,
+    level: &dyn LevelHost,
+    event: &mut mod_api::StateForPlacementEvent<'_>,
+) -> Option<Option<mod_api::BlockState>> {
+    let block = level.state_block(event.state)?;
+    if block != kind {
+        return None;
+    }
+    let facing = crate::support::placement_facing(event.context);
+    Some(Some(level.block_state_id(&format!(
+        "{block}[facing={}]",
+        facing.name()
+    ))?))
+}
 
-            fn use_item_on(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseItemOnEvent<'_>,
-            ) -> Option<InteractionResult> {
-                click(host, event.click, event.click.stack)
-            }
+fn bp_use_item_on(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    click(host, event.click, event.click.stack)
+}
 
-            fn use_without_item(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut mod_api::UseWithoutItemEvent<'_>,
-            ) -> Option<InteractionResult> {
-                click(host, event.click, None)
-            }
+fn bp_use_without_item(
+    host: &mut dyn ServerHost,
+    event: &mut mod_api::UseWithoutItemEvent<'_>,
+) -> Option<InteractionResult> {
+    click(host, event.click, None)
+}
 
-            fn has_analog_output(
-                &self,
-                level: &dyn LevelHost,
-                event: &mut mod_api::HasAnalogOutputEvent,
-            ) {
-                if level.state_block(event.state) == Some($kind) {
-                    event.output = true;
-                }
-            }
+fn bp_has_analog_output(
+    kind: &str,
+    level: &dyn LevelHost,
+    event: &mut mod_api::HasAnalogOutputEvent,
+) {
+    if level.state_block(event.state) == Some(kind) {
+        event.output = true;
+    }
+}
 
-            fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
-                if level.state_block(event.state) == Some($kind) {
-                    event.output = crate::support::analog_at(
-                        event.dimension.key().id(),
-                        [event.pos.x, event.pos.y, event.pos.z],
-                    );
-                }
-            }
-        }
+fn bp_analog_output(kind: &str, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+    if level.state_block(event.state) == Some(kind) {
+        event.output = crate::support::analog_at(
+            event.dimension.key().id(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+    }
+}
 
-        #[mod_api::horizon_part]
-        impl BlockEntityPart for $part {
-            fn block_entity(
-                &self,
-                _level: LevelSide,
-                _event: &mut BlockEntityEvent<'_>,
-            ) -> Option<Compound> {
-                Some(Compound::new())
-            }
-
-            fn block_entity_ticks(
-                &self,
-                _host: &dyn mod_api::Host,
-                event: &mut BlockEntityTicksEvent<'_>,
-            ) {
-                event.ticks = true;
-            }
-
-            fn block_entity_tick(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut BlockEntityTickEvent<'_>,
-            ) {
-                if event.entity.items.len() != SLOTS {
-                    event.entity.items.resize(SLOTS, None);
-                }
-                let pos = event.pos;
-                let level = crate::support::in_place_level(host);
-                let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
-                let changed = tick_bp(
-                    host,
-                    level,
-                    pos,
-                    &mut saved,
-                    &mut event.entity.items,
-                    $placer,
-                );
-                if let Tag::Compound(nbt) = saved {
-                    event.entity.nbt = nbt;
-                }
-                if !changed {
-                    *event.reply = BlockEntityTickReply::Unchanged;
-                }
-            }
-        }
-    };
+fn bp_block_entity_tick(
+    host: &mut dyn ServerHost,
+    placer: bool,
+    event: &mut BlockEntityTickEvent<'_>,
+) {
+    if event.entity.items.len() != SLOTS {
+        event.entity.items.resize(SLOTS, None);
+    }
+    let pos = event.pos;
+    let level = crate::support::in_place_level(host);
+    let mut saved = Tag::Compound(std::mem::take(&mut event.entity.nbt));
+    let changed = tick_bp(
+        host,
+        level,
+        pos,
+        &mut saved,
+        &mut event.entity.items,
+        placer,
+    );
+    if let Tag::Compound(nbt) = saved {
+        event.entity.nbt = nbt;
+    }
+    if !changed {
+        *event.reply = BlockEntityTickReply::Unchanged;
+    }
 }
 
 /// The Auto-Breaker: it ticks, faces away from whoever placed it, toggles on a held redstone
 /// torch, and publishes its inventory-fill comparator signal.
 pub(crate) struct BreakerPart;
-bp_block_part!(BreakerPart, false, BREAKER);
+
+#[mod_api::horizon_part]
+impl BlockPart for BreakerPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut mod_api::StateForPlacementEvent<'_>,
+    ) -> Option<Option<mod_api::BlockState>> {
+        bp_state_for_placement(BREAKER, level, event)
+    }
+
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        bp_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        bp_use_without_item(host, event)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        bp_has_analog_output(BREAKER, level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        bp_analog_output(BREAKER, level, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BreakerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        bp_block_entity_tick(host, false, event);
+    }
+}
 
 /// The Auto-Placer: the same surface with the placer's `doWork` branch.
 pub(crate) struct PlacerPart;
-bp_block_part!(PlacerPart, true, PLACER);
+
+#[mod_api::horizon_part]
+impl BlockPart for PlacerPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut mod_api::StateForPlacementEvent<'_>,
+    ) -> Option<Option<mod_api::BlockState>> {
+        bp_state_for_placement(PLACER, level, event)
+    }
+
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        bp_use_item_on(host, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        bp_use_without_item(host, event)
+    }
+
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        bp_has_analog_output(PLACER, level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        bp_analog_output(PLACER, level, event);
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PlacerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        bp_block_entity_tick(host, true, event);
+    }
+}
 
 /// One machine item's Part: clamp the cycle an edited item tries to restore.
-macro_rules! bp_item_part {
-    ($part:ident, $placer:expr, $kind:expr) => {
-        pub(crate) struct $part;
-
-        #[mod_api::horizon_part]
-        impl ItemPart for $part {
-            fn on_block_placed_by(
-                &self,
-                host: &mut dyn ServerHost,
-                event: &mut OnBlockPlacedByEvent<'_>,
-            ) {
-                let Some(level) = host.level(host.dimension()) else {
-                    return;
-                };
-                let Some(entity) = host.block_entity(level, event.pos) else {
-                    return;
-                };
-                let Some(data) = entity.data(&*host) else {
-                    return;
-                };
-                let kind = level
-                    .block(&*host, event.pos)
-                    .map(|key| key.id(&*host))
-                    .unwrap_or_default();
-                if kind != $kind {
-                    return;
-                }
-                let mut saved = Tag::Compound(data);
-                let current = read_bp(&saved, $placer);
-                let restored = restored_breakerplacer($placer, current.cycle as i32, current.pulse);
-                if restored.cycle != current.cycle {
-                    write_bp(&mut saved, &restored);
-                    if let Tag::Compound(data) = saved {
-                        let _ = entity.replace_data(host, data);
-                    }
-                }
-            }
-        }
+fn bp_on_block_placed_by(
+    host: &mut dyn ServerHost,
+    placer: bool,
+    kind_wanted: &str,
+    event: &mut OnBlockPlacedByEvent<'_>,
+) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
     };
+    let Some(entity) = host.block_entity(level, event.pos) else {
+        return;
+    };
+    let Some(data) = entity.data(&*host) else {
+        return;
+    };
+    let kind = level
+        .block(&*host, event.pos)
+        .map(|key| key.id(&*host))
+        .unwrap_or_default();
+    if kind != kind_wanted {
+        return;
+    }
+    let mut saved = Tag::Compound(data);
+    let current = read_bp(&saved, placer);
+    let restored = restored_breakerplacer(placer, current.cycle as i32, current.pulse);
+    if restored.cycle != current.cycle {
+        write_bp(&mut saved, &restored);
+        if let Tag::Compound(data) = saved {
+            let _ = entity.replace_data(host, data);
+        }
+    }
 }
 
 // The breaker item's Part.
-bp_item_part!(BreakerItemPart, false, BREAKER);
+pub(crate) struct BreakerItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for BreakerItemPart {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        bp_on_block_placed_by(host, false, BREAKER, event);
+    }
+}
 
 // The placer's item Part.
-bp_item_part!(PlacerItemPart, true, PLACER);
+pub(crate) struct PlacerItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for PlacerItemPart {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        bp_on_block_placed_by(host, true, PLACER, event);
+    }
+}
 
 #[cfg(test)]
 mod tests {
