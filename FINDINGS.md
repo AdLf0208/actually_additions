@@ -282,3 +282,25 @@ Read from the artefact at `cd9d9c63` (`TileEntityPoweredFurnace.java`,
 | saved state | `Energy` to the block save; `FirstSmeltTime`, `SecondSmeltTime`, `IsAutoSplit` to the sync tag only, plus the energy component on the broken item | `:98-117`, `:270-282` |
 | LIT | `smelted` (either track can smelt) or redstone power; light 12; smoke particles when lit | `:167-181`, `BlockPoweredFurnace.java:65-72`. The port writes no block state (`lit` remains the carried `false` model): particles and light are recorded gaps, as for the other machines |
 | own craft | `EXC / FIF / CXE`, E=`actuallyadditions:enori_crystal`, F=`minecraft:furnace`, I=`iron_casing`, X=`basic_coil` | `data/.../recipe/powered_furnace.json`. `enori_crystal` is an Empowerer-chain item this package does not ship, so the recipe and its advancement are **not carried**; the in-game rig gives the block. `recipe/reset/powered_furnace.json` (the mod's `reset` type) is likewise not carried |
+
+## Heat Collector (`actuallyadditions:heat_collector`, slice 77 / 0.2.77)
+
+Read from the artefact at `cd9d9c63` (`TileEntityHeatCollector.java`,
+`BlockHeatCollector.java`, `WorldUtil.getDirectionBySidesInOrder`,
+`TileEntityBase.serverTick`, `ISharingEnergyProvider.java`, `ActuallyBlocks.HEAT_COLLECTOR`,
+`VoxelShapes.HEAT_COLLECTOR_SHAPE`, the jar's blockstate/model/textures/loot/recipe):
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockHeatCollector extends BlockContainerBase` | `defaultPickProps(2.5F, 10.0F)`: stone copy, hardness 2.5, resistance 10, stone sound, pickaxe; blockstate has one `""` variant; model is a 38-box Blockbench frame; textures `heat_collector_side.png` and the two-frame `heat_collector_glow_animated.png` |
+| shape | `VoxelShapes.HEAT_COLLECTOR_SHAPE` | 38 boxes, 1,400 unit voxels; a content declaration holds 16 boxes, so the port declares the best 16-of-38 subset (1,188 voxels) and the block entity publishes the exact 38 boxes; the host's `VoxelShape` OR-join reports the canonical union as 34 boxes, 1,400 voxels, box sum 108.500 (measured in game, run 53168457413) |
+| block entity | `TileEntityHeatCollector extends TileEntityBase implements ISharingEnergyProvider, IEnergyDisplay` | no slots, no tank, no redstone gate |
+| energy | `CustomEnergyStorage(30000, 0, 80)` | 30,000 FE capacity, takes nothing in, gives 80 FE a call out (`getEnergyStorage(facing)` returns it on every face) |
+| production | `ENERGY_PRODUCE = 40`, `BLOCKS_NEEDED = 4` | when `40 <= 30000 - stored`, counts the five cells `WorldUtil.getDirectionBySidesInOrder(1..=5)` = DOWN, NORTH, EAST, SOUTH, WEST (side 0, UP, is not counted); a cell counts when `level.getFluidState(coords).is(FluidTags.LAVA)` or the block is `MagmaBlock`; with `>= 4` counted it calls `receiveEnergyInternal(40, false)`, `setChanged()` and `disappearTime++` |
+| disappear timer | `disappearTime` saved as `DisappearTime` in `SAVE_TILE` | on a productive tick `disappearTime++`; at `>= 1000` it resets to 0 and if `level.random.nextInt(200) == 0` sets one randomly picked counted cell (`blocksAround.get(nextInt(size))`) to `Blocks.AIR`; a non-productive tick neither advances nor resets it |
+| sharing | `ISharingEnergyProvider`: `getEnergyToSplitShare() = storage.getEnergyStored()`, `doesShareEnergy() = true`, `getEnergyShareSides() = Direction.values()` (all 6), `canShareTo = true` | in `TileEntityBase.serverTick` before the subclass tick: `amount = total / 6`, or `total` when that is 0; each neighbour block entity receives `doEnergyInteraction(..., amount)` = extract up to `amount` from the storage (capped by its 80 FE extract a call) and insert into the neighbour's energy handler on the opposite face |
+| comparator | none | `TileEntityHeatCollector` does not override `getComparatorStrength`, so the base default 0 applies |
+| break | `AABlockItem` plain, loot table drops self only | no FE/state component travels on the broken item |
+| own craft | `IRI/AEA/ICI`: `I` = `minecraft:iron_bars` (4), `R` = `minecraft:repeater` (1), `A` = `actuallyadditions:advanced_coil` (2), `E` = `actuallyadditions:enori_crystal` (1), `C` = `actuallyadditions:iron_casing` (1) | `data/.../recipe/heat_collector.json`; all keys ship in this package, so it crafts in a vanilla table |
+
+The brief's "five non-down neighbour cells" is a misreading: `getDirectionBySidesInOrder(1..=5)` returns DOWN, NORTH, EAST, SOUTH, WEST, so the cell above (side 0, UP) is the one excluded. The port follows the artefact.

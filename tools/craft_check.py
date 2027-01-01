@@ -1641,6 +1641,45 @@ def main() -> int:
         ],
     )
 
+    # Slice 77 (0.2.77): the Heat Collector, `IRI/AEA/ICI` (I = `minecraft:iron_bars`,
+    # R = `minecraft:repeater`, A = `advanced_coil`, E = `enori_crystal`,
+    # C = `iron_casing`). All shipped, so it unlocks and crafts; the control puts a stick
+    # in the enori cell.
+    heat_unlock = run("command", "recipe give @s actuallyadditions:heat_collector")
+    say(f"  recipe give actuallyadditions:heat_collector -> {json.dumps(heat_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(heat_unlock.get("chat", [])):
+        failures.append("actuallyadditions:heat_collector is not in the recipe book")
+    craft(
+        "heat collector ( I R I / A E A / I C I )",
+        [("minecraft:iron_bars", 4), ("minecraft:repeater", 1),
+         ("actuallyadditions:advanced_coil", 2), ("actuallyadditions:enori_crystal", 1),
+         ("actuallyadditions:iron_casing", 1)],
+        [
+            ("minecraft:iron_bars", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("minecraft:repeater", [GRID["tm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:enori_crystal", [GRID["mm"]]),
+            ("actuallyadditions:iron_casing", [GRID["bm"]]),
+        ],
+        {"minecraft:iron_bars": 0, "minecraft:repeater": 0,
+         "actuallyadditions:advanced_coil": 0, "actuallyadditions:enori_crystal": 0,
+         "actuallyadditions:iron_casing": 0, "actuallyadditions:heat_collector": 1},
+        result_item="actuallyadditions:heat_collector",
+    )
+    empty_control(
+        "control: a stick where the enori crystal goes in the heat collector grid",
+        [("minecraft:iron_bars", 4), ("minecraft:repeater", 1),
+         ("actuallyadditions:advanced_coil", 2), ("minecraft:stick", 1),
+         ("actuallyadditions:iron_casing", 1)],
+        [
+            ("minecraft:iron_bars", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("minecraft:repeater", [GRID["tm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["ml"], GRID["mr"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+            ("actuallyadditions:iron_casing", [GRID["bm"]]),
+        ],
+    )
+
     # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
     # control runs first (its own setup clears the inventory); the seeds craft is
     # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
@@ -1700,7 +1739,9 @@ def main() -> int:
           "shapeless one rice crafts one rice_seeds (the rice consumed; a stick in its "
           "grid stays empty); and the Shock Suppressor crafts from four crying obsidian "
           "(#c:obsidians), four Empowered Void Crystals and one Advanced Coil (all consumed; "
-          "a stick in the coil cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
+          "a stick in the coil cell stays empty); and the Heat Collector crafts from four iron "
+          "bars, one repeater, two Advanced Coils, one Enori Crystal and one Iron Casing (all "
+          "consumed; a stick in the enori cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
           "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
           "and the three machines whose recipes named the chain items craft - the Canola "
           "Press from six cobblestone, one enori crystal, one canola and one Advanced Coil, "

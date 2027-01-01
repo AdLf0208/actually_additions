@@ -34,6 +34,7 @@ This repository is a clean-room Horizon port shipped as one flat `.hmod` package
 - **Item Laser Relays** — the basic and advanced item relay network: the Item Interface beside a relay reaches every item handler beside every relay of the linked network, in the relays’ priority order (the advanced relay is +10), so items pushed into the interface arrive in the inventories at the far end; the Laser Wrench links and unlinks the pair, and only relays of one LaserType connect.
 - **Fluid Laser Relay** — the third LaserType: a fill-only tank sharing the relay link graph and the Laser Wrench, moving mB between the fluid handlers beside every relay of its network (an even split, 10,000 mB a tick in the input mode, where it drains the handlers beside it). Its item comes from the Atomic Reconstructor’s 2,000 CF conversion of an energy relay.
 - **Shock Suppressor** — a 300,000 FE buffer (400 FE a call in, none out) and the jar’s exact 22-box shape; while no neighbour signal powers it, each of an explosion’s listed positions and entities within five blocks costs 300 FE to spare, paid from the buffer directly until it holds less than 300 FE. Its own craft (`OAO/ACA/OAO`: four `#c:obsidians`, four Empowered Void Crystals, one Advanced Coil) crafts in a vanilla table.
+- **Heat Collector** — a 30,000 FE buffer (nothing in, 80 FE a call out) and the jar’s exact 38-box shape: while at least four of its five counted neighbour cells (down and the four sides; the cell above is not counted) hold lava or magma blocks, it makes 40 FE a tick up to the 30,000 FE cap and shares a sixth of its buffer to each of its six neighbours every tick; its own craft (`IRI/AEA/ICI`: four iron bars, a repeater, two Advanced Coils, an Enori Crystal and an Iron Casing) crafts in a vanilla table.
 - **Crystal blocks and the Enori/Restonia/Palis/Diamatine/Void/Emeradic crystal clusters** — the six crystal families’ blocks, shards and 9-to-1 ladders, and the six-facing clusters with their own shape and loot (silk touch takes the block, else 2-8 shards of the cluster’s colour).
 - **Persistence and comparators** — broken machines keep FE/burn/progress on the dropped item (never inventory), and supported machines drive vanilla comparator outputs.
 
@@ -88,7 +89,7 @@ The table below preserves the slice-by-slice technical record from the previous 
 
 ## Compatibility
 
-- Horizon `c666da0ce8ba97d5542e9d321d40f9df10455e29` + horizon-mixins `4b21053b491513f3991272cca1898e39889de06c`, Minecraft Java 26.3
+- Horizon `ee172b7b26ebc080a62d0914363e5e3c4de68c84` + horizon-mixins `4b21053b491513f3991272cca1898e39889de06c`, Minecraft Java 26.4.1
 - Mod API `0.2`; package kind `native-mod`; side `both`
 - Package file `actuallyadditions.hmod`; pins are owned by `horizon-mod.toml`.
 

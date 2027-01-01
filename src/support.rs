@@ -2132,6 +2132,11 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
         } else if kind.as_deref() == Some(crate::shock::SHOCK) {
             // The Shock Suppressor publishes its exact 22-box shape once (0.2.76).
             crate::shock::publish_shape(host, level, generator);
+        } else if kind.as_deref() == Some(crate::heat::HEAT) {
+            // The Heat Collector publishes its exact 38-box shape once and shares its FE to
+            // all six neighbours (upstream's `ISharingEnergyProvider`).
+            crate::heat::publish_shape(host, level, generator);
+            crate::heat::share_energy(host, level, generator);
         }
     }
     if !later.is_empty() {
@@ -2938,6 +2943,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::charger::ENERVATOR
         && kind != crate::batterybox::BATTERY_BOX
         && kind != crate::shock::SHOCK
+        && kind != crate::heat::HEAT
         && !crate::laserrelay::is_relay(&kind)
     {
         return NO_MACHINE.to_owned();
@@ -3243,6 +3249,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     if kind == crate::shock::SHOCK {
         return crate::shock::line(host, level, pos, t);
     }
+    if kind == crate::heat::HEAT {
+        return crate::heat::line(host, level, pos, t);
+    }
     if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
     {
         let breaker = kind == crate::phantomworker::PHANTOM_BREAKER;
@@ -3455,6 +3464,8 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 .and_then(|level| block_id(&*host, level, *pos));
             let line = if kind.as_deref() == Some(crate::shock::SHOCK) {
                 crate::shock::shape_line(host, *pos)
+            } else if kind.as_deref() == Some(crate::heat::HEAT) {
+                crate::heat::shape_line(host, *pos)
             } else {
                 crate::laserrelay::shape_line(host, *pos)
             };

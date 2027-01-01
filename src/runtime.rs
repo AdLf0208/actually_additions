@@ -10538,3 +10538,337 @@ mod shock_tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Slice 77 (0.2.77): the Heat Collector (`TileEntityHeatCollector`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// The Heat Collector's block buffer: upstream `new CustomEnergyStorage(30000, 0, 80)`.
+pub const HEAT_CAPACITY: i32 = 30_000;
+
+/// What one insert into the Heat Collector's buffer may take (`CustomEnergyStorage`'s max
+/// receive): nothing; its tick adds 40 FE internally (`receiveEnergyInternal`).
+pub const HEAT_MAX_INSERT: i32 = 0;
+
+/// What one extract from the Heat Collector's buffer may give (`CustomEnergyStorage`'s max
+/// extract): 80 FE a call, which caps each side's share.
+pub const HEAT_MAX_EXTRACT: i32 = 80;
+
+/// FE a productive tick adds (`TileEntityHeatCollector.ENERGY_PRODUCE`).
+pub const HEAT_ENERGY_PRODUCE: i32 = 40;
+
+/// Counted neighbour cells needed (`TileEntityHeatCollector.BLOCKS_NEEDED`).
+pub const HEAT_BLOCKS_NEEDED: usize = 4;
+
+/// Productive ticks between a removal roll (`disappearTime >= 1000`).
+pub const HEAT_DISAPPEAR_TICKS: u32 = 1_000;
+
+/// The removal roll's range: `level.random.nextInt(200) == 0` is one chance in 200.
+pub const HEAT_DISAPPEAR_CHANCE: u32 = 200;
+
+/// The five counted neighbour cells, in upstream's `getDirectionBySidesInOrder(1..=5)` order:
+/// DOWN, NORTH, EAST, SOUTH, WEST. Side 0 (UP) is never counted.
+pub const HEAT_COUNTED_DIRECTIONS: [[i32; 3]; 5] =
+    [[0, -1, 0], [0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
+
+/// `VoxelShapes.HEAT_COLLECTOR_SHAPE`, in 1/16 pixel units, exactly as the artefact lists its 38
+/// `Block.box` entries. The union covers 1,400 of the cell's 4,096 unit voxels; a content
+/// declaration holds at most 16 boxes, which is why the declared fallback carries a 16-box
+/// subset and the block entity publishes this full list.
+pub const HEAT_SHAPE_PX: [[i32; 6]; 38] = [
+    [15, 4, 4, 16, 5, 12],
+    [0, 0, 0, 1, 1, 16],
+    [1, 0, 15, 15, 1, 16],
+    [15, 0, 0, 16, 1, 16],
+    [1, 0, 0, 15, 1, 1],
+    [0, 15, 0, 1, 16, 16],
+    [15, 15, 0, 16, 16, 16],
+    [1, 15, 0, 15, 16, 1],
+    [1, 15, 15, 15, 16, 16],
+    [0, 1, 15, 1, 15, 16],
+    [15, 1, 15, 16, 15, 16],
+    [15, 1, 0, 16, 15, 1],
+    [0, 1, 0, 1, 15, 1],
+    [4, 13, 4, 12, 14, 12],
+    [15, 10, 4, 16, 11, 12],
+    [15, 6, 4, 16, 7, 12],
+    [15, 8, 4, 16, 9, 12],
+    [4, 10, 15, 12, 11, 16],
+    [4, 8, 15, 12, 9, 16],
+    [4, 6, 15, 12, 7, 16],
+    [4, 4, 15, 12, 5, 16],
+    [0, 10, 4, 1, 11, 12],
+    [0, 4, 4, 1, 5, 12],
+    [0, 6, 4, 1, 7, 12],
+    [0, 8, 4, 1, 9, 12],
+    [4, 10, 0, 12, 11, 1],
+    [4, 8, 0, 12, 9, 1],
+    [4, 6, 0, 12, 7, 1],
+    [4, 4, 0, 12, 5, 1],
+    [2, 14, 2, 5, 15, 14],
+    [5, 14, 2, 11, 15, 5],
+    [5, 14, 11, 11, 15, 14],
+    [11, 14, 2, 14, 15, 14],
+    [2, 0, 2, 14, 1, 14],
+    [1, 0, 2, 2, 15, 14],
+    [14, 0, 2, 15, 15, 14],
+    [1, 0, 1, 15, 15, 2],
+    [1, 0, 14, 15, 15, 15],
+];
+
+/// The Heat Collector's saved state: the FE buffer and `disappearTime`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeatCollector {
+    /// The buffer's FE (`CustomEnergyStorage(30000, 0, 80)`).
+    pub energy: i32,
+    /// `disappearTime`: productive ticks banked toward the next removal roll.
+    pub disappear_time: u32,
+}
+
+/// One server tick's production and removal rule (`TileEntityHeatCollector.serverTick`): when
+/// the buffer has room for `HEAT_ENERGY_PRODUCE` and at least `HEAT_BLOCKS_NEEDED` of the five
+/// counted neighbour cells hold lava or magma, the buffer gains 40 FE and `disappear_time`
+/// climbs; on reaching 1,000 the timer resets and a 1-in-200 roll picks one counted cell to
+/// clear to air, returned as the index into the counted list. `next_int` draws `0..bound` and is
+/// called only when the timer reaches 1,000.
+pub fn heat_tick(
+    state: &mut HeatCollector,
+    counted: usize,
+    mut next_int: impl FnMut(u32) -> u32,
+) -> Option<usize> {
+    if HEAT_ENERGY_PRODUCE > HEAT_CAPACITY - state.energy {
+        return None;
+    }
+    if counted < HEAT_BLOCKS_NEEDED {
+        return None;
+    }
+    state.energy += HEAT_ENERGY_PRODUCE;
+    state.disappear_time += 1;
+    if state.disappear_time < HEAT_DISAPPEAR_TICKS {
+        return None;
+    }
+    state.disappear_time = 0;
+    if next_int(HEAT_DISAPPEAR_CHANCE) == 0 {
+        let bound = u32::try_from(counted).unwrap_or(u32::MAX);
+        let pick = next_int(bound);
+        return Some(usize::try_from(pick).unwrap_or(0).min(counted - 1));
+    }
+    None
+}
+
+/// How much the Heat Collector offers each of its six sides per tick (`TileEntityBase.serverTick`
+/// over `ISharingEnergyProvider`): a sixth of the buffer, or the whole buffer when that rounds to
+/// zero; the buffer's 80 FE extract cap still bounds each move.
+#[must_use]
+pub fn heat_share_amount(total: i32) -> i32 {
+    if total <= 0 {
+        return 0;
+    }
+    let share = total / 6;
+    if share > 0 { share } else { total }
+}
+
+/// Whether one of the five counted neighbour cells feeds the collector: its fluid state is in
+/// `#minecraft:lava`, or its block is `minecraft:magma_block`
+/// (`TileEntityHeatCollector.serverTick`).
+#[must_use]
+pub fn heat_neighbour_counts(lava: bool, block: &str) -> bool {
+    lava || block == "minecraft:magma_block"
+}
+
+/// The Heat Collector's exact shape for its block entity to publish: `HEAT_COLLECTOR_SHAPE` in
+/// block units.
+#[must_use]
+pub fn heat_shape_boxes() -> Vec<[f64; 6]> {
+    HEAT_SHAPE_PX
+        .iter()
+        .map(|b| b.map(|v| f64::from(v) / 16.0))
+        .collect()
+}
+
+#[cfg(test)]
+mod heat_tests {
+    use super::*;
+
+    #[test]
+    fn the_heat_collector_constants_are_upstreams() {
+        assert_eq!(HEAT_CAPACITY, 30_000);
+        assert_eq!(HEAT_MAX_INSERT, 0);
+        assert_eq!(HEAT_MAX_EXTRACT, 80);
+        assert_eq!(HEAT_ENERGY_PRODUCE, 40);
+        assert_eq!(HEAT_BLOCKS_NEEDED, 4);
+        assert_eq!(HEAT_DISAPPEAR_TICKS, 1_000);
+        assert_eq!(HEAT_DISAPPEAR_CHANCE, 200);
+        assert_eq!(
+            HEAT_COUNTED_DIRECTIONS,
+            [[0, -1, 0], [0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]],
+            "getDirectionBySidesInOrder(1..=5): DOWN, NORTH, EAST, SOUTH, WEST (never UP)"
+        );
+    }
+
+    #[test]
+    fn a_heat_collector_makes_forty_fe_a_tick_with_four_counted_neighbours() {
+        let mut state = HeatCollector::default();
+        let none = heat_tick(&mut state, 4, |_| panic!("no roll before 1,000 ticks"));
+        assert_eq!(none, None);
+        assert_eq!(state.energy, 40, "one productive tick makes 40 FE");
+        assert_eq!(state.disappear_time, 1);
+        let mut three = HeatCollector::default();
+        assert_eq!(
+            heat_tick(&mut three, 3, |_| panic!("no draw below four")),
+            None
+        );
+        assert_eq!(
+            three,
+            HeatCollector::default(),
+            "three counted cells make nothing"
+        );
+        let mut near_full = HeatCollector {
+            energy: 29_960,
+            disappear_time: 7,
+        };
+        assert_eq!(heat_tick(&mut near_full, 5, |_| panic!("no draw")), None);
+        assert_eq!(near_full.energy, 30_000);
+        assert_eq!(near_full.disappear_time, 8);
+        let mut full = HeatCollector {
+            energy: 30_000,
+            disappear_time: 9,
+        };
+        assert_eq!(heat_tick(&mut full, 5, |_| panic!("no draw")), None);
+        assert_eq!(
+            full,
+            HeatCollector {
+                energy: 30_000,
+                disappear_time: 9,
+            },
+            "a full buffer does not count"
+        );
+        let mut low = HeatCollector {
+            energy: 29_961,
+            disappear_time: 9,
+        };
+        assert_eq!(heat_tick(&mut low, 5, |_| panic!("no draw")), None);
+        assert_eq!(
+            low,
+            HeatCollector {
+                energy: 29_961,
+                disappear_time: 9,
+            },
+            "less than 40 FE of room pauses the timer"
+        );
+    }
+
+    #[test]
+    fn the_disappear_timer_rolls_every_thousand_productive_ticks() {
+        let mut state = HeatCollector::default();
+        for tick in 1..1_000 {
+            // A neighbour drains the 40 FE each tick so the buffer keeps room for all 1,000
+            // productive ticks (a full buffer pauses production and the timer, as tested above).
+            state.energy = 0;
+            let removed = heat_tick(&mut state, 4, |_| {
+                panic!("rolled before tick 1000 (tick {tick})")
+            });
+            assert_eq!(removed, None);
+        }
+        assert_eq!(state.disappear_time, 999);
+        let removed = heat_tick(&mut state, 4, |_| 7);
+        assert_eq!(removed, None, "roll 7 of 200 removes nothing");
+        assert_eq!(
+            state.disappear_time, 0,
+            "the timer resets at 1,000 either way"
+        );
+        let mut hit = HeatCollector {
+            energy: 0,
+            disappear_time: 999,
+        };
+        let mut bounds = Vec::new();
+        let removed = heat_tick(&mut hit, 5, |bound| {
+            bounds.push(bound);
+            u32::from(bound != 200) * 4
+        });
+        assert_eq!(removed, Some(4), "the second roll picks the counted index");
+        assert_eq!(bounds, vec![200, 5], "nextInt(200) then nextInt(counted)");
+        assert_eq!(hit.disappear_time, 0);
+        assert_eq!(hit.energy, 40);
+        let mut paused = HeatCollector {
+            energy: 500,
+            disappear_time: 500,
+        };
+        assert_eq!(heat_tick(&mut paused, 3, |_| panic!("no draw")), None);
+        assert_eq!(
+            paused.disappear_time, 500,
+            "the timer holds while fewer than four count"
+        );
+    }
+
+    #[test]
+    fn the_share_amount_is_a_sixth_or_the_whole_total_under_six() {
+        assert_eq!(heat_share_amount(0), 0);
+        assert_eq!(heat_share_amount(-40), 0);
+        assert_eq!(
+            heat_share_amount(5),
+            5,
+            "below six the whole buffer is offered"
+        );
+        assert_eq!(heat_share_amount(6), 1);
+        assert_eq!(heat_share_amount(120), 20);
+        assert_eq!(heat_share_amount(30_000), 5_000);
+    }
+
+    #[test]
+    fn lava_or_magma_counts_toward_the_four_cells() {
+        assert!(heat_neighbour_counts(true, "minecraft:air"));
+        assert!(heat_neighbour_counts(true, "minecraft:stone"));
+        assert!(heat_neighbour_counts(false, "minecraft:magma_block"));
+        assert!(heat_neighbour_counts(true, "minecraft:magma_block"));
+        assert!(!heat_neighbour_counts(false, "minecraft:stone"));
+        assert!(!heat_neighbour_counts(false, "minecraft:lava"));
+        assert!(!heat_neighbour_counts(false, "minecraft:air"));
+    }
+
+    #[test]
+    fn the_heat_collector_shape_is_the_jars_38_box_union() {
+        let boxes = heat_shape_boxes();
+        assert_eq!(boxes.len(), HEAT_SHAPE_PX.len());
+        assert_eq!(
+            boxes.len(),
+            38,
+            "HEAT_COLLECTOR_SHAPE's 38 Block.box entries"
+        );
+        assert_eq!(
+            boxes[0],
+            [
+                15.0 / 16.0,
+                4.0 / 16.0,
+                4.0 / 16.0,
+                1.0,
+                5.0 / 16.0,
+                12.0 / 16.0,
+            ],
+            "the first side bar box"
+        );
+        assert_eq!(
+            boxes[37],
+            [
+                1.0 / 16.0,
+                0.0,
+                14.0 / 16.0,
+                15.0 / 16.0,
+                15.0 / 16.0,
+                15.0 / 16.0,
+            ],
+            "the last frame box"
+        );
+        assert!(
+            boxes
+                .iter()
+                .all(|b| b.iter().all(|v| (0.0..=1.0).contains(v))),
+            "every box stays inside the block cell"
+        );
+        assert_eq!(
+            shape_voxels(&boxes),
+            1_400,
+            "the union's measured unit voxels"
+        );
+    }
+}

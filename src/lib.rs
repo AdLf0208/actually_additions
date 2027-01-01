@@ -49,6 +49,7 @@ pub mod energyface;
 pub mod farmer;
 pub mod feeder;
 pub mod fluid;
+pub mod heat;
 pub mod iteminterface;
 pub mod laserrelay;
 pub mod lavafactory;
@@ -190,6 +191,9 @@ impl Hooks for Mod {
         // Slice 76 (0.2.76): the Shock Suppressor — a 300,000 FE buffer (400 in / none out)
         // that spends 300 FE per explosion position/entity within 5 blocks while unpowered.
         shock::declare(registrar);
+        // Slice 77 (0.2.77): the Heat Collector — a 30,000 FE buffer (nothing in / 80 a call
+        // out) making 40 FE a tick from four lava/magma neighbours and sharing to all six sides.
+        heat::declare(registrar);
     }
 
     /// The components this package registers before content loads: the battery's

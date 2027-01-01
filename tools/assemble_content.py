@@ -315,6 +315,77 @@ SHOCK_DECL_SHAPE_PX = (
     (3, 15, 9, 7, 16, 13),
     (3, 2, 3, 7, 14, 7),
 )
+# Slice 77 (0.2.77): the Heat Collector (`BlockHeatCollector`, `TileEntityHeatCollector`):
+# a block entity with a 30,000 FE buffer (nothing in, 80 a call out), no slots,
+# `ENERGY_PRODUCE = 40` FE a tick while at least `BLOCKS_NEEDED = 4` of its five counted
+# neighbour cells (DOWN, NORTH, EAST, SOUTH, WEST; the cell above is not counted) hold lava
+# or `minecraft:magma_block`, and the jar's 38-box `VoxelShapes.HEAT_COLLECTOR_SHAPE`
+# (declared as a 16-box subset; the block entity publishes the exact union).
+# `defaultPickProps(2.5F, 10.0F)` is the stone copy at hardness 2.5 / resistance 10; its craft
+# (`IRI/AEA/ICI`: 4 iron bars, 1 repeater, 2 advanced_coil, 1 enori_crystal, 1 iron_casing)
+# resolves from ids this package ships.
+HEAT_COLLECTOR = "heat_collector"
+HEAT_SHAPE_PX = (
+    (15, 4, 4, 16, 5, 12),
+    (0, 0, 0, 1, 1, 16),
+    (1, 0, 15, 15, 1, 16),
+    (15, 0, 0, 16, 1, 16),
+    (1, 0, 0, 15, 1, 1),
+    (0, 15, 0, 1, 16, 16),
+    (15, 15, 0, 16, 16, 16),
+    (1, 15, 0, 15, 16, 1),
+    (1, 15, 15, 15, 16, 16),
+    (0, 1, 15, 1, 15, 16),
+    (15, 1, 15, 16, 15, 16),
+    (15, 1, 0, 16, 15, 1),
+    (0, 1, 0, 1, 15, 1),
+    (4, 13, 4, 12, 14, 12),
+    (15, 10, 4, 16, 11, 12),
+    (15, 6, 4, 16, 7, 12),
+    (15, 8, 4, 16, 9, 12),
+    (4, 10, 15, 12, 11, 16),
+    (4, 8, 15, 12, 9, 16),
+    (4, 6, 15, 12, 7, 16),
+    (4, 4, 15, 12, 5, 16),
+    (0, 10, 4, 1, 11, 12),
+    (0, 4, 4, 1, 5, 12),
+    (0, 6, 4, 1, 7, 12),
+    (0, 8, 4, 1, 9, 12),
+    (4, 10, 0, 12, 11, 1),
+    (4, 8, 0, 12, 9, 1),
+    (4, 6, 0, 12, 7, 1),
+    (4, 4, 0, 12, 5, 1),
+    (2, 14, 2, 5, 15, 14),
+    (5, 14, 2, 11, 15, 5),
+    (5, 14, 11, 11, 15, 14),
+    (11, 14, 2, 14, 15, 14),
+    (2, 0, 2, 14, 1, 14),
+    (1, 0, 2, 2, 15, 14),
+    (14, 0, 2, 15, 15, 14),
+    (1, 0, 1, 15, 15, 2),
+    (1, 0, 14, 15, 15, 15),
+)
+# The best 16-of-38 subset found by greedy-plus-swap search: 1,188 of the union's 1,400
+# unit voxels. A content declaration holds at most 16 boxes; the block entity publishes the
+# full 38-box union (shapes_from_block_entity).
+HEAT_DECL_SHAPE_PX = (
+    (0, 0, 0, 1, 1, 16),
+    (15, 0, 0, 16, 1, 16),
+    (0, 15, 0, 1, 16, 16),
+    (15, 15, 0, 16, 16, 16),
+    (0, 1, 15, 1, 15, 16),
+    (15, 1, 0, 16, 15, 1),
+    (4, 13, 4, 12, 14, 12),
+    (2, 14, 2, 5, 15, 14),
+    (5, 14, 2, 11, 15, 5),
+    (5, 14, 11, 11, 15, 14),
+    (11, 14, 2, 14, 15, 14),
+    (2, 0, 2, 14, 1, 14),
+    (1, 0, 2, 2, 15, 14),
+    (14, 0, 2, 15, 15, 14),
+    (1, 0, 1, 15, 15, 2),
+    (1, 0, 14, 15, 15, 15),
+)
 # Slice 69 (0.2.69): the Energy Laser Relay network. `BlockLaserRelay` is one class for the
 # three energy tiers (`defaultPickProps()`: stone copy 1.5/10, stone sound, pickaxe) with the
 # `VoxelShapes.LaserRelayShapes` union and a block entity; the tiers differ only in their
@@ -2123,6 +2194,7 @@ def main() -> None:
                         LASER_RELAY_EXTREME,
                         LASER_RELAY_FLUIDS,
                         SHOCK_SUPPRESSOR,
+                        HEAT_COLLECTOR,
                     )
                 ]
             },
@@ -3778,6 +3850,50 @@ def main() -> None:
         + "\n",
     )
 
+    # Slice 77 (0.2.77): the Heat Collector. `BlockHeatCollector` is
+    # `defaultPickProps(2.5F, 10.0F)` (stone copy, hardness 2.5 / resistance 10, stone
+    # sound, pickaxe) with the `VoxelShapes.HEAT_COLLECTOR_SHAPE` union and a block entity,
+    # so it is the beacon template with the best 16-box subset declared and
+    # `shapes_from_block_entity` (the block entity publishes the exact 38-box union).
+    # Its craft keys on `minecraft:iron_bars`, `minecraft:repeater`,
+    # `actuallyadditions:advanced_coil`, `actuallyadditions:enori_crystal` and
+    # `actuallyadditions:iron_casing`, all shipped, so the recipe is carried.
+    for source, target in (
+        (f"assets/actuallyadditions/blockstates/{HEAT_COLLECTOR}.json", assets / f"blockstates/{HEAT_COLLECTOR}.json"),
+        (f"assets/actuallyadditions/items/{HEAT_COLLECTOR}.json", assets / f"items/{HEAT_COLLECTOR}.json"),
+        (f"assets/actuallyadditions/models/block/{HEAT_COLLECTOR}.json", assets / f"models/block/{HEAT_COLLECTOR}.json"),
+        (f"assets/actuallyadditions/models/item/{HEAT_COLLECTOR}.json", assets / f"models/item/{HEAT_COLLECTOR}.json"),
+        (f"assets/actuallyadditions/textures/block/{HEAT_COLLECTOR}_side.png", assets / f"textures/block/{HEAT_COLLECTOR}_side.png"),
+        (f"assets/actuallyadditions/textures/block/{HEAT_COLLECTOR}_glow_animated.png", assets / f"textures/block/{HEAT_COLLECTOR}_glow_animated.png"),
+        (f"assets/actuallyadditions/textures/block/{HEAT_COLLECTOR}_glow_animated.png.mcmeta", assets / f"textures/block/{HEAT_COLLECTOR}_glow_animated.png.mcmeta"),
+        (f"data/actuallyadditions/loot_table/blocks/{HEAT_COLLECTOR}.json", data / f"loot_table/blocks/{HEAT_COLLECTOR}.json"),
+        (f"data/actuallyadditions/recipe/{HEAT_COLLECTOR}.json", data / f"recipe/{HEAT_COLLECTOR}.json"),
+    ):
+        copy(CARRY / source, target)
+    shape = [[edge / 16 for edge in box] for box in HEAT_DECL_SHAPE_PX]
+    write(
+        data / f"horizon/block/{HEAT_COLLECTOR}.json",
+        json.dumps(
+            {
+                "template": "minecraft:beacon",
+                "properties": {
+                    "hardness": 2.5,
+                    "explosion_resistance": 10.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:stone",
+                    "occludes": False,
+                },
+                "shapes": {"default": shape},
+                "collision_shapes": {"default": shape},
+                "shapes_from_block_entity": True,
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # Slice 69 (0.2.69): the Energy Laser Relay network. The three energy tiers share one
     # block class and one model/texture; the raw carry guessed `minecraft:carved_pumpkin`
     # (horizontal facing only), so each declaration is the end rod template (six facings,
@@ -3928,6 +4044,7 @@ def main() -> None:
             f"actuallyadditions:{LASER_WRENCH}",
             f"actuallyadditions:{LASER_UPGRADE_RANGE}",
             f"actuallyadditions:{SHOCK_SUPPRESSOR}",
+            f"actuallyadditions:{HEAT_COLLECTOR}",
         ]
     )
     write(tab_path, json.dumps(tab, indent=2) + "\n")

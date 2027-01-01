@@ -15172,7 +15172,14 @@ Visual: screenshots read-open 27 frame(s), sha256 b839aeb2f8b63951c14f02b4e91644
 
 CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend run=52013986542 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; an earlier sengi managed-runner dispatch 52006910046 stayed queued and was cancelled); single backend: no other backend tried
 
-CF: __CF_BLOCK__
+CF: post-publish release validation PASS (`cf-slice.sh validate-release actuallyadditions 0.2.76`; evidence `ports/_shared/cloudflare/evidence/release-validation/actuallyadditions-0.2.76/88c08bce-3e51-4775-9095-a459b79f01fa/`; PR #4190 `Update actuallyadditions 0.2.76`, OPEN):
+```
+ROUTE_DECISION backend=cloudflare kind=release_validation_result mod=actuallyadditions version=0.2.76 build=88c08bce-3e51-4775-9095-a459b79f01fa trigger=push_event outcome=success version_id=b707cf33-4e69-44d9-96cd-5e83d1804ea4 sha256=dc55a38325cfa471fbe27a6cbd89f74d4a159b5f357f7186daae14deb7abc1c5 size=826005
+BUILD_UUID=88c08bce-3e51-4775-9095-a459b79f01fa
+VERSION_ID=b707cf33-4e69-44d9-96cd-5e83d1804ea4
+LIVE_VALIDATION=PASS mod=actuallyadditions version=0.2.76 sha256=dc55a38325cfa471fbe27a6cbd89f74d4a159b5f357f7186daae14deb7abc1c5 size_bytes=826005
+EXIT:0
+```
 
 **Changelog (0.2.76):**
 
@@ -15196,3 +15203,209 @@ a control with only three lava neighbours reads `0/30000 FE`; an adjacent Crushe
 shared FE. `SELFTEST=heat-collector` inverts the 4-neighbour FE assertion to `EXIT:1`. Out of
 scope: the GUI (`blocked(no-single-player-mod-screen)`), the remaining invisibility upgrade
 render, the interface provider gap.
+
+## Slice 77 (0.2.77, 2027-01-01) — the Heat Collector, re-cut at 0632bb9
+
+**Family:** the Heat Collector (`actuallyadditions:heat_collector`), the next machine in
+`FINDINGS.md` "The rest of the mod" generation list: a block entity with a 30,000 FE buffer
+(`CustomEnergyStorage(30000, 0, 80)`), `ENERGY_PRODUCE = 40` FE a tick and `BLOCKS_NEEDED = 4`
+over the five counted neighbour cells `WorldUtil.getDirectionBySidesInOrder(1..=5)` (DOWN,
+NORTH, EAST, SOUTH, WEST; the cell above is not counted) holding `#minecraft:lava` fluid or
+`minecraft:magma_block`, the jar's 38-box `VoxelShapes.HEAT_COLLECTOR_SHAPE` (the block entity
+publishes all 38; the host's `VoxelShape` OR-join reports the canonical union as 34 boxes,
+1,400 voxels, box sum 108.500), and the base class's `ISharingEnergyProvider` share (a sixth of
+the buffer to all six neighbours each tick, capped by the 80 FE extract a call). Gap line: slice
+76 coverage and `FINDINGS.md` "The rest of the mod". Pin re-cut from ee172b7 to **0632bb9**
+(mixins `4b21053b`, launcher 0.2.182, game 26.4.1) with
+`ports/tools/repin-port.sh actuallyadditions --apply` without `--bump`: version stayed **0.2.77**,
+`[native] horizon = 0632bb989214233e82dcd837950a521c15d97d02`, `game = 26.4.1`,
+`mixins = 4b21053b491513f3991272cca1898e39889de06c`.
+
+### What changed
+
+- `src/heat.rs` (new): the block entity Part (`block_entity` empty compound, ticks on, queues its
+  share and its one shape publish at `level_tick_post` while the buffer holds FE), the
+  30,000/0/80 `ModEnergyBuffer` capability, the `/actuallyadditions info` line
+  `Heat Collector at x,y,z: N/30000 FE (counted K/5, timer T/1000, t=…)`, the
+  `/actuallyadditions shape` line, and the share at `level_tick_post` (`heat_share_amount(total)`
+  per side through `move_energy`, capped by the buffer's 80 FE extract and the neighbour's own
+  insert limit).
+- `src/runtime.rs`: `HEAT_CAPACITY = 30_000`, `HEAT_MAX_INSERT = 0`, `HEAT_MAX_EXTRACT = 80`,
+  `HEAT_ENERGY_PRODUCE = 40`, `HEAT_BLOCKS_NEEDED = 4`, `HEAT_DISAPPEAR_TICKS = 1_000`,
+  `HEAT_DISAPPEAR_CHANCE = 200`, `HEAT_COUNTED_DIRECTIONS` (DOWN, NORTH, EAST, SOUTH, WEST),
+  `HEAT_SHAPE_PX` (38 boxes), `HeatCollector { energy, disappear_time }`, `heat_tick`,
+  `heat_share_amount`, `heat_neighbour_counts`, `heat_shape_boxes`; `heat_tests` (6 tests).
+- `src/lib.rs`: `heat::declare`, `pub mod heat`.
+- `src/support.rs`: `Heat Collector` in the `info` allowlist and dispatch, `heat::publish_shape`
+  + `heat::share_energy` in the `level_tick_post` push queue, and `/actuallyadditions shape`
+  dispatch for the Heat Collector.
+- `tools/assemble_content.py`: the Heat Collector's carried blockstate/items/models/textures
+  (`heat_collector_side.png`, `heat_collector_glow_animated.png` + `.mcmeta`)/loot/recipe
+  (`IRI/AEA/ICI`: 4 `minecraft:iron_bars`, 1 `minecraft:repeater`, 2
+  `actuallyadditions:advanced_coil`, 1 `actuallyadditions:enori_crystal`, 1
+  `actuallyadditions:iron_casing`), its `horizon/block/heat_collector.json` declaration (beacon
+  template, hardness 2.5, resistance 10, stone sound, pickaxe; the best 16-of-38-box subset
+  (1,188 voxels) declared with `shapes_from_block_entity: true`), the pickaxe tag and the
+  creative tab. `tools/check_recipe_keys.py`: `40 recipe(s), 81 craftable, 0 blocked,
+  0 failure(s)` exit 0.
+- `tools/craft_check.py`: the Heat Collector recipe leg (unlocks, crafts one from four iron bars,
+  one repeater, two Advanced Coils, one Enori Crystal and one Iron Casing, all consumed, grid
+  empty; a stick in the enori cell stays empty).
+- `tools/e2e.sh`: `heat_collector_phase` (rig A four horizontal lava sources + air above +
+  obsidian below → 40 FE/t over its t= window and the 30,000 FE cap with timer >0/<1000 and the
+  lava sources standing; rig B three-lava control → counted 3, 0 FE, timer 0; rig C four lava
+  plus a Crusher above → collector equilibrium 180..260 FE and the Crusher gains exactly
+  40 FE/tick over its own t= window), the `heat-collector` SELFTEST early block, the shape
+  assertion (the host's 34-box canonical union of the 38 published boxes, 1,400 voxels, box sum
+  108.500), the info/energy regex entries, the closing PASS clause; plus `gamerule spawn_monsters
+  false` in `arena()` after a natural creeper killed the survival player in run 53178174263.
+- `horizon-mod.toml` / `Cargo.toml` 0.2.77 (+ description/README/FINDINGS note). Pin re-cut to
+  `0632bb9`/`4b21053b`, game 26.4.1.
+
+### TDD and hosted runs (Tier G primary, GitHub Actions)
+
+Branch `test/github-actions-actuallyadditions`, repo `AdLf0208/actually_additions`.
+
+| Run | Result | Detail |
+|---|---|---|
+| `53167219983` | ladder FAIL (compile) | fmt `EXIT:0`; `E0599: no method named transaction found for &mut dyn ServerHost` in `src/heat.rs:201` — `HostTransaction` was not imported; added it |
+| `53167740274` | ladder FAIL (**TDD red**) | fmt `EXIT:0`; `running 301 tests` / `296 passed; 5 failed` — the five `runtime::heat_tests` at `todo!()` (`lava/magma neighbour rule`, `production and removal rule` ×2, `share amount`, `38-box shape`); `EXIT:101`, e2e skipped |
+| `53168457413` | ladder success, e2e FAIL (harness assertion) | 301 tests, fmt/clippy EXIT:0, package 840,121 B sha `38576726…`, CHECK/FITS EXIT:0 (`0632bb9 made for`, game 26.4.1); e2e ran all 75 earlier phases and the recipe leg, then `FAIL: the heat collector's collision should be the jar's 38-box union: … collision 34 box(es), 1400 voxel(s), box sum 108.500` — the host's `VoxelShape` OR-join canonicalises the published 38 boxes to 34; assertion fixed to 34 boxes / 1,400 voxels / sum 108.500 |
+| `53178174263` | ladder success, e2e FAIL (harness flake) | 301 tests, fmt/clippy EXIT:0, package 840,182 B sha `a2ef019f…`, CHECK/FITS EXIT:0; e2e died at the ore differential break: `FAIL: the differential stone did not break: {"error":"the player is dead; use: respawn"}` after `Player94195 was blown up by Creeper`; added `gamerule spawn_monsters false` to `arena()` (harness only, no product change) |
+| `53181179413` | ladder success, e2e success (push-triggered twin) | default e2e 76 phases `PASS:` + `EXIT:0`, package 840,182 B sha `a2ef019f…`, SHOT_GATE=PASS 28 frames; the inverted leg ran the generic `SELFTEST=1` default (`FAIL: SELFTEST flipped: the placed machine kept 3200 FE, not 0 (selftest, must fail)` + `EXIT:1`), not the focused `SELFTEST=heat-collector`; superseded by the workflow_dispatch run below |
+| `53190516724` | **GREEN** | workflow_dispatch with `selftest_name=heat-collector`: ladder + default e2e success + focused inverted `SELFTEST=heat-collector` failure; the evidence run recorded below |
+
+### Hosted evidence (run 53190516724)
+
+Head `b8bcd5accbb646991a960fa2715b5142eba5e732`; mirror
+`ports/_shared/evidence/github-actions-probes/actuallyadditions/run-53190516724/`.
+
+- Ladder: `fmt.log EXIT:0`; `unit.log` `running 301 tests` / `test result: ok. 301 passed;
+  0 failed; 0 ignored; 0 measured; 0 filtered out` (doc-tests 0 passed), `EXIT:0`; `clippy.log
+  EXIT:0`, 0 warnings; `package-manifest.txt`: `PACKAGE_SIZE=840182`,
+  `BUILD1_SHA256=BUILD2_SHA256=a2ef019fb91dba3542bd96b2d908bfa32512e3a2fe9bb3ac66fa0685612e55c2`,
+  `BUILD_CMP=identical`, `SDK_PIN=0632bb989214233e82dcd837950a521c15d97d02`, `CHECK_EXIT=0`,
+  `FITS_EXIT=0`; `package-check.log`: `840182 bytes, SHA-256 a2ef019f…, unsigned`, `EXIT:0`;
+  `package-fits.log`: `Actually Additions:` / `0632bb9  made for`, `EXIT:0`.
+- Default e2e `e2e-human.log`: **76** `== … ==` phases (75 -> 76), `PASS:` at line 3048 and
+  `EXIT:0` at line 3049.
+- Inverted leg `e2e-selftest.log` (`SELFTEST=heat-collector`): `FAIL: SELFTEST heat-collector:
+  the four-lava Heat Collector made 2160 FE over 54 ticks (the real assertion: 40 FE/t); the
+  flipped assertion 'it makes no FE' fails, so the real one can fail (selftest: must fail)` +
+  `EXIT:1` (rig A at row 40: 1,840 -> 4,000 FE over 54 ticks, counted 4/5).
+- Screenshots: `SHOT_GATE=PASS frames=28`; `screenshot-gate.log`: `screenshot gate: 28 PNG
+  frame(s) captured in the default e2e leg`; all 28 frames read-open with the native image
+  reader against the parsed assertions, hashes + per-frame verdicts in
+  `ports/_shared/evidence/actuallyadditions/shots-53190516724/VISUAL-VERDICT.txt`, PNGs deleted;
+  0 residual PNGs from this slice (superseded runs 53181179413/53168457413/53178174263 swept into
+  `ports/_shared/evidence/actuallyadditions/SCREENSHOT-HASHES.txt` and deleted).
+- Official texture review on the final package (`texture_review.py`, 840,182 B):
+  `No matching Minecraft textures found.` exit 0.
+
+### New phase transcript (run 53190516724, `e2e-human.log` lines 3009-3037)
+
+```
+== the Heat Collector: 40 FE/t from four lava neighbours, 30,000 FE cap, 38-box shape, sharing, recipe (0.2.77) ==
+  block(20,100,-380) = actuallyadditions:heat_collector
+  heat collector shape: actuallyadditions:heat_collector at 20,100,-380: facing none, collision 34 box(es), 1400 voxel(s), box sum 108.500
+  rig A, start: Heat Collector at 20,100,-380: 880/30000 FE (counted 4/5, timer 22/1000, t=78025)
+  rig A, window: [Heat Collector at 20,100,-380: 1200/30000 FE (counted 4/5, timer 30/1000, t=78033)] -> [Heat Collector at 20,100,-380: 3120/30000 FE (counted 4/5, timer 78/1000, t=78081)] (energy +1920 FE over 48 ticks)
+  rig A, filled: Heat Collector at 20,100,-380: 30000/30000 FE (counted 4/5, timer 750/1000, t=78754)
+  rig A, at the cap 40 ticks later: Heat Collector at 20,100,-380: 30000/30000 FE (counted 4/5, timer 750/1000, t=78803)
+  block(20,100,-400) = actuallyadditions:heat_collector
+  rig B (three lava, west air): Heat Collector at 20,100,-400: 0/30000 FE (counted 3/5, timer 0/1000, t=78854)
+  rig B, 80 ticks later: Heat Collector at 20,100,-400: 0/30000 FE (counted 3/5, timer 0/1000, t=78946)
+  block(20,100,-420) = actuallyadditions:heat_collector
+  block(20,101,-420) = actuallyadditions:crusher[facing=north,lit=false]
+  rig C, start: Heat Collector at 20,100,-420: 192/30000 FE (counted 4/5, timer 16/1000, t=78991)
+  rig C, collector window: [Heat Collector at 20,100,-420: 200/30000 FE (counted 4/5, timer 85/1000, t=79060)] -> [Heat Collector at 20,100,-420: 200/30000 FE (counted 4/5, timer 142/1000, t=79117)]
+  rig C, crusher window: [Crusher at 20,101,-420: 3520/60000 FE (comparator 0, progress 0/100, input empty, out0 empty, out1 empty, crushing into nothing, bonus none, t=79068)] -> [Crusher at 20,101,-420: 5800/60000 FE (comparator 1, progress 0/100, input empty, out0 empty, out1 empty, crushing into nothing, bonus none, t=79125)]
+  the Heat Collector (0.2.77): the four-lava rig made exactly 40 FE/tick and filled to 30,000 FE (timer 750/1000), the three-lava control made 0 FE with timer 0, and the sharing rig held the collector near 200 FE while the Crusher above gained exactly 40 FE/tick
+  screenshot: heat-collector.png (read-open by the agent, never committed)
+```
+
+The recipe leg in the same log includes: *"and the Heat Collector crafts from four iron bars,
+one repeater, two Advanced Coils, one Enori Crystal and one Iron Casing (all consumed; a stick in
+the enori cell stays empty)"*.
+
+### Coverage (slice 77)
+
+| Family | State |
+|---|---|
+| `actuallyadditions:heat_collector` block, item, model, textures (`heat_collector_side.png`, `heat_collector_glow_animated.png` + `.mcmeta`), loot table, pickaxe tag, creative tab | **tested** — placed at 20,100,-380/-400/-420 and read back; the block entity publishes the jar's 38 `Block.box` entries and the host's `VoxelShape` OR-join reports the canonical union as 34 boxes, 1,400 voxels, box sum 108.500 (`/actuallyadditions shape`), replacing the 16-box declaration (1,188 voxels); official texture review: no matching Minecraft textures |
+| own craft `IRI/AEA/ICI` (4 `minecraft:iron_bars`, 1 `minecraft:repeater`, 2 `actuallyadditions:advanced_coil`, 1 `actuallyadditions:enori_crystal`, 1 `actuallyadditions:iron_casing`) | **tested** — `craft_check.py` leg: unlocks and crafts one, all consumed, empty grid; a stick in the enori cell stays empty; `check_recipe_keys.py` 40 recipes / 81 craftable / 0 blocked |
+| 30,000 FE buffer, insert 0, extract 80 | **tested** — unit test on `ModEnergyBuffer`; in game the four-lava rig fills to exactly `30000/30000 FE` and holds there 40 ticks later |
+| production: 40 FE/t from ≥4 of the 5 counted cells (DOWN, NORTH, EAST, SOUTH, WEST; UP not counted), `#minecraft:lava` or `minecraft:magma_block` | **tested in game** — rig A (four horizontal lava sources, air above, obsidian below) reads `counted 4/5`, makes exactly 40 FE/tick over its t= window (1,200 -> 3,120 FE in 48 ticks) and fills to the 30,000 FE cap; rig B (three lava, west cell air, stone diagonals) reads `counted 3/5`, stays at 0 FE with timer 0 for 80 ticks; unit tests cover the 4-cell gate, the room gate and lava-or-magma counting |
+| disappear timer: advances on productive ticks, pauses at the cap / below four cells; at 1,000 ticks resets and rolls 1-in-200 to clear one counted cell to air | **tested** — unit tests: 1,000 productive ticks with a draining neighbour, bounds `nextInt(200)` then `nextInt(counted)`, removal index, pause below four; in game rig A's timer climbs while producing and holds at 750/1000 at the cap with all four lava sources standing; the random removal itself is not exercised in e2e (1/200) |
+| sharing (`ISharingEnergyProvider`): sixth of the buffer (or whole under 6) to all six neighbours each tick, capped by the 80 FE extract and the neighbour's insert limit | **tested in game** — rig C (four horizontal lava + a Crusher above, the uncounted cell): collector holds at 200/30000 FE and the Crusher above gains exactly 40 FE/tick over its own parsed t= window (3,520 -> 5,800 FE in 57 ticks); unit test on `heat_share_amount` (0, -40, 5 -> 5, 6 -> 1, 120 -> 20, 30,000 -> 5,000) |
+| `SELFTEST=heat-collector` inversion | **tested** — hosted inverted leg failed as required: `FAIL: SELFTEST heat-collector: the four-lava Heat Collector made 2160 FE over 54 ticks (the real assertion: 40 FE/t); the flipped assertion 'it makes no FE' fails, so the real one can fail (selftest: must fail)` + `EXIT:1` |
+| all earlier families (0.2.5–0.2.76) | **re-proved green in the same run** (76 phases, `EXIT:0`) |
+| GUI / HUD / particles, invisibility upgrade render, interface provider gap | **unchanged** — `blocked(no-single-player-mod-screen)` / not carried |
+
+### Deviations and gaps this slice adds
+
+1. **The counted cells are DOWN, NORTH, EAST, SOUTH, WEST** — `WorldUtil.getDirectionBySidesInOrder(1..=5)`
+   (side 0 is UP); the cell above the collector is not counted. The brief's "five non-down"
+   wording is a misreading; `FINDINGS.md` records the artefact's order and the port follows it.
+2. **The published shape is the jar's 38 boxes; the host reports a 34-box canonical union.**
+   `BlockEntityShapes` takes the 38 `HEAT_COLLECTOR_SHAPE` boxes and the host builds a
+   `VoxelShape` via `join_unoptimized(OR)`; `VoxelShape::boxes()` returns the merged union as 34
+   boxes (1,400 voxels, box sum 108.500). The declaration holds the best 16-of-38 subset (1,188
+   voxels) with `shapes_from_block_entity: true`; measured in run 53168457413 and asserted in
+   the e2e.
+3. **The 1-in-200 removal roll is unit-tested, not exercised in the e2e** (random per 1,000
+   productive ticks, and the 30,000 FE cap stops the timer at 750 productive ticks before a roll
+   in the four-lava rig).
+4. **Sharing runs at `level_tick_post`** through the existing push queue (a block entity is out
+   of the world during its own tick); each side gets `heat_share_amount(total)` through
+   `move_energy`, capped by the buffer's 80 FE extract a call and the neighbour's insert limit.
+5. **No GUI** (`blocked(no-single-player-mod-screen)`); no comparator (upstream does not
+   override `getComparatorStrength`, base default 0); no break-state carry (upstream's
+   `AABlockItem` is plain and the loot table drops self only).
+6. **Harness hardening only:** `gamerule spawn_monsters false` in `arena()` after a natural
+   creeper killed the survival player during the ore differential break in run 53178174263.
+7. **R12 manifest diff vs main 0.2.76:** version, description and `native.horizon`
+   (`ee172b7` -> `0632bb9`); `native.game` stays 26.4.1 and `native.mixins` stays `4b21053b`
+   (both allowed fields).
+
+### Upstream defects fixed
+
+None: `TileEntityHeatCollector` + `BlockHeatCollector` + `TileEntityBase` + `ISharingEnergyProvider`
+match the artefact (the `block != null && lava || magma` test is equivalent to lava or magma
+since `getBlock` is never null; the 38-box shape and the 30,000/0/80 buffer are the jar's own).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 28 frame(s), sha256 325a13fff5bc55cdbd321ab06fed94437e04f88202aab27f4f9bedd288ca794d (heat-collector, NEW 0.2.77) plus the other 27 run-53190516724 frames recorded in ports/_shared/evidence/actuallyadditions/shots-53190516724/VISUAL-VERDICT.txt (all 28 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend run=53190516724 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; manual gh workflow run with selftest_name=heat-collector after the push-triggered twin 53181179413 ran the generic SELFTEST=1 leg); single backend: no other backend tried
+
+CF: __CF_PLACEHOLDER__
+
+**Changelog (0.2.77):**
+
+> **0.2.77 — the Heat Collector, re-cut at 0632bb9 (26.4.1).** The next machine of the jar's generation list ships: a 30,000 FE buffer (nothing in, 80 FE a call out), no slots, and the jar's 38-box `VoxelShapes.HEAT_COLLECTOR_SHAPE` (the host's `VoxelShape` OR-join reports the canonical union as 34 boxes, 1,400 voxels, box sum 108.500; the declaration holds a 16-box subset). While at least four of its five counted neighbour cells (DOWN, NORTH, EAST, SOUTH, WEST; the cell above is not counted) hold `#minecraft:lava` fluid or `minecraft:magma_block` and the buffer has 40 FE of room, it makes 40 FE a tick up to the 30,000 FE cap, advances its disappear timer (at 1,000 productive ticks it resets and rolls 1-in-200 to clear one counted cell to air) and shares a sixth of its buffer to each of its six neighbours every tick (capped by the 80 FE extract a call): in game a four-lava rig with air above made exactly 40 FE/tick over its t= window (1,200 -> 3,120 FE in 48 ticks) and filled to 30,000 FE with timer 750/1,000, a three-lava control read counted 3/5 with 0 FE and timer 0, and a rig with a Crusher above held the collector at 200/30,000 FE while the Crusher gained exactly 40 FE/tick (3,520 -> 5,800 FE in 57 ticks). Its own craft (`IRI/AEA/ICI`: four iron bars, one repeater, two Advanced Coils, one Enori Crystal, one Iron Casing) crafts in a vanilla table. Re-cut to the 0632bb9 pin (launcher 0.2.182, game 26.4.1). Hosted green run 53190516724 (GitHub ubuntu-24.04, focused SELFTEST=heat-collector): 301 tests, fmt/clippy EXIT:0, package built twice byte-identical 840,182 B sha256 `a2ef019fb91dba3542bd96b2d908bfa32512e3a2fe9bb3ac66fa0685612e55c2`, CHECK/FITS EXIT:0 (0632bb9 made for, game 26.4.1), default e2e 76 phases PASS EXIT:0, inverted SELFTEST=heat-collector EXIT:1, SHOT_GATE=PASS with 28 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-53190516724/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
+
+## Next slice
+
+**Family:** the Leaf Generator (`actuallyadditions:leaf_generator`), the next machine in
+`FINDINGS.md` "The rest of the mod" generation list (*"Generation/energy: … Leaf Generator …"*):
+a directional block entity with a 35,000 FE buffer (`CustomEnergyStorage(35000, 0, 450)`), no
+slots, a 5-tick cooldown (`LEAF_GENERATOR_COOLDOWN` default 5), 300 FE a leaf
+(`LEAF_GENERATOR_CF_PER_LEAF` default 300) and a 7-block cube
+(`LEAF_GENERATOR_AREA` default 7, i.e. ±3): while not redstone-powered, every 5th tick it
+picks a random leaf block (`LeavesBlock` or `#minecraft:leaves`) in the cube, sets it to air
+with the block-break event, adds 300 FE when the buffer has room, and shares its stored FE to
+all six neighbours (`ISharingEnergyProvider`, a sixth per side capped by the 450 FE extract a
+call). Gap line: slice 77 coverage and `FINDINGS.md` "The rest of the mod". Tier fit:
+`machines` — block entity + energy capability + leaf-block scan + `level_tick_post` sharing;
+the block, model, textures (`leaf_gen_front.png`, `leaf_gen_animated.png`), loot, pickaxe tag
+and `CIC/ELE/CAC` craft (`enori_crystal`, `iron_casing`, `empowered_restonia_crystal_block`,
+`#minecraft:leaves`, `advanced_coil` — all shipped) are in the jar carry. In-game assertion that
+can fail: place a Leaf Generator at `20 100 -440` with oak leaves in its 7×7×7 box and a
+Crusher above, wait 30 ticks: `/actuallyadditions info 20 100 -440` reads `1800/35000 FE`
+(6 leaves × 300) and six leaves are gone (the rest standing), the Crusher gained the shared
+share; a redstone block beside the generator freezes it (leaves stay, 0 FE), and a box with
+only stone makes 0 FE; `SELFTEST=leaf-generator` inverts the leaf-consumed/FE assertion to
+`EXIT:1`. Out of scope: the GUI (`blocked(no-single-player-mod-screen)`), the laser particles
+(client-only), the remaining invisibility upgrade render, the interface provider gap.
