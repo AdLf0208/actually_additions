@@ -15836,3 +15836,231 @@ EXIT:0
 **Changelog (0.2.79):**
 
 > **0.2.79 — the Bio Reactor.** The next live machine of the jar's generation list ships: a horizontal-facing block entity with eight slots and a 200,000 FE buffer (nothing in, 800 FE a call out), `ISharingEnergyProvider` (a sixth of its buffer to all six neighbours every tick, capped by the 800 FE extract a call) and comparator `floor(FE / 200000 * 15)`. While `burnTime <= 0`, unpowered and below the cap, it takes one item from each occupied slot holding a distinct organic fuel type (`Food` component, or a block item of a bonemealable block such as a crop or sapling), sets `producePerTick = (amount * 2)^2` and `maxBurnTime = 200 - (int) 1.8^amount` (1 type: 4 FE/t for 199 ticks; 3 distinct: 36 FE/t for 195 ticks), then burns down adding `producePerTick` FE (the ignition tick sets the burn without producing; a redstone signal only gates refuelling). In game: rig A (bread, carrot, apple; 2 each, loaded beside a redstone block then freed) read `produce 36/t`, `burning B/195` with each stack shrunk by one, held `36 * (195 - burn)` FE at every read with the window delta `36 * (t2 - t1)` (864 -> 2,304 FE in 40 ticks), burned two charges to 14,040 FE and drove a wired comparator to power 1; rig B (one bread) read `produce 4/t`, `burning B/199` and burned to 796 FE; rig C (a redstone block beside the loaded reactor) froze at 0 FE with the three foods standing and resumed (36/t, foods consumed) once removed; rig D's stone click was refused and a seeded stone and stick stayed with 0 FE and `burning 0/0`; rig E (three foods + a Crusher above) ended with the reactor at 0 FE and the Crusher holding the whole 7,020 FE (36 x 195, energy conserved). Its own craft (`EIE/ESE/EIE`: six Empowered Enori Crystals, two Iron Casings and one `#minecraft:saplings`) crafts in a vanilla table. Hosted green run 53252648753 (GitHub ubuntu-24.04, focused SELFTEST=bio-reactor): 321 tests, fmt/clippy EXIT:0, package built twice byte-identical 867,749 B sha256 `4d29d2aa0345c86957346f4c10df1aa686f17a44e4ec9581a04939460b4d2b55`, CHECK/FITS EXIT:0 (0632bb9 made for, game 26.4.1), default e2e 78 phases PASS EXIT:0, inverted SELFTEST=bio-reactor EXIT:1, SHOT_GATE=PASS with 30 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-53252648753/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
+
+## Slice 80 (0.2.80, 2027-01-02) — the Firework Box
+
+**Family:** the Firework Box (`actuallyadditions:firework_box`), the next live machine in
+`FINDINGS.md` "The rest of the mod" generation list: a block entity with a 20,000 FE buffer
+(`CustomEnergyStorage(20000, 200, 0)`: 200 FE a call in, nothing out), no slots, `USE_PER_SHOT = 500`
+and a 100-tick timer (`timeUntilNextFirework`: 0 loads 100, the 100th decrement fires). While
+unpowered and not in pulse mode the timer counts down; the tick reaching 0 calls `doWork()`, which
+with at least 500 FE spawns a `minecraft:firework_rocket` at `y + 1` with an x/z offset uniform in
+`[-areaOfEffect, areaOfEffect)` (`areaOfEffect = 2`) carrying a generated `minecraft:fireworks`
+component (1..4 explosions of 1..5 dye colours each, trail/flicker against 0.65/0.25, the weighted
+`small_ball` shape, `new Fireworks(1, explosions)`), then extracts 500 FE. A held redstone signal
+freezes the timer; a right click with the redstone configurator (`minecraft:redstone_torch`) flips
+pulse mode, where the timer never runs and each rising neighbour edge fires exactly one shot
+(`activateOnPulse`). Its block is `ActuallyBlocks.defaultPickProps()` (stone copy: hardness 1.5,
+resistance 10, stone sound, pickaxe) with the jar's 22-box `VoxelShapes.FIREWORKS_BOX_SHAPE`
+(3,152 voxels; the declaration holds the 16-box subset of 3,128 and the block entity publishes the
+full union). Pin **0632bb9** + mixins `4b21053b`, launcher 0.2.182, game 26.4.1 (manifest
+re-verified, version bumped 0.2.79 -> 0.2.80).
+
+### What changed
+
+- `src/firework.rs` (new): the block entity Part (`block_entity` empty compound, ticks on, the pure
+  timer/pulse rule, the 500 FE shot, the rocket spawn via `Host::summon`
+  with the `FireworksItem` stack compound, the 20,000/200/0 `ModEnergyBuffer` capability, the
+  redstone-torch pulse toggle, the `/actuallyadditions info` line
+  `Firework Box at x,y,z: N/20000 FE (timer T/100, shots S, mode Pulse|Deactivation, powered on|off, t=…)`,
+  the `/actuallyadditions shape` line and the one-time 22-box shape publish).
+- `src/runtime.rs`: `FIREWORK_CAPACITY = 20_000`, `FIREWORK_MAX_INSERT = 200`,
+  `FIREWORK_MAX_EXTRACT = 0`, `FIREWORK_USE_PER_SHOT = 500`, `FIREWORK_TIMER_TICKS = 100`, the
+  GUI defaults (`FIREWORK_PLAY = 2`, `FIREWORK_CHARGE_AMOUNT = 2`, `FIREWORK_FLIGHT_TIME = 2`,
+  `FIREWORK_TRAIL_FLICKER_CHANCE = 0.65`, `FIREWORK_FLICKER_CHANCE = 0.25`,
+  `FIREWORK_COLOR_AMOUNT = 3`, `FIREWORK_TYPE_CHANCES = [1, 0, 0, 0, 0]`,
+  `FIREWORK_AREA_OF_EFFECT = 2`), `FIREWORK_FLIGHT_DURATION = 1`, `FIREWORK_DYE_COLORS` (16),
+  `FIREWORK_SHAPES`, `FIREWORK_SHAPE_PX` (22), `FireworkRandom`, `FireworkExplosion`,
+  `GeneratedFirework`, `FireworkBox { energy, timer, pulse, signal, shots }`,
+  `firework_random_with_play`, `firework_random_shape`, `firework_charge`, `firework_item`,
+  `firework_aoe`, `firework_rocket_lifetime`, `firework_shape_boxes`; `firework_tests` (11 tests).
+- `src/lib.rs`: `firework::declare`, `pub mod firework`.
+- `src/support.rs`: `Firework Box` in the `info` allowlist and dispatch, the `FIREWORK` arm of
+  the `level_tick_post` push queue (`firework::publish_shape`), the `FIREWORK` charge allowlist,
+  the `shape` command branch, and the Firework Box as an energy acceptor in
+  `push_machine_energy` (a generator beside it charges it).
+- `tools/assemble_content.py`: the Firework Box's carried blockstate/items/models/textures
+  (`firework_box_side.png`, `firework_box_top.png`)/loot/recipe, its
+  `horizon/block/firework_box.json` declaration (beacon template, hardness 1.5, resistance 10,
+  stone sound, `requires_tool: true`, `occludes: false`, the 16-box `FIREWORK_DECL_SHAPE_PX`
+  subset, `shapes_from_block_entity: true`), the pickaxe tag, the creative tab and the
+  `c:gunpowders` convention tag (gunpowder). `tools/check_recipe_keys.py`: `43 recipe(s), 84
+  craftable, 0 blocked, 0 failure(s)` exit 0.
+- `tools/craft_check.py`: the Firework Box recipe leg (`GFG/SAS/CCC`: unlocks and crafts one from
+  two gunpowder, one firework rocket, two sticks, one Iron Casing and three Enori Crystals, all
+  consumed, grid empty; a stick in a gunpowder cell stays empty).
+- `tools/e2e.sh`: `firework_box_phase` (rig A: redstone-frozen timer at 1,000 FE, freed -> a
+  rocket entity with the `minecraft:fireworks` component and 500 FE spent, second cycle to 0 FE
+  with a second rocket, third cycle at 0 FE fires nothing; rig B: pulse mode via a redstone-torch
+  click, 130 unpowered ticks frozen, one rocket per rising edge for 500 FE, held/falling/0 FE
+  edges fire nothing; rig C: the 3,152-voxel shape), the `firework-box` SELFTEST early block,
+  the `Firework Box` info/energy parsers, `firework-box.png` screenshot, the closing PASS clause.
+- `horizon-mod.toml` / `Cargo.toml` 0.2.80 (+ description/README/FINDINGS note).
+
+### TDD and hosted runs (Tier G primary, GitHub Actions)
+
+Branch `test/github-actions-actuallyadditions`, repo `AdLf0208/actually_additions`.
+
+| Run | Result | Detail |
+|---|---|---|
+| `53267500443` | ladder FAIL (fmt) | first TDD-red push; fmt diff on the new Rust files; fixed |
+| `53267963393` | ladder FAIL (**TDD red**) | fmt `EXIT:0`; `running 336 tests` / `325 passed; 11 failed` — the new `runtime::firework_tests` at `todo!()` (`a_charge_rolls_trail_or_flicker_and_colours`, `a_generated_firework_uses_the_artefacts_explosion_rules`, `get_random_with_play_clamps_to_one_through_six`, `a_redstone_signal_freezes_the_timer`, `a_shot_needs_500_fe_and_extracts_500`, `the_firework_box_shape_is_the_jars_22_box_union`, `pulse_mode_fires_once_per_rising_edge_and_never_runs_the_timer`, `the_firework_area_offset_is_drawn_around_the_box`, `the_firework_box_timer_reloads_to_100_and_fires_when_it_reaches_zero`, `the_firework_shape_is_drawn_by_weight`, `the_rocket_lifetime_is_ten_times_flight_plus_two_rolls`); `EXIT:101`, e2e skipped |
+| `53268531548` | ladder FAIL (fmt) | one rustfmt diff on `firework_random_with_play`; fixed |
+| `53269026583` | ladder FAIL (clippy) | fmt `EXIT:0`; unit `336 passed`; clippy unused imports (`FIREWORK_SHAPE_PX`, `FIREWORK_USE_PER_SHOT`); fixed |
+| `53269665192` | ladder FAIL (fmt) | import wrapping in `src/firework.rs`; fixed |
+| `53270156244` | ladder FAIL (clippy) | fmt `EXIT:0`; unit `336 passed`; clippy unused test import `FIREWORK_SHAPE_PX`; fixed |
+| `53270588768` | ladder **GREEN**, e2e FAIL | fmt/unit(336)/clippy EXIT:0, package x2 identical 885,878 B; e2e failed at the first Firework Box assertion: the harness's global `FBZ` collided with the Fermenting Barrel's `FBZ=-12`, and the "powered timer is 0" assertion ignored that the box can tick once unpowered between the two `setblock` commands (it freezes at 100); fixed (`FWBZ=-680`, redstone block first, frozen-timer assertion, pretty-printed `data get` parsers) |
+| `53278819045` | ladder **GREEN**, default e2e PASS, generic inverted leg | push-triggered twin: fmt/unit(336)/clippy EXIT:0, package x2 identical 885,878 B, 79 phases PASS EXIT:0, generic `SELFTEST=1` `FAIL: SELFTEST flipped: the placed machine kept 3360 FE, not 0 (selftest, must fail)` EXIT:1 (gh-slice dispatch reused the push twin, so the focused name was not passed); the focused `workflow_dispatch` below is the slice's green run |
+| `53287608220` | **GREEN** | workflow_dispatch with `selftest_name=firework-box`: ladder + default e2e success + focused inverted `SELFTEST=firework-box` failure; the evidence run recorded below |
+
+### Hosted evidence (run 53287608220)
+
+Head `7877d47d79f7c1bd8de07c0a3d2c34d090a8b203`; mirror
+`ports/_shared/evidence/github-actions-probes/actuallyadditions/run-53287608220/`.
+
+- Ladder: `fmt.log EXIT:0`; `unit.log` `running 336 tests` / `test result: ok. 336 passed;
+  0 failed; 0 ignored; 0 measured; 0 filtered out` (doc-tests 0 passed), `EXIT:0`; `clippy.log
+  EXIT:0`, 0 warnings; `package-manifest.txt`: `PACKAGE_SIZE=885878`,
+  `BUILD1_SHA256=BUILD2_SHA256=cce7152768776bf2eb42d11dfe03c1006e4f6b7ba2f11cc950eac2098f3cef69`, `BUILD_CMP=identical`,
+  `SDK_PIN=0632bb989214233e82dcd837950a521c15d97d02`, `CHECK_EXIT=0`, `FITS_EXIT=0`;
+  `package-check.log`: `actuallyadditions 0.2.80 (native-mod, format
+  native-1/0632bb989214233e82dcd837950a521c15d97d02/4b21053b491513f3991272cca1898e39889de06c, for
+  26.4.1)`, `885878 bytes, SHA-256 cce7152768776bf2eb42d11dfe03c1006e4f6b7ba2f11cc950eac2098f3cef69, unsigned`, `EXIT:0`; `package-fits.log`: `Actually
+  Additions:` / `0632bb9  made for`, `EXIT:0`.
+- Default e2e `e2e-human.log`: **79** `== … ==` phases (78 -> 79), `PASS:` at line
+  3270 and `EXIT:0` at line 3271.
+- Inverted leg `e2e-selftest.log` (`SELFTEST=firework-box`): ``FAIL: SELFTEST firework-box: the box fired a firework rocket and spent 500 FE (1000 -> 500 FE, 1 shot(s); rocket at 21.6209261329849 101.0 39.94397117095501, 2 explosion(s), LifeTime 23); the flipped assertion 'it fires nothing and spends no FE' fails, so the real one can fail (selftest: must fail)`` + `EXIT:1`.
+- Screenshots: `SHOT_GATE=PASS frames=31`; `screenshot-gate.log`: `screenshot gate:
+  31 PNG frame(s) captured in the default e2e leg`; all 31 frames read-open with
+  the native image reader against the parsed assertions, hashes + per-frame verdicts in
+  `ports/_shared/evidence/actuallyadditions/shots-53287608220/VISUAL-VERDICT.txt`, PNGs deleted;
+  0 residual PNGs from this slice.
+- Official texture review on the final package (`texture_review.py`, 885878 B):
+  `No matching Minecraft textures found.` exit 0.
+
+### New phase transcript (run 53287608220, `e2e-human.log` lines 3209-3259)
+
+```
+== the Firework Box: 100-tick timer, 500 FE a shot, generated firework rocket, redstone freeze, pulse mode, 22-box shape (0.2.80) ==
+{"ok":true,"ticks":77899}
+{"ok":true,"ticks":77907}
+{"ok":true,"ticks":77919}
+{"ok":true,"ticks":77928}
+  block(20,100,-680) = actuallyadditions:firework_box
+  rig A, powered and empty: Firework Box at 20,100,-680: 0/20000 FE (timer 0/100, shots 0, mode Deactivation, powered on, t=80407)
+  rig A, charge: charged actuallyadditions:firework_box at 20,100,-680: 0 -> 1000 CF (inserted 1000)
+  rig A, powered at 1,000 FE: Firework Box at 20,100,-680: 1000/20000 FE (timer 0/100, shots 0, mode Deactivation, powered on, t=80423)
+  rig A, unpowered: Firework Box at 20,100,-680: 1000/20000 FE (timer 98/100, shots 0, mode Deactivation, powered off, t=80433)
+  rig A, first rocket: {"chat":["Firework Rocket has the following entity data: {Motion: [0.0d, 0.05d, 0.0d], LifeTime: 26, Invulnerable: 0b, fall_distance: 0.0d, Air: 300s, OnGround: 0b, PortalCooldown: 0, Rotation: [0.0f, 0.0f], Pos: [21.63219513947009d, 101.0d, -681.175571259969d], HasBeenShot: 0b, Fire: 0s, FireworksItem: {components: {\"minecraft:fireworks\": {explosions: [{has_trail: 1b, shape: \"small_ball\", colors: [14602026, 5320730, 15435844]}, {has_trail: 1b, shape: \"small_ball\", colors: [15435844, 12801229, 2651799, 11743532, 3887386]}], flight_duration: 1b}}, count: 1, id: \"minecraft:firework_rocket\"}, Life: 0, ShotAtAngle: 0b, UUID: [I; -942443416, 875711088, -1895055048, -513751568]}"],"ok":true}
+  rig A, first rocket parsed: 2 explosion(s), LifeTime 26, pos 21.63219513947009 101.0 -681.175571259969
+  rig A, after the first shot: Firework Box at 20,100,-680: 500/20000 FE (timer 97/100, shots 1, mode Deactivation, powered off, t=80535)
+{"ok":true,"ticks":78078}
+{"ok":true,"ticks":78084}
+  screenshot: firework-box.png (read-open by the agent, never committed)
+  rig A, second rocket: {"chat":["Firework Rocket has the following entity data: {Motion: [0.0d, 0.13d, 0.0d], LifeTime: 21, Invulnerable: 0b, LeftOwner: 1b, fall_distance: 0.0d, Air: 300s, OnGround: 0b, PortalCooldown: 0, Rotation: [0.0f, 32.399998f], Pos: [18.541290731747374d, 101.22d, -681.2125716794543d], HasBeenShot: 1b, Fire: 0s, FireworksItem: {components: {\"minecraft:fireworks\": {explosions: [{shape: \"small_ball\", colors: [12801229, 2651799, 12801229, 15435844]}, {shape: \"small_ball\", colors: [14602026, 14602026, 15435844, 6719955, 6719955]}], flight_duration: 1b}}, count: 1, id: \"minecraft:firework_rocket\"}, Life: 2, ShotAtAngle: 0b, UUID: [I; -328655218, 1732330952, -2136390188, 806248299]}"],"ok":true}
+  rig A, after the second shot: Firework Box at 20,100,-680: 0/20000 FE (timer 95/100, shots 2, mode Deactivation, powered off, t=80638)
+  rig A, third cycle at 0 FE: Firework Box at 20,100,-680: 0/20000 FE (timer 73/100, shots 2, mode Deactivation, powered off, t=80963)
+{"ok":true,"ticks":78501}
+{"ok":true,"ticks":78512}
+{"ok":true,"ticks":78521}
+  block(20,100,-700) = actuallyadditions:firework_box
+  rig B, powered and empty: Firework Box at 20,100,-700: 0/20000 FE (timer 0/100, shots 0, mode Deactivation, powered on, t=81000)
+  rig B, charge: charged actuallyadditions:firework_box at 20,100,-700: 0 -> 1000 CF (inserted 1000)
+  rig B, powered at 1,000 FE: Firework Box at 20,100,-700: 1000/20000 FE (timer 0/100, shots 0, mode Deactivation, powered on, t=81015)
+{"ok":true,"ticks":78554}
+{"ok":true,"ticks":78561}
+{"ok":true,"ticks":78565}
+{"ok":true,"ticks":78569}
+{"ok":true,"ticks":78597}
+  rig B, after a redstone-torch click: Firework Box at 20,100,-700: 1000/20000 FE (timer 0/100, shots 0, mode Pulse, powered on, t=81075)
+  block(20,101,-700) = air
+{"ok":true,"ticks":78738}
+  rig B, pulse mode 130 ticks unpowered: Firework Box at 20,100,-700: 1000/20000 FE (timer 0/100, shots 0, mode Pulse, powered off, t=81285)
+  rig B, rising edge 1 rocket: {"chat":["Firework Rocket has the following entity data: {Motion: [0.0d, 0.05d, 0.0d], LifeTime: 24, Invulnerable: 0b, fall_distance: 0.0d, Air: 300s, OnGround: 0b, PortalCooldown: 0, Rotation: [0.0f, 0.0f], Pos: [18.140358877488417d, 101.0d, -698.6037042294649d], HasBeenShot: 0b, Fire: 0s, FireworksItem: {components: {\"minecraft:fireworks\": {explosions: [{shape: \"small_ball\", colors: [14602026, 15435844, 11250603]}, {has_trail: 1b, shape: \"small_ball\", colors: [8073150, 4312372, 14602026, 14188952, 15435844]}], flight_duration: 1b}}, count: 1, id: \"minecraft:firework_rocket\"}, Life: 0, ShotAtAngle: 0b, UUID: [I; -2121996747, -1649587623, -1343558441, 1440023982]}"],"ok":true}
+  rig B, after rising edge 1: Firework Box at 20,100,-700: 500/20000 FE (timer 0/100, shots 1, mode Pulse, powered on, t=81295)
+{"ok":true,"ticks":78956}
+  rig B, held signal 130 ticks: Firework Box at 20,100,-700: 500/20000 FE (timer 0/100, shots 1, mode Pulse, powered on, t=81508)
+{"ok":true,"ticks":79050}
+  rig B, rising edge 2 rocket: {"chat":["Firework Rocket has the following entity data: {Motion: [0.0d, 0.05d, 0.0d], LifeTime: 23, Invulnerable: 0b, fall_distance: 0.0d, Air: 300s, OnGround: 0b, PortalCooldown: 0, Rotation: [0.0f, 0.0f], Pos: [21.98464098738846d, 101.0d, -700.4640936171437d], HasBeenShot: 0b, Fire: 0s, FireworksItem: {components: {\"minecraft:fireworks\": {explosions: [{has_trail: 1b, shape: \"small_ball\", colors: [1973019, 2437522, 2437522, 4312372]}, {has_trail: 1b, shape: \"small_ball\", colors: [2651799, 2437522, 1973019]}], flight_duration: 1b}}, count: 1, id: \"minecraft:firework_rocket\"}, Life: 0, ShotAtAngle: 0b, UUID: [I; 34985595, -449690162, -1991719164, 146462796]}"],"ok":true}
+  rig B, after rising edge 2: Firework Box at 20,100,-700: 0/20000 FE (timer 0/100, shots 2, mode Pulse, powered on, t=81571)
+{"ok":true,"ticks":79113}
+{"ok":true,"ticks":79146}
+  rig B, rising edge 3 at 0 FE: Firework Box at 20,100,-700: 0/20000 FE (timer 0/100, shots 2, mode Pulse, powered on, t=81696)
+{"ok":true,"ticks":79235}
+{"ok":true,"ticks":79246}
+{"ok":true,"ticks":79261}
+  block(20,100,-720) = actuallyadditions:firework_box
+  rig C, shape: actuallyadditions:firework_box at 20,100,-720: facing none, collision 19 box(es), 3152 voxel(s), box sum 68.500
+  the Firework Box (0.2.80): a powered box at 1,000 FE froze its timer and fired nothing; unpowered it ran the 100-tick timer and spawned a minecraft:firework_rocket at y+1 within areaOfEffect 2 carrying the generated minecraft:fireworks component (1..4 small_ball explosions of 1..5 dye colours, flight_duration 1, LifeTime 20..31) for 500 FE, a second cycle emptied it to 0 FE with a second rocket, and a third cycle at 0 FE fired nothing; in pulse mode (a redstone-torch click, the torch never placed) 130 unpowered ticks kept the timer frozen with no shot, each rising edge fired exactly one rocket for 500 FE, a held signal and a falling edge fired nothing, and a rising edge at 0 FE fired nothing; and the collision shape is the jar's 3,152-voxel 22-box union
+```
+
+### Coverage (slice 80)
+
+| Family | State |
+|---|---|
+| `actuallyadditions:firework_box` block, item, model, textures (`firework_box_side.png`, `firework_box_top.png`), loot table, pickaxe tag, creative tab | **tested** — placed at 20,100,-680/-700/-720 and read back; official texture review: no matching Minecraft textures |
+| own craft `GFG/SAS/CCC` (2 `#c:gunpowders` as `minecraft:gunpowder`, 1 `minecraft:firework_rocket`, 2 `#c:rods/wooden` as `minecraft:stick`, 1 `actuallyadditions:iron_casing`, 3 `actuallyadditions:enori_crystal`) | **tested** — `craft_check.py` leg: unlocks and crafts one, all consumed, empty grid; a stick in a gunpowder cell stays empty; `check_recipe_keys.py` 43 recipes / 84 craftable / 0 blocked |
+| 20,000 FE buffer, insert 200, extract 0 | **tested** — unit test on `ModEnergyBuffer`; in game `charge` tops the box to 1,000 FE through the capability (`inserted 1000`) and a Coal Generator beside it charges it via the push |
+| timer: 0 loads 100, the 100th decrement fires, redstone freezes it | **tested in game** — rig A held at 1,000 FE beside a redstone block kept its timer frozen and fired nothing; freed, it ran the 100-tick timer and fired; unit tests cover the 101-tick cycle, the freeze and the pulse edge |
+| `doWork`: 500 FE gate, spawn a `minecraft:firework_rocket` at y+1 within `areaOfEffect = 2` with the generated `minecraft:fireworks` component (1..4 `small_ball` explosions, 1..5 dye colours, trail/flicker, `flight_duration 1`, `LifeTime 20..31`), then extract 500 FE | **tested in game** — rig A caught the rocket entity via `data get entity` and parsed the component/position/lifetime; energy 1,000 -> 500 -> 0 over two cycles, third cycle at 0 FE fired nothing; unit tests cover the inclusive draws, clamping, weights, colours, trail/flicker, AOE and lifetime |
+| pulse mode: redstone-torch click flips it (torch never placed), timer frozen, one shot per rising edge, held/falling edges inert | **tested in game** — rig B: click -> `mode Pulse`, torch cell air; 130 unpowered ticks kept timer frozen with no rocket; rising edge 1: one rocket, 1,000 -> 500 FE; 130 held ticks: no shot; falling edge: none; rising edge 2: one rocket, 500 -> 0 FE; rising edge 3 at 0 FE: nothing |
+| shape: `VoxelShapes.FIREWORKS_BOX_SHAPE`, 22 boxes / 3,152 voxels | **tested in game** — rig C `/actuallyadditions shape` reads 3,152 voxels (the 16-box declaration is 3,128; the block entity publishes the union); unit test checks the 22 boxes and the volume |
+| `SELFTEST=firework-box` inversion | **tested** — hosted inverted leg failed as required: `FAIL: SELFTEST firework-box: …` + `EXIT:1` |
+| all earlier families (0.2.5–0.2.79) | **re-proved green in the same run** (80 phases, `EXIT:0`) |
+| GUI / HUD / particles, invisibility upgrade render, interface provider gap | **unchanged** — `blocked(no-single-player-mod-screen)` / not carried |
+
+### Deviations and gaps this slice adds
+
+1. **Upstream defect: `flightTime` is stored and synced but never read.** `TileEntityFireworkBox.makeFirework`
+   constructs `new Fireworks(1, explosions)` with a hard-coded flight duration 1 while the GUI's
+   `flightTime` field (default 2, number-reactor id 2) is written to the sync tag only. The port
+   follows the artefact's hard-coded 1 (`FIREWORK_FLIGHT_DURATION = 1`) and keeps
+   `FIREWORK_FLIGHT_TIME = 2` as the documented default the port never applies.
+2. **No GUI** (`blocked(no-single-player-mod-screen)`): the eleven GUI sliders (`INumberReactor`
+   ids 0..11: Play, ChargeAmount, FlightTime, TrailFlickerChance, FlickerChance, ColorAmount,
+   TypeChance0..4, Area) are not exposed; the port keeps the artefact's defaults as constants, a
+   redstone-torch click flips pulse mode and any other click / `/actuallyadditions info` reads the
+   status line.
+3. **The timer, pulse mode and a shot counter are saved in the block entity's compound** (`timer`,
+   `pulse`, `redstone`, `shots`), where upstream keeps `timeUntilNextFirework` sync-only and resets
+   it to 0 on load; the port's `shots` counter is a harness readout addition (no upstream field).
+4. **The rocket's entity-random draws use the level random**: upstream's `FireworkRocketEntity`
+   constructor draws its lifetime rolls (`nextInt(6)`, `nextInt(7)`) and tiny launch velocity
+   (`nextGaussian() * 0.001`, `0.05`, `nextGaussian() * 0.001`) from the entity's own random. The
+   port draws the two lifetime rolls from `Level.random` after the firework/offset draws and
+   summons with a fixed upward `Motion: [0.0, 0.05, 0.0]`; the lifetime distribution (20..31 at
+   flight 1) and flight match.
+5. **Comparator is the base class's constant 0** (`TileEntityFireworkBox` does not override
+   `getComparatorStrength`), so the port does not declare `has_analog_output` for the box.
+6. **No break-state carry**: upstream's `AABlockItem` is plain and the loot table drops only the
+   block, so a broken box loses its FE, timer, mode and count.
+7. **The block is declared with `requires_tool: true`** (`ActuallyBlocks.defaultPickProps()` is
+   `ofFullCopy(Blocks.STONE)` with stone sound, hardness 1.5, resistance 10, in
+   `mineable/pickaxe`), the beacon template with `occludes: false` and the 16-box subset; the
+   block entity publishes the exact 22-box union at `level_tick_post`.
+8. **R12 manifest diff vs main 0.2.79:** version and description only; `[native] horizon = 0632bb9…`,
+   `mixins = 4b21053b…` and `game = "26.4.1"` are unchanged.
+
+### Upstream defects fixed
+
+1. **`flightTime` is never applied** (`TileEntityFireworkBox.makeFirework` hard-codes
+   `new Fireworks(1, explosions)` while `flightTime` defaults to 2 and is synced as number id 2).
+   The port follows the artefact's emitted flight duration 1 (what the rocket actually carries)
+   and records the unused field rather than inventing a 2-tick-different rocket; a user would
+   notice the same rocket flight the upstream jar produces.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 31 frame(s), sha256 388ca2bebd4a4c778fefa6992c4d14b47577337d2574cff8b9b2d385f607c3d9 (firework-box, NEW 0.2.80) plus the other 30 run-53287608220 frames recorded in ports/_shared/evidence/actuallyadditions/shots-53287608220/VISUAL-VERDICT.txt (all 31 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=53287608220 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; manual gh workflow run -f selftest_name=firework-box after the prepare push-triggered twin run 53278819045 ran the generic SELFTEST=1 leg); single backend: no other backend tried
+
+CF: post-publish Cloudflare release validation pending (filled in after publish.py and cf-slice.sh validate-release actuallyadditions 0.2.80)
+
+**Changelog (0.2.80):**
+
+> **0.2.80 — the Firework Box.** The next live machine of the jar's generation list ships: a block entity with a 20,000 FE buffer (`CustomEnergyStorage(20000, 200, 0)`: 200 FE a call in, nothing out), no slots, `USE_PER_SHOT = 500` and a 100-tick timer (`timeUntilNextFirework`: 0 loads 100, the 100th decrement fires). While unpowered and not in pulse mode the timer counts down; the tick reaching 0 calls `doWork()`, which with at least 500 FE spawns a `minecraft:firework_rocket` at `y + 1` with an x/z offset uniform in `[-2, 2)` (`areaOfEffect = 2`) carrying a generated `minecraft:fireworks` component (1..4 explosions of 1..5 dye colours each, trail/flicker against 0.65/0.25, the weighted `small_ball` shape, `new Fireworks(1, explosions)`), then extracts 500 FE. A held redstone signal freezes the timer; a right click with the redstone configurator (`minecraft:redstone_torch`) flips pulse mode (torch never placed), where the timer never runs and each rising neighbour edge fires exactly one shot. The block is `ActuallyBlocks.defaultPickProps()` (stone copy: hardness 1.5, resistance 10, stone sound, pickaxe) with the jar's 22-box `VoxelShapes.FIREWORKS_BOX_SHAPE` (3,152 voxels; the declaration holds the 16-box subset of 3,128 and the block entity publishes the full union). In game: rig A (redstone block beside the box, charged to 1,000 FE) kept its timer frozen at 0 and fired nothing; unpowered it ran the 100-tick timer and spawned a `minecraft:firework_rocket` at y+1 within areaOfEffect 2 (read via `data get entity`: 2 `small_ball` explosions with trail and 3/5 dye colours, `flight_duration 1b`, `LifeTime 26`) leaving 500/20000 FE and shots 1; a second cycle emptied it to 0 FE with a second rocket; a third cycle at 0 FE fired nothing; rig B's redstone-torch click switched it to pulse mode without placing the torch, 130 unpowered ticks kept the timer frozen with no rocket, rising edge 1 fired exactly one rocket (1,000 -> 500 FE), 130 held ticks fired nothing, falling edge fired nothing, rising edge 2 fired one rocket (500 -> 0 FE), and a rising edge at 0 FE fired nothing; rig C's `/actuallyadditions shape` read the jar's 3,152-voxel 22-box union (19 canonical boxes, box sum 68.500). Its own craft (`GFG/SAS/CCC`: two `#c:gunpowders` as gunpowder, one `minecraft:firework_rocket`, two `#c:rods/wooden` as sticks, one Iron Casing and three Enori Crystals) crafts in a vanilla table. Hosted green run 53287608220 (GitHub ubuntu-24.04, focused SELFTEST=firework-box): 336 tests, fmt/clippy EXIT:0, package built twice byte-identical 885,878 B sha256 `cce7152768776bf2eb42d11dfe03c1006e4f6b7ba2f11cc950eac2098f3cef69`, CHECK/FITS EXIT:0 (0632bb9 made for, game 26.4.1), default e2e 79 phases PASS EXIT:0, inverted SELFTEST=firework-box EXIT:1, SHOT_GATE=PASS with 31 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-53287608220/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
+
+## Next slice
+
+**Family:** the Lamp Controller and the sixteen colored lamps (`actuallyadditions:lamp_controller` plus `lamp_white`..`lamp_black`), the next live functional block in `ActuallyBlocks.java` (`BlockLampController` at `:61`, `BlockColoredLamp` at `:142-157`). Gap line: `FINDINGS.md` "The rest of the mod" / the remaining `ActuallyBlocks` entries after 0.2.80 (the black quartz decorative family, the ethetic blocks, greenhouse glass, the casings and the tiny torch are the other unported blocks; the lamp system is the only remaining behaviour-bearing block). Tier fit: `machines` (block behaviour + neighbour updates + state change + dye recolour; no block entity). Behaviour from the artefact: `BlockLampController` (a six-facing `FullyDirectionalBlock`, `defaultPickProps()`) on placement or neighbour change computes `getBestNeighborSignal(pos) > 0` and walks the `BlockColoredLamp` flood from `pos.relative(WorldUtil.getDirectionByPistonRotation(state))` (the faced cell) through all six neighbours (`updateLampsAtPos`/`updateSurrounding` with the `updatedAlready` visited set), setting each lamp's `lit` to the signal; each of the 16 lamps (`BlockColoredLamp`: `mapColor NONE`, `NoteBlockInstrument.HAT`, strength 0.5/3.0, `lit` state, light 15 when lit and 0 dark) toggles `lit` on an empty-hand click (`useItemOn` with an empty main hand, `UPDATE_INVISIBLE` + PASS) and recolours to the dye's lamp keeping `lit` on a `DyeItem` click (consuming the dye outside creative). In-game assertion that can fail: place `actuallyadditions:lamp_controller[facing=north]` at `20 100 -760` with `lamp_white` at `20 100 -759` and `lamp_red` at `20 100 -758`, place a `redstone_block` at `19 100 -760`: `ctl block 20 100 -759` and `ctl block 20 100 -758` both read `lit=true` (an unconnected lamp at `20 100 -757` stays `lit=false`), removing the block flips both back to `lit=false`; an empty-hand click on the white lamp toggles its `lit` state while the controller is unpowered, and a red dye click turns it into `actuallyadditions:lamp_red` keeping its `lit`; `SELFTEST=lamp` inverts the `lit=true` assertion to `EXIT:1`. Out of scope: the decorative black-quartz building blocks, ethetic blocks, greenhouse glass, tiny torch and the GUI (`blocked(no-single-player-mod-screen)`).

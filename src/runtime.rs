@@ -11454,3 +11454,647 @@ mod bio_tests {
         assert_eq!(bio_share_amount(200_000), 33_333);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Slice 80 (0.2.80): the Firework Box (`TileEntityFireworkBox`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// The Firework Box's block buffer: upstream `new CustomEnergyStorage(20000, 200, 0)`.
+pub const FIREWORK_CAPACITY: i32 = 20_000;
+
+/// What one insert into the Firework Box's buffer may take: 200 FE a call.
+pub const FIREWORK_MAX_INSERT: i32 = 200;
+
+/// What one extract from the Firework Box's buffer may give: nothing (`doWork` spends
+/// internally, `extractEnergyInternal`).
+pub const FIREWORK_MAX_EXTRACT: i32 = 0;
+
+/// `TileEntityFireworkBox.USE_PER_SHOT`: 500 FE per firework.
+pub const FIREWORK_USE_PER_SHOT: i32 = 500;
+
+/// `timeUntilNextFirework = 100`: the reload between shots. A timer of 0 loads 100 without
+/// firing; the next 100 ticks count down and the tick reaching 0 fires, so shots are 101 ticks
+/// apart.
+pub const FIREWORK_TIMER_TICKS: u32 = 100;
+
+/// The GUI's default settings (`TileEntityFireworkBox`'s field initialisers): `intValuePlay`,
+/// `chargeAmount`, `flightTime`, `trailOrFlickerChance`, `flickerChance`, `colorAmount`,
+/// `typeChance0..4` and `areaOfEffect`.
+pub const FIREWORK_PLAY: i32 = 2;
+pub const FIREWORK_CHARGE_AMOUNT: i32 = 2;
+pub const FIREWORK_FLIGHT_TIME: i32 = 2;
+pub const FIREWORK_TRAIL_FLICKER_CHANCE: f32 = 0.65;
+pub const FIREWORK_FLICKER_CHANCE: f32 = 0.25;
+pub const FIREWORK_COLOR_AMOUNT: i32 = 3;
+pub const FIREWORK_TYPE_CHANCES: [f32; 5] = [1.0, 0.0, 0.0, 0.0, 0.0];
+pub const FIREWORK_AREA_OF_EFFECT: i32 = 2;
+
+/// The flight duration `makeFirework` writes: `new Fireworks(1, explosions)`. Upstream's
+/// `flightTime` field (2) is GUI state `makeFirework` never reads (an upstream defect recorded
+/// in `notes.md`); the artefact's hard-coded 1 is what ships.
+pub const FIREWORK_FLIGHT_DURATION: u8 = 1;
+
+/// `DyeColor.values()` firework colours (`DyeColor.getFireworkColor`), white through black.
+pub const FIREWORK_DYE_COLORS: [i32; 16] = [
+    0xF0F0F0, 0xEB8844, 0xC354CD, 0x6689D3, 0xDECF2A, 0x41CD34, 0xD88198, 0x434343, 0xABABAB,
+    0x287697, 0x7B2FBE, 0x253192, 0x51301A, 0x3B511A, 0xB3312C, 0x1E1B1B,
+];
+
+/// `FireworkExplosion.Shape.byId` names, ids 0..=4.
+pub const FIREWORK_SHAPES: [&str; 5] = ["small_ball", "large_ball", "star", "creeper", "burst"];
+
+/// `VoxelShapes.FIREWORKS_BOX_SHAPE`, in 1/16 pixel units, exactly as the artefact lists its 22
+/// `Block.box` entries. The union covers 3,152 of the cell's 4,096 unit voxels; a content
+/// declaration holds at most 16 boxes, which is why the declared fallback carries a 16-box
+/// subset and the block entity publishes this full list.
+pub const FIREWORK_SHAPE_PX: [[i32; 6]; 22] = [
+    [0, 0, 0, 1, 1, 16],
+    [1, 0, 15, 15, 1, 16],
+    [15, 0, 0, 16, 1, 16],
+    [1, 0, 0, 15, 1, 1],
+    [0, 15, 0, 1, 16, 16],
+    [15, 15, 0, 16, 16, 16],
+    [1, 15, 0, 15, 16, 1],
+    [1, 15, 15, 15, 16, 16],
+    [0, 1, 15, 1, 15, 16],
+    [15, 1, 15, 16, 15, 16],
+    [15, 1, 0, 16, 15, 1],
+    [0, 1, 0, 1, 15, 1],
+    [4, 15, 4, 6, 16, 6],
+    [1, 0, 1, 15, 15, 15],
+    [7, 15, 4, 9, 16, 6],
+    [10, 15, 4, 12, 16, 6],
+    [10, 15, 7, 12, 16, 9],
+    [7, 15, 7, 9, 16, 9],
+    [4, 15, 7, 6, 16, 9],
+    [4, 15, 10, 6, 16, 12],
+    [7, 15, 10, 9, 16, 12],
+    [10, 15, 10, 12, 16, 12],
+];
+
+/// The random draws the Firework Box's generator makes, in upstream's order. The game's level
+/// random (`LegacyRandom`) implements it in `firework.rs`; tests drive a scripted source.
+pub trait FireworkRandom {
+    /// An `f32` in `[0, 1)` (`RandomSource.nextFloat`).
+    fn next_float(&mut self) -> f32;
+    /// An `i32` in `0..bound` (`RandomSource.nextInt(bound)`).
+    fn next_int_bound(&mut self, bound: u32) -> u32;
+    /// An `f64` in `[0, 1)` (`RandomSource.nextDouble`).
+    fn next_double(&mut self) -> f64;
+}
+
+/// One generated `FireworkExplosion` (`makeFireworkCharge`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FireworkExplosion {
+    /// Index into [`FIREWORK_SHAPES`].
+    pub shape: usize,
+    /// `DyeColor.getFireworkColor` colours, in draw order.
+    pub colors: Vec<i32>,
+    /// `has_trail`.
+    pub trail: bool,
+    /// `has_twinkle`.
+    pub flicker: bool,
+}
+
+/// The generated firework item (`makeFirework`): its flight duration and explosions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GeneratedFirework {
+    pub flight_duration: u8,
+    pub explosions: Vec<FireworkExplosion>,
+}
+
+/// The Firework Box's saved state: its FE buffer, `timeUntilNextFirework`, upstream's
+/// `isPulseMode` and the signal its last tick saw, and the shot counter the info line shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FireworkBox {
+    pub energy: i32,
+    pub timer: u32,
+    pub pulse: bool,
+    pub signal: Signal,
+    pub shots: i32,
+}
+
+impl FireworkBox {
+    /// The empty box.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One server tick. Returns true when the box calls `doWork` now.
+    ///
+    /// Upstream `TileEntityFireworkBox.serverTick` runs the timer only under
+    /// `!isRedstonePowered && !isPulseMode`: with the timer 0 it loads 100 (no shot); otherwise
+    /// it decrements and fires when the counter reaches 0. `BlockContainerBase.updateRedstoneState`
+    /// calls `activateOnPulse` on a rising edge while `respondsToPulses()`
+    /// (`isRedstoneToggle() && isPulseMode`), so a pulse-mode box fires once per rising edge and
+    /// its timer never runs.
+    pub fn tick(&mut self, signal: Signal) -> bool {
+        let rose = signal == Signal::On && self.signal == Signal::Off;
+        self.signal = signal;
+        if self.pulse {
+            return rose;
+        }
+        if signal == Signal::On {
+            return false;
+        }
+        if self.timer > 0 {
+            self.timer -= 1;
+            return self.timer == 0;
+        }
+        self.timer = FIREWORK_TIMER_TICKS;
+        false
+    }
+
+    /// `TileEntityFireworkBox.doWork`'s gate and payment: needs `USE_PER_SHOT` FE, extracts it
+    /// and counts the shot. Returns false (and spends nothing) under 500 FE.
+    pub fn take_shot(&mut self) -> bool {
+        if self.energy < FIREWORK_USE_PER_SHOT {
+            return false;
+        }
+        self.energy -= FIREWORK_USE_PER_SHOT;
+        self.shots += 1;
+        true
+    }
+}
+
+/// `Mth.nextInt(random, minimum, maximum)`: inclusive both ends, one bounded draw; `minimum`
+/// when the range is empty (no draw).
+fn firework_next_int_inclusive(
+    random: &mut impl FireworkRandom,
+    minimum: i32,
+    maximum: i32,
+) -> i32 {
+    if minimum >= maximum {
+        return minimum;
+    }
+    let width = i64::from(maximum) - i64::from(minimum) + 1;
+    let bound = u32::try_from(width).unwrap_or(u32::MAX);
+    minimum.wrapping_add(random.next_int_bound(bound) as i32)
+}
+
+/// `TileEntityFireworkBox.getRandomWithPlay(value)`: `clamp(nextInt(value - play, value + play),
+/// 1, 6)` — one bounded draw of `2 * play + 1` values.
+#[must_use]
+pub fn firework_random_with_play(random: &mut impl FireworkRandom, value: i32, play: i32) -> usize {
+    let drawn = firework_next_int_inclusive(random, value - play, value + play);
+    usize::try_from(drawn.clamp(1, 6)).unwrap_or(1)
+}
+
+/// `TileEntityFireworkBox.getRandomType`: weights `(int)(chance * 100F)` over the five shapes;
+/// total weight <= 0 answers shape 0 without a draw, otherwise one `nextInt(totalWeight)` draw
+/// (`WeightedRandom.getRandomItem`).
+#[must_use]
+pub fn firework_random_shape(random: &mut impl FireworkRandom, chances: [f32; 5]) -> usize {
+    let weights: [i32; 5] = std::array::from_fn(|index| (chances[index] * 100.0) as i32);
+    let total: i32 = weights.iter().sum();
+    if total <= 0 {
+        return 0;
+    }
+    let bound = u32::try_from(total).unwrap_or(1);
+    let mut roll = random.next_int_bound(bound) as i32;
+    for (index, weight) in weights.iter().enumerate() {
+        if roll < *weight {
+            return index;
+        }
+        roll -= *weight;
+    }
+    0
+}
+
+/// `TileEntityFireworkBox.makeFireworkCharge`: the trail/flicker rolls, the dye colours and the
+/// weighted shape, in upstream's draw order.
+#[must_use]
+pub fn firework_charge(random: &mut impl FireworkRandom) -> FireworkExplosion {
+    let mut flicker = false;
+    let mut trail = false;
+    if random.next_float() <= FIREWORK_TRAIL_FLICKER_CHANCE {
+        if random.next_float() <= FIREWORK_FLICKER_CHANCE {
+            flicker = true;
+        } else {
+            trail = true;
+        }
+    }
+    let count = firework_random_with_play(random, FIREWORK_COLOR_AMOUNT, FIREWORK_PLAY);
+    let mut colors = Vec::with_capacity(count);
+    for _ in 0..count {
+        let dye = random.next_int_bound(FIREWORK_DYE_COLORS.len() as u32) as usize;
+        colors.push(FIREWORK_DYE_COLORS[dye % FIREWORK_DYE_COLORS.len()]);
+    }
+    let shape = firework_random_shape(random, FIREWORK_TYPE_CHANCES);
+    FireworkExplosion {
+        shape,
+        colors,
+        trail,
+        flicker,
+    }
+}
+
+/// `TileEntityFireworkBox.makeFirework`: `getRandomWithPlay(chargeAmount)` explosions and
+/// `new Fireworks(1, explosions)`.
+#[must_use]
+pub fn firework_item(random: &mut impl FireworkRandom) -> GeneratedFirework {
+    let count = firework_random_with_play(random, FIREWORK_CHARGE_AMOUNT, FIREWORK_PLAY);
+    let mut explosions = Vec::with_capacity(count);
+    for _ in 0..count {
+        explosions.push(firework_charge(random));
+    }
+    GeneratedFirework {
+        flight_duration: FIREWORK_FLIGHT_DURATION,
+        explosions,
+    }
+}
+
+/// `TileEntityFireworkBox.getRandomAoe`: 0.5 when the area is 0 or less, otherwise
+/// `Mth.nextDouble(random, 0, area * 2) - area` — one `nextDouble` draw.
+#[must_use]
+pub fn firework_aoe(random: &mut impl FireworkRandom, area_of_effect: i32) -> f64 {
+    if area_of_effect <= 0 {
+        return 0.5;
+    }
+    let span = f64::from(area_of_effect) * 2.0;
+    random.next_double() * span - f64::from(area_of_effect)
+}
+
+/// The lifetime `new FireworkRocketEntity(level, x, y, z, stack)` gives a rocket whose firework
+/// has flight duration `flight_duration`: `10 * (1 + flight) + nextInt(6) + nextInt(7)`.
+#[must_use]
+pub fn firework_rocket_lifetime(random: &mut impl FireworkRandom, flight_duration: u8) -> i32 {
+    10 * (1 + i32::from(flight_duration))
+        + random.next_int_bound(6) as i32
+        + random.next_int_bound(7) as i32
+}
+
+/// The Firework Box's exact shape for its block entity to publish: `FIREWORKS_BOX_SHAPE` in
+/// block units.
+#[must_use]
+pub fn firework_shape_boxes() -> Vec<[f64; 6]> {
+    FIREWORK_SHAPE_PX
+        .iter()
+        .map(|b| b.map(|v| f64::from(v) / 16.0))
+        .collect()
+}
+
+#[cfg(test)]
+mod firework_tests {
+    use super::*;
+
+    /// A scripted random source: floats, bounded ints and doubles from fixed queues, with
+    /// each bound recorded so the tests can assert the draw order.
+    struct Scripted {
+        floats: std::collections::VecDeque<f32>,
+        ints: std::collections::VecDeque<u32>,
+        doubles: std::collections::VecDeque<f64>,
+        bounds: Vec<u32>,
+    }
+
+    impl Scripted {
+        fn new() -> Self {
+            Self {
+                floats: std::collections::VecDeque::new(),
+                ints: std::collections::VecDeque::new(),
+                doubles: std::collections::VecDeque::new(),
+                bounds: Vec::new(),
+            }
+        }
+
+        fn float(mut self, value: f32) -> Self {
+            self.floats.push_back(value);
+            self
+        }
+
+        fn int(mut self, value: u32) -> Self {
+            self.ints.push_back(value);
+            self
+        }
+
+        fn double(mut self, value: f64) -> Self {
+            self.doubles.push_back(value);
+            self
+        }
+    }
+
+    impl FireworkRandom for Scripted {
+        fn next_float(&mut self) -> f32 {
+            self.floats.pop_front().expect("a scripted float draw")
+        }
+
+        fn next_int_bound(&mut self, bound: u32) -> u32 {
+            self.bounds.push(bound);
+            let value = self.ints.pop_front().expect("a scripted int draw");
+            assert!(value < bound, "scripted int {value} out of bound {bound}");
+            value
+        }
+
+        fn next_double(&mut self) -> f64 {
+            self.doubles.pop_front().expect("a scripted double draw")
+        }
+    }
+
+    #[test]
+    fn the_firework_box_constants_are_upstreams() {
+        assert_eq!(FIREWORK_CAPACITY, 20_000);
+        assert_eq!(FIREWORK_MAX_INSERT, 200);
+        assert_eq!(FIREWORK_MAX_EXTRACT, 0);
+        assert_eq!(FIREWORK_USE_PER_SHOT, 500);
+        assert_eq!(FIREWORK_TIMER_TICKS, 100);
+        assert_eq!(FIREWORK_PLAY, 2);
+        assert_eq!(FIREWORK_CHARGE_AMOUNT, 2);
+        assert_eq!(
+            FIREWORK_FLIGHT_TIME, 2,
+            "the GUI default the artefact stores but never reads"
+        );
+        assert_eq!(FIREWORK_TRAIL_FLICKER_CHANCE, 0.65);
+        assert_eq!(FIREWORK_FLICKER_CHANCE, 0.25);
+        assert_eq!(FIREWORK_COLOR_AMOUNT, 3);
+        assert_eq!(FIREWORK_TYPE_CHANCES, [1.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(FIREWORK_AREA_OF_EFFECT, 2);
+        assert_eq!(
+            FIREWORK_FLIGHT_DURATION, 1,
+            "makeFirework's new Fireworks(1, ...)"
+        );
+        assert_eq!(FIREWORK_DYE_COLORS.len(), 16);
+        assert_eq!(FIREWORK_DYE_COLORS[0], 0xF0F0F0, "white");
+        assert_eq!(FIREWORK_DYE_COLORS[15], 0x1E1B1B, "black");
+        assert_eq!(
+            FIREWORK_SHAPES,
+            ["small_ball", "large_ball", "star", "creeper", "burst"]
+        );
+    }
+
+    #[test]
+    fn the_firework_box_timer_reloads_to_100_and_fires_when_it_reaches_zero() {
+        let mut box_state = FireworkBox::default();
+        assert_eq!(box_state.timer, 0);
+        assert!(
+            !box_state.tick(Signal::Off),
+            "timer 0 loads 100 without firing"
+        );
+        assert_eq!(box_state.timer, 100);
+        for _ in 0..99 {
+            assert!(!box_state.tick(Signal::Off));
+        }
+        assert_eq!(box_state.timer, 1);
+        assert!(
+            box_state.tick(Signal::Off),
+            "the 100th decrement reaches 0 and fires"
+        );
+        assert_eq!(box_state.timer, 0);
+        assert!(!box_state.tick(Signal::Off));
+        assert_eq!(box_state.timer, 100, "the next tick reloads the timer");
+    }
+
+    #[test]
+    fn a_redstone_signal_freezes_the_timer() {
+        let mut box_state = FireworkBox {
+            timer: 40,
+            ..FireworkBox::default()
+        };
+        for _ in 0..150 {
+            assert!(!box_state.tick(Signal::On));
+        }
+        assert_eq!(box_state.timer, 40, "a powered box never counts down");
+        let mut fresh = FireworkBox::default();
+        assert!(!fresh.tick(Signal::On));
+        assert_eq!(fresh.timer, 0, "a powered fresh box never loads the timer");
+        assert!(!box_state.tick(Signal::Off));
+        assert_eq!(box_state.timer, 39, "unpowered resumes the countdown");
+    }
+
+    #[test]
+    fn pulse_mode_fires_once_per_rising_edge_and_never_runs_the_timer() {
+        let mut box_state = FireworkBox {
+            pulse: true,
+            timer: 40,
+            ..FireworkBox::default()
+        };
+        for _ in 0..50 {
+            assert!(!box_state.tick(Signal::Off));
+        }
+        assert_eq!(box_state.timer, 40, "pulse mode leaves the timer frozen");
+        assert!(box_state.tick(Signal::On), "the rising edge fires");
+        for _ in 0..50 {
+            assert!(
+                !box_state.tick(Signal::On),
+                "a held signal never fires again"
+            );
+        }
+        assert!(
+            !box_state.tick(Signal::Off),
+            "the falling edge does not fire"
+        );
+        assert!(
+            box_state.tick(Signal::On),
+            "the next rising edge fires again"
+        );
+        assert_eq!(box_state.timer, 40);
+        assert_eq!(
+            box_state.shots, 0,
+            "tick only asks for doWork; take_shot counts it"
+        );
+    }
+
+    #[test]
+    fn a_shot_needs_500_fe_and_extracts_500() {
+        let mut box_state = FireworkBox {
+            energy: 499,
+            ..FireworkBox::default()
+        };
+        assert!(!box_state.take_shot());
+        assert_eq!(box_state.energy, 499);
+        assert_eq!(box_state.shots, 0);
+        let mut box_state = FireworkBox {
+            energy: 1_000,
+            ..FireworkBox::default()
+        };
+        assert!(box_state.take_shot());
+        assert_eq!(box_state.energy, 500);
+        assert_eq!(box_state.shots, 1);
+        assert!(box_state.take_shot());
+        assert_eq!(box_state.energy, 0);
+        assert_eq!(box_state.shots, 2);
+        assert!(!box_state.take_shot(), "0 FE cannot pay a third shot");
+        assert_eq!(box_state.energy, 0);
+        assert_eq!(box_state.shots, 2);
+    }
+
+    #[test]
+    fn get_random_with_play_clamps_to_one_through_six() {
+        // chargeAmount 2, play 2: nextInt(0..=4) is one bounded draw of 5, clamped into 1..=6.
+        let mut low = Scripted::new().int(0);
+        assert_eq!(
+            firework_random_with_play(&mut low, 2, 2),
+            1,
+            "0 clamps up to 1"
+        );
+        assert_eq!(low.bounds, vec![5]);
+        let mut high = Scripted::new().int(4);
+        assert_eq!(
+            firework_random_with_play(&mut high, 6, 2),
+            6,
+            "4 + 4 = 8 clamps down to 6"
+        );
+        assert_eq!(high.bounds, vec![5], "min 4..=8 is five values");
+        let mut exact = Scripted::new().int(3);
+        assert_eq!(firework_random_with_play(&mut exact, 2, 2), 3);
+        let mut empty = Scripted::new();
+        assert_eq!(
+            firework_random_with_play(&mut empty, 5, 0),
+            5,
+            "min == max: no draw"
+        );
+        assert!(empty.bounds.is_empty());
+    }
+
+    #[test]
+    fn the_firework_shape_is_drawn_by_weight() {
+        // Defaults: weight 100 for small_ball, 0 elsewhere; total 100, one nextInt(100) draw.
+        let mut random = Scripted::new().int(99);
+        assert_eq!(firework_random_shape(&mut random, FIREWORK_TYPE_CHANCES), 0);
+        assert_eq!(random.bounds, vec![100]);
+        // All-zero chances answer 0 without a draw (WeightedRandom.getTotalWeight <= 0).
+        let mut empty = Scripted::new();
+        assert_eq!(firework_random_shape(&mut empty, [0.0; 5]), 0);
+        assert!(empty.bounds.is_empty());
+        // Weights 50 / 25 / 25 / 0 / 0: rolls 0..49 -> 0, 50..74 -> 1, 75..99 -> 2.
+        let chances = [0.5, 0.25, 0.25, 0.0, 0.0];
+        for (draw, want) in [(0, 0), (49, 0), (50, 1), (74, 1), (75, 2), (99, 2)] {
+            let mut random = Scripted::new().int(draw);
+            assert_eq!(
+                firework_random_shape(&mut random, chances),
+                want,
+                "draw {draw}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_generated_firework_uses_the_artefacts_explosion_rules() {
+        // 1 explosion: getRandomWithPlay(2) draws nextInt(5) = 0 -> clamp(0, 1..6) = 1.
+        // The charge: trail/flicker 0.5 <= 0.65 passes, 0.1 <= 0.25 -> flicker;
+        // colours nextInt(5) = 2 -> 3 colours, nextInt(16) = 0, 14, 15; shape nextInt(100) = 0.
+        let mut random = Scripted::new()
+            .int(0)
+            .float(0.5)
+            .float(0.1)
+            .int(2)
+            .int(0)
+            .int(14)
+            .int(15)
+            .int(0);
+        let firework = firework_item(&mut random);
+        assert_eq!(firework.flight_duration, 1);
+        assert_eq!(firework.explosions.len(), 1);
+        assert_eq!(
+            firework.explosions[0],
+            FireworkExplosion {
+                shape: 0,
+                colors: vec![0xF0F0F0, 0xB3312C, 0x1E1B1B],
+                trail: false,
+                flicker: true,
+            }
+        );
+        assert_eq!(random.bounds, vec![5, 5, 16, 16, 16, 100]);
+    }
+
+    #[test]
+    fn a_charge_rolls_trail_or_flicker_and_colours() {
+        // Gate fails (0.9 > 0.65): neither flag, one float draw. Colours draw 4 -> 5 colours.
+        let mut random = Scripted::new()
+            .float(0.9)
+            .int(4)
+            .int(15)
+            .int(14)
+            .int(13)
+            .int(12)
+            .int(11)
+            .int(99);
+        let charge = firework_charge(&mut random);
+        assert!(!charge.trail, "0.9 > 0.65: neither trail nor flicker");
+        assert!(!charge.flicker);
+        assert_eq!(
+            charge.colors,
+            vec![0x1E1B1B, 0xB3312C, 0x3B511A, 0x51301A, 0x253192]
+        );
+        assert_eq!(charge.shape, 0, "typeChance0 is the only weight");
+        assert_eq!(random.bounds, vec![5, 16, 16, 16, 16, 16, 100]);
+
+        // Gate passes (0.2 <= 0.65), flicker fails (0.9 > 0.25) -> trail. Colours draw 0 -> 1.
+        let mut random = Scripted::new().float(0.2).float(0.9).int(0).int(0).int(50);
+        let charge = firework_charge(&mut random);
+        assert!(charge.trail, "0.2 <= 0.65 and 0.9 > 0.25: trail");
+        assert!(!charge.flicker);
+        assert_eq!(charge.colors, vec![0xF0F0F0], "draw 0 -> clamp(1)");
+        assert_eq!(charge.shape, 0);
+        assert_eq!(random.bounds, vec![5, 16, 100]);
+    }
+
+    #[test]
+    fn the_firework_area_offset_is_drawn_around_the_box() {
+        let mut random = Scripted::new().double(0.0);
+        assert!((firework_aoe(&mut random, FIREWORK_AREA_OF_EFFECT) - (-2.0)).abs() < 1e-12);
+        let mut random = Scripted::new().double(0.5);
+        assert!(firework_aoe(&mut random, 2).abs() < 1e-12);
+        let mut random = Scripted::new().double(0.75);
+        assert!((firework_aoe(&mut random, 2) - 1.0).abs() < 1e-12);
+        let mut random = Scripted::new().double(0.5);
+        assert!(firework_aoe(&mut random, 3).abs() < 1e-12);
+        let mut zero = Scripted::new();
+        assert_eq!(
+            firework_aoe(&mut zero, 0),
+            0.5,
+            "area <= 0 answers 0.5 with no draw"
+        );
+        assert!(zero.doubles.is_empty());
+    }
+
+    #[test]
+    fn the_rocket_lifetime_is_ten_times_flight_plus_two_rolls() {
+        let mut random = Scripted::new().int(5).int(6);
+        assert_eq!(firework_rocket_lifetime(&mut random, 1), 31, "20 + 5 + 6");
+        assert_eq!(random.bounds, vec![6, 7]);
+        let mut random = Scripted::new().int(0).int(0);
+        assert_eq!(firework_rocket_lifetime(&mut random, 1), 20);
+        let mut random = Scripted::new().int(0).int(0);
+        assert_eq!(firework_rocket_lifetime(&mut random, 2), 30);
+    }
+
+    #[test]
+    fn the_firework_box_shape_is_the_jars_22_box_union() {
+        let boxes = firework_shape_boxes();
+        assert_eq!(boxes.len(), FIREWORK_SHAPE_PX.len());
+        assert_eq!(
+            boxes.len(),
+            22,
+            "FIREWORKS_BOX_SHAPE's 22 Block.box entries"
+        );
+        assert_eq!(
+            boxes[0],
+            [0.0, 0.0, 0.0, 1.0 / 16.0, 1.0 / 16.0, 1.0],
+            "the first base box"
+        );
+        assert_eq!(
+            boxes[13],
+            [
+                1.0 / 16.0,
+                0.0,
+                1.0 / 16.0,
+                15.0 / 16.0,
+                15.0 / 16.0,
+                15.0 / 16.0,
+            ],
+            "the inner cube"
+        );
+        assert!(
+            boxes
+                .iter()
+                .all(|b| b.iter().all(|v| (0.0..=1.0).contains(v))),
+            "every box stays inside the block cell"
+        );
+        assert_eq!(
+            shape_voxels(&boxes),
+            3_152,
+            "the union's measured unit voxels"
+        );
+    }
+}

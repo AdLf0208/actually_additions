@@ -398,6 +398,35 @@ LEAF_GENERATOR = "leaf_generator"
 # 200 - (int) 1.8^amount ticks. Its craft (`EIE/ESE/EIE`: 6 empowered_enori_crystal,
 # 2 iron_casing, 1 `#minecraft:saplings`) resolves from ids this package ships.
 BIO_REACTOR = "bio_reactor"
+# Slice 80 (0.2.80): the Firework Box (`BlockFireworkBox`, `TileEntityFireworkBox`): a block
+# entity with a 20,000 FE buffer (200 in / nothing out) and the jar's 22-box
+# `VoxelShapes.FIREWORKS_BOX_SHAPE` (declared as a 16-box subset; the block entity publishes
+# the exact union). Its craft (`GFG/SAS/CCC`: 2 `#c:gunpowders`, 1 `minecraft:firework_rocket`,
+# 2 `#c:rods/wooden`, 1 iron_casing, 3 enori_crystal) resolves from ids this package ships or
+# vanilla has.
+FIREWORK_BOX = "firework_box"
+# The best 16-of-22 subset: the inner cube, the twelve frame boxes and the first three top dots
+# (3,128 of the union's 3,152 unit voxels; the six omitted dots are 24 voxels). A content
+# declaration holds at most 16 boxes; the block entity publishes the full 22-box union
+# (shapes_from_block_entity).
+FIREWORK_DECL_SHAPE_PX = (
+    (0, 0, 0, 1, 1, 16),
+    (1, 0, 15, 15, 1, 16),
+    (15, 0, 0, 16, 1, 16),
+    (1, 0, 0, 15, 1, 1),
+    (0, 15, 0, 1, 16, 16),
+    (15, 15, 0, 16, 16, 16),
+    (1, 15, 0, 15, 16, 1),
+    (1, 15, 15, 15, 16, 16),
+    (0, 1, 15, 1, 15, 16),
+    (15, 1, 15, 16, 15, 16),
+    (15, 1, 0, 16, 15, 1),
+    (0, 1, 0, 1, 15, 1),
+    (1, 0, 1, 15, 15, 15),
+    (4, 15, 4, 6, 16, 6),
+    (7, 15, 4, 9, 16, 6),
+    (10, 15, 4, 12, 16, 6),
+)
 # Slice 69 (0.2.69): the Energy Laser Relay network. `BlockLaserRelay` is one class for the
 # three energy tiers (`defaultPickProps()`: stone copy 1.5/10, stone sound, pickaxe) with the
 # `VoxelShapes.LaserRelayShapes` union and a block entity; the tiers differ only in their
@@ -2209,6 +2238,7 @@ def main() -> None:
                         HEAT_COLLECTOR,
                         LEAF_GENERATOR,
                         BIO_REACTOR,
+                        FIREWORK_BOX,
                     )
                 ]
             },
@@ -4023,6 +4053,48 @@ def main() -> None:
         json.dumps(bio_blockstate, indent=2) + "\n",
     )
 
+    # Slice 80 (0.2.80): the Firework Box. `BlockFireworkBox` is `ActuallyBlocks.defaultPickProps()`
+    # (stone copy: hardness 1.5, resistance 10, stone sound, requiresCorrectToolForDrops, pickaxe)
+    # with `VoxelShapes.FIREWORKS_BOX_SHAPE` and a block entity, so it is the beacon template with
+    # the 16-box subset declared and `shapes_from_block_entity` (the block entity publishes the
+    # exact 22-box union). Its loot table drops only the block (plain `AABlockItem`, no energy
+    # component), and its craft (`GFG/SAS/CCC`) resolves from ids this package ships or vanilla
+    # has, with the `c:gunpowders` convention tag declared below like `c:obsidians`.
+    for source, target in (
+        (f"assets/actuallyadditions/blockstates/{FIREWORK_BOX}.json", assets / f"blockstates/{FIREWORK_BOX}.json"),
+        (f"assets/actuallyadditions/items/{FIREWORK_BOX}.json", assets / f"items/{FIREWORK_BOX}.json"),
+        (f"assets/actuallyadditions/models/block/{FIREWORK_BOX}.json", assets / f"models/block/{FIREWORK_BOX}.json"),
+        (f"assets/actuallyadditions/models/item/{FIREWORK_BOX}.json", assets / f"models/item/{FIREWORK_BOX}.json"),
+        ("assets/actuallyadditions/textures/block/firework_box_side.png", assets / "textures/block/firework_box_side.png"),
+        ("assets/actuallyadditions/textures/block/firework_box_top.png", assets / "textures/block/firework_box_top.png"),
+        (f"data/actuallyadditions/loot_table/blocks/{FIREWORK_BOX}.json", data / f"loot_table/blocks/{FIREWORK_BOX}.json"),
+        (f"data/actuallyadditions/recipe/{FIREWORK_BOX}.json", data / f"recipe/{FIREWORK_BOX}.json"),
+    ):
+        copy(CARRY / source, target)
+    shape = [[edge / 16 for edge in box] for box in FIREWORK_DECL_SHAPE_PX]
+    write(
+        data / f"horizon/block/{FIREWORK_BOX}.json",
+        json.dumps(
+            {
+                "template": "minecraft:beacon",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:stone",
+                    "occludes": False,
+                },
+                "shapes": {"default": shape},
+                "collision_shapes": {"default": shape},
+                "shapes_from_block_entity": True,
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+
     # Slice 69 (0.2.69): the Energy Laser Relay network. The three energy tiers share one
     # block class and one model/texture; the raw carry guessed `minecraft:carved_pumpkin`
     # (horizontal facing only), so each declaration is the end rod template (six facings,
@@ -4134,6 +4206,12 @@ def main() -> None:
         OUT / "data/c/tags/item/obsidians.json",
         json.dumps({"values": ["minecraft:obsidian", "minecraft:crying_obsidian"]}, indent=2) + "\n",
     )
+    # Slice 80 (0.2.80): the Firework Box's recipe keys on `#c:gunpowders`; NeoForge's generated
+    # list is gunpowder, and 26.3 ships no `c:` namespace files, so the package declares it.
+    write(
+        OUT / "data/c/tags/item/gunpowders.json",
+        json.dumps({"values": ["minecraft:gunpowder"]}, indent=2) + "\n",
+    )
     write(
         OUT / "data/c/tags/item/storage_blocks/redstone.json",
         json.dumps({"values": ["minecraft:redstone_block"]}, indent=2) + "\n",
@@ -4176,6 +4254,7 @@ def main() -> None:
             f"actuallyadditions:{HEAT_COLLECTOR}",
             f"actuallyadditions:{LEAF_GENERATOR}",
             f"actuallyadditions:{BIO_REACTOR}",
+            f"actuallyadditions:{FIREWORK_BOX}",
         ]
     )
     write(tab_path, json.dumps(tab, indent=2) + "\n")

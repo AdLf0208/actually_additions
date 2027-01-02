@@ -1758,6 +1758,44 @@ def main() -> int:
         ],
     )
 
+    # Slice 80 (0.2.80): the Firework Box, `GFG/SAS/CCC` (G = `#c:gunpowders` as gunpowder in
+    # the two top corners, F = `minecraft:firework_rocket` top centre, S = `#c:rods/wooden` as
+    # sticks in the two side middles, A = `actuallyadditions:iron_casing` centre, C =
+    # `actuallyadditions:enori_crystal` in the whole bottom row). All shipped, so it unlocks
+    # and crafts; the control puts a stick in one gunpowder cell.
+    firework_unlock = run("command", "recipe give @s actuallyadditions:firework_box")
+    say(f"  recipe give actuallyadditions:firework_box -> {json.dumps(firework_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(firework_unlock.get("chat", [])):
+        failures.append("actuallyadditions:firework_box is not in the recipe book")
+    craft(
+        "firework box ( G F G / S A S / C C C )",
+        [("minecraft:gunpowder", 2), ("minecraft:firework_rocket", 1),
+         ("minecraft:stick", 2), ("actuallyadditions:iron_casing", 1),
+         ("actuallyadditions:enori_crystal", 3)],
+        [
+            ("minecraft:gunpowder", [GRID["tl"], GRID["tr"]]),
+            ("minecraft:firework_rocket", [GRID["tm"]]),
+            ("minecraft:stick", [GRID["ml"], GRID["mr"]]),
+            ("actuallyadditions:iron_casing", [GRID["mm"]]),
+            ("actuallyadditions:enori_crystal", [GRID["bl"], GRID["bm"], GRID["br"]]),
+        ],
+        {"minecraft:gunpowder": 0, "minecraft:firework_rocket": 0, "minecraft:stick": 0,
+         "actuallyadditions:iron_casing": 0, "actuallyadditions:enori_crystal": 0,
+         "actuallyadditions:firework_box": 1},
+        result_item="actuallyadditions:firework_box",
+    )
+    empty_control(
+        "control: a stick where a gunpowder goes in the firework box grid",
+        [("minecraft:stick", 3), ("minecraft:firework_rocket", 1),
+         ("actuallyadditions:iron_casing", 1), ("actuallyadditions:enori_crystal", 3)],
+        [
+            ("minecraft:stick", [GRID["tl"], GRID["tr"], GRID["ml"], GRID["mr"]]),
+            ("minecraft:firework_rocket", [GRID["tm"]]),
+            ("actuallyadditions:iron_casing", [GRID["mm"]]),
+            ("actuallyadditions:enori_crystal", [GRID["bl"], GRID["bm"], GRID["br"]]),
+        ],
+    )
+
     # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
     # control runs first (its own setup clears the inventory); the seeds craft is
     # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
@@ -1824,7 +1862,10 @@ def main() -> int:
           "leaf (#minecraft:leaves) and one Advanced Coil (all consumed; a stick in the leaf "
           "cell stays empty); and the Bio Reactor crafts from six Empowered Enori Crystals, "
           "two Iron Casings and one oak sapling (#minecraft:saplings) (all consumed; a stick "
-          "in the sapling cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
+          "in the sapling cell stays empty); and the Firework Box crafts from two gunpowder "
+          "(#c:gunpowders), one firework rocket, two sticks (#c:rods/wooden), one Iron Casing "
+          "and three Enori Crystals (all consumed; a stick in a gunpowder cell stays empty); "
+          "and the Empowerer chain: the Advanced Coil crafts from eight "
           "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
           "and the three machines whose recipes named the chain items craft - the Canola "
           "Press from six cobblestone, one enori crystal, one canola and one Advanced Coil, "

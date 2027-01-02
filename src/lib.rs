@@ -49,6 +49,7 @@ pub mod empowerer;
 pub mod energyface;
 pub mod farmer;
 pub mod feeder;
+pub mod firework;
 pub mod fluid;
 pub mod heat;
 pub mod iteminterface;
@@ -204,6 +205,10 @@ impl Hooks for Mod {
         // (nothing in / 800 a call out) burning distinct fuel types for (amount * 2)^2 FE/t over
         // 200 - (int) 1.8^amount ticks while unpowered, sharing to all six sides.
         bio::declare(registrar);
+        // Slice 80 (0.2.80): the Firework Box — a 20,000 FE buffer (200 in / nothing out) and a
+        // 100-tick timer that spawns a generated firework rocket above it for 500 FE while
+        // unpowered, or once per rising redstone edge in pulse mode, with the jar's 22-box shape.
+        firework::declare(registrar);
     }
 
     /// The components this package registers before content loads: the battery's

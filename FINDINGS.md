@@ -353,3 +353,27 @@ blockstate/model/textures/loot/recipe):
 The brief's "4 empowered_enori_crystal" is a misreading: the jar's `EIE/ESE/EIE` pattern has six `E`
 cells (corners plus the middle of the left and right columns). The port follows the artefact and
 crafts from six.
+
+## Firework Box (`actuallyadditions:firework_box`, slice 80 / 0.2.80)
+
+Read from the artefact at `cd9d9c63` (`TileEntityFireworkBox.java`, `BlockFireworkBox.java`,
+`TileEntityBase`, `BlockContainerBase.updateRedstoneState`/`tryToggleRedstone`,
+`ActuallyBlocks.FIREWORK_BOX`, `VoxelShapes.FIREWORKS_BOX_SHAPE`, `DyeColor`, `Fireworks`,
+the jar's blockstate/model/textures/loot/recipe):
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockFireworkBox extends BlockContainerBase` | `ActuallyBlocks.defaultPickProps()`: stone copy, hardness 1.5, resistance 10, **stone** sound, requiresCorrectToolForDrops, pickaxe; blockstate is one `""` variant (no facing, no `lit`); model is the Blockbench frame with textures `firework_box_side.png`, `firework_box_top.png` (plus the shared `base_texture`); shape is `VoxelShapes.FIREWORKS_BOX_SHAPE`, 22 `Block.box` entries covering 3,152 unit voxels (12 frame edges, the inner cube `1..15, 0..15, 1..15`, 9 top dots) |
+| block entity | `TileEntityFireworkBox extends TileEntityBase implements IEnergyDisplay, INumberReactor, MenuProvider` | no slots, no tank, no sharing (`ISharingEnergyProvider` not implemented) |
+| energy | `CustomEnergyStorage(20000, 200, 0)` | 20,000 FE capacity, takes 200 FE a call in, gives none out (`getEnergyStorage(facing)` returns it on every face) |
+| timer | `USE_PER_SHOT = 500`; `timeUntilNextFirework` (int, sync-only upstream) | `serverTick`: while `!isRedstonePowered && !isPulseMode`: if `timeUntilNextFirework > 0` it decrements and on reaching `<= 0` calls `doWork()`; else (timer 0) it sets `timeUntilNextFirework = 100` — so a timer 0 loads 100 without firing and the 100th decrement fires (shots 101 ticks apart); a redstone signal freezes it |
+| doWork | `if (storage.getEnergyStored() >= USE_PER_SHOT) { spawnFireworks(level, x, y, z); storage.extractEnergyInternal(500, false); }` | spawns first, then extracts 500 FE; under 500 FE nothing happens |
+| spawn | `spawnFireworks`: `newX = x + getRandomAoe()`, `newZ = z + getRandomAoe()`, `if (world.hasChunkAt(BlockPos.containing(newX, y, newZ))) new FireworkRocketEntity(world, newX, y + 1, newZ, firework)` | `getRandomAoe`: `areaOfEffect <= 0` → 0.5, else `Mth.nextDouble(random, 0, area*2) - area`; `areaOfEffect = 2` → x/z offset uniform in `[-2, 2)`, spawned at `y + 1` |
+| firework item | `makeFirework`: `getRandomWithPlay(chargeAmount)` explosions, `new Fireworks(1, explosions)` | `getRandomWithPlay(v) = clamp(Mth.nextInt(random, v - intValuePlay, v + intValuePlay), 1, 6)` (inclusive; defaults chargeAmount 2, intValuePlay 2 → 1..4 explosions); **flight duration is hard-coded 1** while the GUI field `flightTime` (default 2) is stored/synced but never read (upstream defect recorded in notes) |
+| charge | `makeFireworkCharge`: trail/flicker rolls, dye colours, weighted shape | `nextFloat() <= trailOrFlickerChance (0.65)` then `nextFloat() <= flickerChance (0.25)` → flicker else trail; `getRandomWithPlay(colorAmount=3)` = 1..5 colours, each `DyeColor.values()[nextInt(16)].getFireworkColor()`; shape `FireworkExplosion.Shape.byId((byte) getRandomType())`, weights `(int)(typeChance*100)` over `typeChance0..4` default `[1,0,0,0,0]` → `small_ball` (one `nextInt(100)` draw) |
+| rocket NBT | `new FireworkRocketEntity(level, x, y, z, stack)` | entity random: velocity `gaussian*0.001`, `0.05`, `gaussian*0.001`; lifetime `10 * (1 + flightDuration) + nextInt(6) + nextInt(7)` = 20..31 for flight 1; the item carries `minecraft:fireworks` (`flight_duration` byte 1, `explosions` list with `shape`, `colors`, optional `has_trail`/`has_twinkle`) |
+| pulse mode | `isRedstoneToggle() = true`; `activateOnPulse() = doWork()`; `BlockFireworkBox.useWithoutItem`: `tryToggleRedstone` then `openGui` | a click with the redstone configurator (`minecraft:redstone_torch` default) flips `isPulseMode`; `BlockContainerBase.updateRedstoneState` calls `activateOnPulse` on a rising neighbour edge when `respondsToPulses()`; in pulse mode the timer never runs; `IsPulseMode` is saved when true |
+| comparator | none | `TileEntityFireworkBox` does not override `getComparatorStrength` (base default 0) |
+| break carry | `AABlockItem` plain, loot drops self only | no energy component, no state carried on the broken item |
+| own craft | `GFG/SAS/CCC`: `G` = `#c:gunpowders` (2), `F` = `minecraft:firework_rocket` (1), `S` = `#c:rods/wooden` (2), `A` = `actuallyadditions:iron_casing` (1), `C` = `actuallyadditions:enori_crystal` (3) | `data/.../recipe/firework_box.json`; all keys ship or are vanilla, so it crafts in a vanilla table; the `c:gunpowders` convention tag is declared (gunpowder) |
+| GUI | `ContainerFireworkBox` (no slots) + `GuiFireworkBox` sliders sending `INumberReactor` ids 0..11 for Play/ChargeAmount/FlightTime/chances/ColorAmount/Area | `blocked(no-single-player-mod-screen)`; the port keeps the artefact's defaults as constants |

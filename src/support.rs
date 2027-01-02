@@ -2146,6 +2146,9 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
             // The Bio Reactor shares its FE to all six neighbours (upstream's
             // `ISharingEnergyProvider`).
             crate::bio::share_energy(host, level, generator);
+        } else if kind.as_deref() == Some(crate::firework::FIREWORK) {
+            // The Firework Box publishes its exact 22-box shape once (0.2.80).
+            crate::firework::publish_shape(host, level, generator);
         }
     }
     if !later.is_empty() {
@@ -2169,6 +2172,7 @@ fn push_machine_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]
             && kind.as_deref() != Some(RECONSTRUCTOR)
             && kind.as_deref() != Some(POWERED_FURNACE)
             && kind.as_deref() != Some(crate::charger::ENERGIZER)
+            && kind.as_deref() != Some(crate::firework::FIREWORK)
             && !kind
                 .as_deref()
                 .is_some_and(crate::laserrelay::is_energy_relay)
@@ -2967,6 +2971,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::heat::HEAT
         && kind != crate::leaf::LEAF
         && kind != crate::bio::BIO
+        && kind != crate::firework::FIREWORK
         && !crate::laserrelay::is_relay(&kind)
     {
         return NO_MACHINE.to_owned();
@@ -3281,6 +3286,10 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     if kind == crate::bio::BIO {
         return crate::bio::line(host, level, pos, t);
     }
+    if kind == crate::firework::FIREWORK {
+        let state = crate::firework::read_firework(&saved);
+        return crate::firework::line(pos, &state, level.has_neighbor_signal(&*host, pos), t);
+    }
     if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
     {
         let breaker = kind == crate::phantomworker::PHANTOM_BREAKER;
@@ -3495,6 +3504,8 @@ pub(crate) fn run_command(host: &mut dyn ServerHost, event: &mut RunModCommandEv
                 crate::shock::shape_line(host, *pos)
             } else if kind.as_deref() == Some(crate::heat::HEAT) {
                 crate::heat::shape_line(host, *pos)
+            } else if kind.as_deref() == Some(crate::firework::FIREWORK) {
+                crate::firework::shape_line(host, *pos)
             } else {
                 crate::laserrelay::shape_line(host, *pos)
             };
@@ -3533,6 +3544,7 @@ fn charge_block(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) -> String
         && kind != crate::charger::ENERGIZER
         && kind != crate::batterybox::BATTERY_BOX
         && kind != crate::shock::SHOCK
+        && kind != crate::firework::FIREWORK
         && !crate::laserrelay::is_energy_relay(&kind)
     {
         return format!("{kind} at {},{},{} takes no charge", pos[0], pos[1], pos[2]);
