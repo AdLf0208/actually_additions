@@ -102,6 +102,7 @@
     "actuallyadditions:laser_upgrade_range",
     "actuallyadditions:shock_suppressor",
     "actuallyadditions:heat_collector",
-    "actuallyadditions:leaf_generator"
+    "actuallyadditions:leaf_generator",
+    "actuallyadditions:bio_reactor"
   ]
 }

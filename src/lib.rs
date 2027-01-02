@@ -37,6 +37,7 @@ use mod_api::{
 
 pub mod barrel;
 pub mod batterybox;
+pub mod bio;
 pub mod breakerplacer;
 pub mod charger;
 pub mod coffee;
@@ -199,6 +200,10 @@ impl Hooks for Mod {
         // out) harvesting one leaf in its 7x7x7 cube every sixth tick for 300 FE while unpowered
         // and sharing to all six sides.
         leaf::declare(registrar);
+        // Slice 79 (0.2.79): the Bio Reactor — eight organic-fuel slots and a 200,000 FE buffer
+        // (nothing in / 800 a call out) burning distinct fuel types for (amount * 2)^2 FE/t over
+        // 200 - (int) 1.8^amount ticks while unpowered, sharing to all six sides.
+        bio::declare(registrar);
     }
 
     /// The components this package registers before content loads: the battery's

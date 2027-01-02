@@ -392,6 +392,12 @@ HEAT_DECL_SHAPE_PX = (
 # (`CIC/ELE/CAC`: 4 enori_crystal, 1 iron_casing, 2 empowered_restonia_crystal_block,
 # 1 `#minecraft:leaves`, 1 advanced_coil) resolves from ids this package ships.
 LEAF_GENERATOR = "leaf_generator"
+# Slice 79 (0.2.79): the Bio Reactor (`BlockBioReactor`, `TileEntityBioReactor`): a
+# horizontal-facing block entity with eight slots and a 200,000 FE buffer (nothing in, 800 a
+# call out), burning distinct organic fuel types for (amount * 2)^2 FE/t over
+# 200 - (int) 1.8^amount ticks. Its craft (`EIE/ESE/EIE`: 6 empowered_enori_crystal,
+# 2 iron_casing, 1 `#minecraft:saplings`) resolves from ids this package ships.
+BIO_REACTOR = "bio_reactor"
 # Slice 69 (0.2.69): the Energy Laser Relay network. `BlockLaserRelay` is one class for the
 # three energy tiers (`defaultPickProps()`: stone copy 1.5/10, stone sound, pickaxe) with the
 # `VoxelShapes.LaserRelayShapes` union and a block entity; the tiers differ only in their
@@ -2202,6 +2208,7 @@ def main() -> None:
                         SHOCK_SUPPRESSOR,
                         HEAT_COLLECTOR,
                         LEAF_GENERATOR,
+                        BIO_REACTOR,
                     )
                 ]
             },
@@ -3968,6 +3975,54 @@ def main() -> None:
         json.dumps(leaf_blockstate, indent=2) + "\n",
     )
 
+    # Slice 79 (0.2.79): the Bio Reactor. `BlockBioReactor` is
+    # `defaultPickProps(2.0F, 10.0F).sound(SoundType.METAL)` (stone copy: hardness 2.0,
+    # resistance 10, metal sound, requiresCorrectToolForDrops, pickaxe), so it is declared on
+    # the furnace template with the jar's blockstate patched to bind both `lit` values per
+    # facing. Its loot table drops only the block (upstream's `dropSelf`, no energy component
+    # and no `dropKeepEnergy`), so nothing is stripped. Its craft (`EIE/ESE/EIE`) resolves from
+    # ids this package ships (`#minecraft:saplings` is vanilla).
+    for source, target in (
+        (f"assets/actuallyadditions/blockstates/{BIO_REACTOR}.json", assets / f"blockstates/{BIO_REACTOR}.json"),
+        (f"assets/actuallyadditions/items/{BIO_REACTOR}.json", assets / f"items/{BIO_REACTOR}.json"),
+        (f"assets/actuallyadditions/models/block/{BIO_REACTOR}.json", assets / f"models/block/{BIO_REACTOR}.json"),
+        (f"assets/actuallyadditions/models/item/{BIO_REACTOR}.json", assets / f"models/item/{BIO_REACTOR}.json"),
+        ("assets/actuallyadditions/textures/block/bioreactor_front.png", assets / "textures/block/bioreactor_front.png"),
+        ("assets/actuallyadditions/textures/block/bioreactor_side.png", assets / "textures/block/bioreactor_side.png"),
+        ("assets/actuallyadditions/textures/block/bioreactor_top_animation.png", assets / "textures/block/bioreactor_top_animation.png"),
+        ("assets/actuallyadditions/textures/block/bioreactor_top_animation.png.mcmeta", assets / "textures/block/bioreactor_top_animation.png.mcmeta"),
+        (f"data/actuallyadditions/recipe/{BIO_REACTOR}.json", data / f"recipe/{BIO_REACTOR}.json"),
+        (f"data/actuallyadditions/loot_table/blocks/{BIO_REACTOR}.json", data / f"loot_table/blocks/{BIO_REACTOR}.json"),
+    ):
+        copy(CARRY / source, target)
+    write(
+        data / f"horizon/block/{BIO_REACTOR}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 2.0,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": True,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    bio_blockstate = json.loads((assets / f"blockstates/{BIO_REACTOR}.json").read_text())
+    bio_variants = bio_blockstate["variants"]
+    for facing, model in list(bio_variants.items()):
+        bio_variants[f"{facing},lit=false"] = model
+        bio_variants[f"{facing},lit=true"] = model
+        del bio_variants[facing]
+    write(
+        assets / f"blockstates/{BIO_REACTOR}.json",
+        json.dumps(bio_blockstate, indent=2) + "\n",
+    )
+
     # Slice 69 (0.2.69): the Energy Laser Relay network. The three energy tiers share one
     # block class and one model/texture; the raw carry guessed `minecraft:carved_pumpkin`
     # (horizontal facing only), so each declaration is the end rod template (six facings,
@@ -4120,6 +4175,7 @@ def main() -> None:
             f"actuallyadditions:{SHOCK_SUPPRESSOR}",
             f"actuallyadditions:{HEAT_COLLECTOR}",
             f"actuallyadditions:{LEAF_GENERATOR}",
+            f"actuallyadditions:{BIO_REACTOR}",
         ]
     )
     write(tab_path, json.dumps(tab, indent=2) + "\n")

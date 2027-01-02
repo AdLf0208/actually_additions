@@ -522,6 +522,7 @@ pub enum ComparatorMachine {
     FluidCollector,
     FluidPlacer,
     BatteryBox,
+    BioReactor,
 }
 
 impl ComparatorMachine {
@@ -536,6 +537,7 @@ impl ComparatorMachine {
             "actuallyadditions:fluid_collector" => Some(Self::FluidCollector),
             "actuallyadditions:fluid_placer" => Some(Self::FluidPlacer),
             "actuallyadditions:battery_box" => Some(Self::BatteryBox),
+            "actuallyadditions:bio_reactor" => Some(Self::BioReactor),
             _ => None,
         }
     }
@@ -557,6 +559,7 @@ pub fn analog_strength(machine: ComparatorMachine, energy: i32) -> i32 {
             comparator_strength(energy, FLUID_TANK_CAPACITY_MB)
         }
         ComparatorMachine::BatteryBox => comparator_strength(energy, BATTERY_BOX_CAPACITY),
+        ComparatorMachine::BioReactor => comparator_strength(energy, BIO_CAPACITY),
     }
 }
 
@@ -11148,5 +11151,306 @@ mod leaf_tests {
         assert_eq!(restored_leaf_energy(1_800), 1_800);
         assert_eq!(restored_leaf_energy(35_000), 35_000);
         assert_eq!(restored_leaf_energy(40_000), 35_000);
+    }
+}
+
+// Slice 79 (0.2.79): the Bio Reactor (`TileEntityBioReactor`, cd9d9c63)
+
+/// The Bio Reactor's block buffer: upstream `new CustomEnergyStorage(200000, 0, 800)`.
+pub const BIO_CAPACITY: i32 = 200_000;
+/// What one insert into the Bio Reactor's buffer may take (`CustomEnergyStorage`'s max receive).
+pub const BIO_MAX_INSERT: i32 = 0;
+/// What one extract from the Bio Reactor's buffer may give (`CustomEnergyStorage`'s max extract).
+pub const BIO_MAX_EXTRACT: i32 = 800;
+/// `TileEntityBioReactor`'s eight slots (`super(..., 8)`).
+pub const BIO_SLOTS: usize = 8;
+/// The `200` in `maxBurnTime = 200 - (int) Math.pow(1.8, amount)`.
+pub const BIO_BURN_BASE: i32 = 200;
+
+/// The Bio Reactor's saved state: the FE buffer, the burn counter and its maximum, and the FE
+/// made per burning tick (`BurnTime`, `MaxBurnTime`, `ProducePerTick` upstream).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BioReactor {
+    pub energy: i32,
+    pub burn: i32,
+    pub burn_max: i32,
+    pub produce: i32,
+}
+
+impl BioReactor {
+    /// The empty Bio Reactor.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether a charge is burning (`burnTime > 0`).
+    #[must_use]
+    pub fn burning(&self) -> bool {
+        self.burn > 0
+    }
+}
+
+/// `(int) Math.pow(amount * 2, 2)`: FE per burning tick for `amount` distinct fuel types
+/// (1 type: 4, 2: 16, 3: 36, ...).
+#[must_use]
+pub fn bio_produce_per_tick(amount: usize) -> i32 {
+    let doubled = i32::try_from(amount).unwrap_or(0).saturating_mul(2);
+    doubled.saturating_mul(doubled)
+}
+
+/// `200 - (int) Math.pow(1.8, amount)`: burn ticks for `amount` distinct fuel types
+/// (1 type: 199, 2: 197, 3: 195, ...).
+#[must_use]
+pub fn bio_max_burn_time(amount: usize) -> i32 {
+    let exponent = i32::try_from(amount).unwrap_or(i32::MAX);
+    BIO_BURN_BASE - 1.8_f64.powi(exponent) as i32
+}
+
+/// Whether a stack is organic fuel: the `minecraft:food` component, or a block item whose block
+/// is bonemealable (upstream: `Food` component or a `SpecialPlantable`/`BonemealableBlock`).
+#[must_use]
+pub fn bio_valid_fuel(food: bool, bonemealable: bool) -> bool {
+    food || bonemealable
+}
+
+/// One server tick of the Bio Reactor, upstream's `serverTick` order: while `burn <= 0`, if
+/// unpowered and below the cap take one item from each occupied slot whose `(item id, valid)`
+/// is a valid organic fuel type not already seen (types compare by item id, in slot order) and
+/// return those slot indices to shrink; with any taken set `produce = (amount * 2)^2` and
+/// `burn = burn_max = 200 - (int) 1.8^amount`, otherwise zero the burn state. While burning,
+/// decrement `burn` and add `produce` FE (clamped to the cap); a redstone signal only gates
+/// refuelling.
+pub fn bio_tick(
+    state: &mut BioReactor,
+    powered: bool,
+    slots: &[Option<(&str, bool)>],
+) -> Vec<usize> {
+    let mut taken = Vec::new();
+    if state.burn <= 0 {
+        let mut types: Vec<&str> = Vec::new();
+        if !powered && state.energy < BIO_CAPACITY {
+            for (index, slot) in slots.iter().enumerate() {
+                let Some((item, valid)) = slot else {
+                    continue;
+                };
+                if *valid && !types.contains(item) {
+                    types.push(*item);
+                    taken.push(index);
+                }
+            }
+        }
+        if types.is_empty() {
+            state.burn = 0;
+            state.burn_max = 0;
+            state.produce = 0;
+        } else {
+            let amount = types.len();
+            state.produce = bio_produce_per_tick(amount);
+            state.burn_max = bio_max_burn_time(amount);
+            state.burn = state.burn_max;
+        }
+    } else {
+        state.burn -= 1;
+        state.energy = (state.energy + state.produce).min(BIO_CAPACITY);
+    }
+    taken
+}
+
+/// How much the Bio Reactor offers each of its six sides per tick (`TileEntityBase.serverTick`
+/// over `ISharingEnergyProvider`: a sixth of the buffer, or the whole buffer under 6).
+#[must_use]
+pub fn bio_share_amount(total: i32) -> i32 {
+    if total <= 0 {
+        return 0;
+    }
+    let share = total / 6;
+    if share > 0 { share } else { total }
+}
+
+#[cfg(test)]
+mod bio_tests {
+    use super::*;
+
+    #[test]
+    fn the_bio_reactor_constants_are_upstreams() {
+        assert_eq!(BIO_CAPACITY, 200_000);
+        assert_eq!(BIO_MAX_INSERT, 0);
+        assert_eq!(BIO_MAX_EXTRACT, 800);
+        assert_eq!(BIO_SLOTS, 8);
+        assert_eq!(BIO_BURN_BASE, 200);
+    }
+
+    #[test]
+    fn the_bio_reactor_burn_formula_matches_the_artefact() {
+        // producePerTick = (int) Math.pow(amount * 2, 2)
+        assert_eq!(bio_produce_per_tick(1), 4);
+        assert_eq!(bio_produce_per_tick(2), 16);
+        assert_eq!(bio_produce_per_tick(3), 36);
+        assert_eq!(bio_produce_per_tick(4), 64);
+        assert_eq!(bio_produce_per_tick(5), 100);
+        assert_eq!(bio_produce_per_tick(6), 144);
+        assert_eq!(bio_produce_per_tick(7), 196);
+        assert_eq!(bio_produce_per_tick(8), 256);
+        // maxBurnTime = 200 - (int) Math.pow(1.8, amount)
+        assert_eq!(bio_max_burn_time(1), 199);
+        assert_eq!(bio_max_burn_time(2), 197);
+        assert_eq!(bio_max_burn_time(3), 195);
+        assert_eq!(bio_max_burn_time(4), 190);
+        assert_eq!(bio_max_burn_time(5), 182);
+        assert_eq!(bio_max_burn_time(6), 166);
+        assert_eq!(bio_max_burn_time(7), 139);
+        assert_eq!(bio_max_burn_time(8), 90);
+    }
+
+    #[test]
+    fn bio_fuel_is_food_or_a_bonemealable_block() {
+        assert!(bio_valid_fuel(true, false), "a food item");
+        assert!(bio_valid_fuel(false, true), "a bonemealable block item");
+        assert!(bio_valid_fuel(true, true));
+        assert!(!bio_valid_fuel(false, false), "neither");
+    }
+
+    #[test]
+    fn the_bio_reactor_takes_one_of_each_distinct_fuel_type_in_slot_order() {
+        let mut state = BioReactor::default();
+        let slots = [
+            Some(("minecraft:bread", true)),
+            Some(("minecraft:bread", true)),
+            Some(("minecraft:carrot", true)),
+            Some(("minecraft:stone", false)),
+            Some(("minecraft:apple", true)),
+            None,
+            Some(("minecraft:oak_sapling", true)),
+            Some(("minecraft:apple", true)),
+        ];
+        let taken = bio_tick(&mut state, false, &slots);
+        assert_eq!(
+            taken,
+            vec![0, 2, 4, 6],
+            "one from each distinct valid type, in slot order: the second bread, the stone and \
+             the second apple are skipped"
+        );
+        assert_eq!(state.produce, 64, "4 types: (4 * 2)^2");
+        assert_eq!(state.burn_max, 190, "4 types: 200 - (int) 1.8^4");
+        assert_eq!(state.burn, 190);
+        assert_eq!(
+            state.energy, 0,
+            "the ignition tick sets the burn without producing"
+        );
+        // While burning it takes nothing more and produces its rate.
+        let taken = bio_tick(&mut state, false, &slots);
+        assert!(taken.is_empty());
+        assert_eq!(state.burn, 189);
+        assert_eq!(state.energy, 64);
+    }
+
+    #[test]
+    fn three_distinct_types_make_36_fe_per_tick_for_195_ticks() {
+        let mut state = BioReactor::default();
+        let slots = [
+            Some(("minecraft:bread", true)),
+            Some(("minecraft:carrot", true)),
+            Some(("minecraft:apple", true)),
+        ];
+        let taken = bio_tick(&mut state, false, &slots);
+        assert_eq!(taken, vec![0, 1, 2]);
+        assert_eq!(state.produce, 36);
+        assert_eq!(state.burn_max, 195);
+        assert_eq!(state.burn, 195);
+    }
+
+    #[test]
+    fn a_powered_or_full_bio_reactor_takes_no_fuel_and_zeroes_its_state() {
+        let slots = [
+            Some(("minecraft:bread", true)),
+            Some(("minecraft:carrot", true)),
+        ];
+        let mut powered = BioReactor {
+            energy: 100,
+            burn: 0,
+            burn_max: 195,
+            produce: 36,
+        };
+        let taken = bio_tick(&mut powered, true, &slots);
+        assert!(taken.is_empty(), "a powered reactor takes no fuel");
+        assert_eq!(
+            powered,
+            BioReactor {
+                energy: 100,
+                burn: 0,
+                burn_max: 0,
+                produce: 0,
+            },
+            "an idle powered reactor zeroes its burn state and keeps its buffer"
+        );
+        let mut full = BioReactor {
+            energy: BIO_CAPACITY,
+            burn: 0,
+            burn_max: 0,
+            produce: 0,
+        };
+        let taken = bio_tick(&mut full, false, &slots);
+        assert!(taken.is_empty(), "a full buffer takes no fuel");
+        assert_eq!(full.energy, BIO_CAPACITY);
+        let mut empty = BioReactor {
+            energy: 0,
+            burn: 0,
+            burn_max: 195,
+            produce: 36,
+        };
+        let taken = bio_tick(&mut empty, false, &[None, Some(("minecraft:stone", false))]);
+        assert!(taken.is_empty());
+        assert_eq!(
+            empty,
+            BioReactor::default(),
+            "no valid fuel zeroes the burn state"
+        );
+        // A burning reactor still burns under redstone (the signal only gates refuelling).
+        let mut burning = BioReactor {
+            energy: 0,
+            burn: 2,
+            burn_max: 195,
+            produce: 36,
+        };
+        let taken = bio_tick(&mut burning, true, &slots);
+        assert!(taken.is_empty());
+        assert_eq!(burning.burn, 1);
+        assert_eq!(burning.energy, 36);
+    }
+
+    #[test]
+    fn the_bio_reactor_burns_down_and_adds_produce_per_tick_up_to_the_cap() {
+        let mut state = BioReactor {
+            energy: 0,
+            burn: 195,
+            burn_max: 195,
+            produce: 36,
+        };
+        for _ in 0..195 {
+            assert!(bio_tick(&mut state, false, &[]).is_empty());
+        }
+        assert_eq!(state.burn, 0);
+        assert_eq!(state.energy, 7_020, "3 types: 36 FE/t for 195 ticks");
+        let mut full = BioReactor {
+            energy: 199_980,
+            burn: 10,
+            burn_max: 10,
+            produce: 36,
+        };
+        bio_tick(&mut full, false, &[]);
+        assert_eq!(full.energy, BIO_CAPACITY, "the buffer clamps at 200,000 FE");
+        assert_eq!(full.burn, 9);
+    }
+
+    #[test]
+    fn the_bio_reactor_shares_a_sixth_or_the_whole_under_six() {
+        assert_eq!(bio_share_amount(0), 0);
+        assert_eq!(bio_share_amount(-40), 0);
+        assert_eq!(bio_share_amount(5), 5, "under 6: the whole buffer");
+        assert_eq!(bio_share_amount(6), 1);
+        assert_eq!(bio_share_amount(36), 6);
+        assert_eq!(bio_share_amount(360), 60);
+        assert_eq!(bio_share_amount(200_000), 33_333);
     }
 }

@@ -327,3 +327,29 @@ blockstate/model/textures/loot/recipe/advancement):
 | comparator | none | `TileEntityLeafGenerator` does not override `getComparatorStrength` (base default 0) |
 | break carry | `AABlockItem.BlockEntityEnergyItem` + `dropKeepEnergy(LEAF_GENERATOR)`: loot copies the `actuallyadditions:energy` component | the port strips the unregistered component from the carried loot table and carries the saved compound (`energy` only) as vanilla `minecraft:block_entity_data` through `block_drops`, clamped on placement by the item Part |
 | own craft | `CIC/ELE/CAC`: `C` = `actuallyadditions:enori_crystal` (4), `I` = `actuallyadditions:iron_casing` (1), `E` = `actuallyadditions:empowered_restonia_crystal_block` (2), `L` = `#minecraft:leaves` (1), `A` = `actuallyadditions:advanced_coil` (1) | `data/.../recipe/leaf_generator.json`; all keys ship in this package, so it crafts in a vanilla table; the `craft_leaf_generator` advancement (parent `craft_coal_generator`) is carried too |
+
+## Bio Reactor (`actuallyadditions:bio_reactor`, slice 79 / 0.2.79)
+
+Read from the artefact at `cd9d9c63` (`TileEntityBioReactor.java`, `BlockBioReactor.java`,
+`TileEntityBase.serverTick`, `ISharingEnergyProvider`, `ActuallyBlocks.BIOREACTOR`,
+`DataComponents.FOOD`, `SpecialPlantable`/`BonemealableBlock`, the jar's
+blockstate/model/textures/loot/recipe):
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockBioReactor extends DirectionalBlock.Container` | `ActuallyBlocks.defaultPickProps(2.0F, 10.0F).sound(SoundType.METAL)`: stone copy, hardness 2.0, resistance 10, metal sound, requiresCorrectToolForDrops, pickaxe; `HORIZONTAL_FACING` only (no `lit` state, no shape override — the commented-out `getShape` is not live); blockstate binds four horizontal facings to one model; textures `bioreactor_front.png`, `bioreactor_side.png`, the animated `bioreactor_top_animation.png` + `.mcmeta` and the shared `base_texture*` frames |
+| block entity | `TileEntityBioReactor extends TileEntityInventoryBase implements MenuProvider, ISharingEnergyProvider` | `super(ActuallyBlocks.BIOREACTOR.getTileEntityType(), pos, state, 8)` — eight slots |
+| slots | 0..7; `getAcceptor` takes any slot whose stack is `isValidItem`; `getRemover` answers `!automation` (manual only) | `:150-157` |
+| fuel rule | `isValidItem(stack)`: non-empty and (`stack.has(DataComponents.FOOD)` or a `BlockItem` whose block is `SpecialPlantable` or `BonemealableBlock`) | `:58-72`. NeoForge's `SpecialPlantable` has no equivalent at this pin (no vanilla block implements it), so the port's block half is `BlockStates::is_bonemealable` (wheat, oak saplings and grass yes; stone no) |
+| energy | `CustomEnergyStorage(200000, 0, 800)` | 200,000 FE capacity, takes nothing in, gives 800 FE a call out (`getEnergyStorage(facing)` returns it on every face) |
+| refuel | while `burnTime <= 0`: if `!isRedstonePowered && energy < 200000`, walks slots 0..7 and takes one item from each occupied slot whose item is valid and whose `Item` is not already in `types` (types compare by `Item`, in slot order), shrinking that slot by one (`StackUtil.shrink`, no container remainder); then if any types were taken sets `producePerTick = (int) Math.pow(amount * 2, 2)`, `maxBurnTime = 200 - (int) Math.pow(1.8, amount)` and `burnTime = maxBurnTime`, else zeroes all three | `:84-116`; 1 type: 4 FE/t for 199 ticks; 2: 16 FE/t for 197; 3: 36 FE/t for 195; 8: 256 FE/t for 90. The ignition tick sets the burn without producing; the next `maxBurnTime` ticks each decrement and produce |
+| burn | while `burnTime > 0`: `burnTime--`, `storage.receiveEnergyInternal(producePerTick, false)` (clamped at 200,000) | `:117-120`; a redstone signal does not stop an active burn, it only gates refuelling |
+| sharing | `ISharingEnergyProvider`: `getEnergyToSplitShare() = storage.getEnergyStored()`, `doesShareEnergy() = true`, `getEnergyShareSides() = Direction.values()`, `canShareTo = true` | in `TileEntityBase.serverTick` before the subclass tick: `amount = total / 6`, or `total` when that is 0; each neighbour block entity receives `doEnergyInteraction(..., amount)` (extract capped by the 800 FE a call, insert into the neighbour's handler on the opposite face) |
+| comparator | `floor(energy / 200000 * 15)` | `:185-188`; the port publishes it through the pin's `has_analog_output`/`analog_output` mirror |
+| saved state | `Energy` (storage) plus `BurnTime`, `MaxBurnTime`, `ProducePerTick` in the syncable tag | `:130-147`; the port saves `energy`, `burn`, `burn_max`, `produce` |
+| break carry | `AABlockItem` plain + `LootTableGenerator.dropSelf(BIOREACTOR)` | no energy component, no `dropKeepEnergy`: the broken item drops plain and loses its buffer |
+| own craft | `EIE/ESE/EIE`: `E` = `actuallyadditions:empowered_enori_crystal` (6: the four corners and the two side middles), `I` = `actuallyadditions:iron_casing` (2), `S` = `#minecraft:saplings` (1) | `data/.../recipe/bio_reactor.json`; all keys ship in this package, so it crafts in a vanilla table; there is no `craft_bio_reactor` advancement in the jar |
+
+The brief's "4 empowered_enori_crystal" is a misreading: the jar's `EIE/ESE/EIE` pattern has six `E`
+cells (corners plus the middle of the left and right columns). The port follows the artefact and
+crafts from six.

@@ -860,6 +860,7 @@ pub(crate) fn publish_analog(
         ComparatorMachine::FluidCollector => crate::fluid::read_fluid(saved, false).mb,
         ComparatorMachine::FluidPlacer => crate::fluid::read_fluid(saved, true).mb,
         ComparatorMachine::BatteryBox => int(saved, "energy"),
+        ComparatorMachine::BioReactor => crate::bio::read_bio(saved).energy,
     };
     let strength = analog_strength(machine, energy);
     publish_analog_value(host, level, pos, strength);
@@ -2141,6 +2142,10 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
             // The Leaf Generator shares its FE to all six neighbours (upstream's
             // `ISharingEnergyProvider`).
             crate::leaf::share_energy(host, level, generator);
+        } else if kind.as_deref() == Some(crate::bio::BIO) {
+            // The Bio Reactor shares its FE to all six neighbours (upstream's
+            // `ISharingEnergyProvider`).
+            crate::bio::share_energy(host, level, generator);
         }
     }
     if !later.is_empty() {
@@ -2431,7 +2436,7 @@ fn toggle_pulse(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Op
 
 /// Insert as much of the held stack as the input slot takes, and take exactly that from the hand,
 /// in one transaction (a creative player's hand gives without losing any).
-fn insert_from_hand(
+pub(crate) fn insert_from_hand(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
@@ -2961,6 +2966,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::shock::SHOCK
         && kind != crate::heat::HEAT
         && kind != crate::leaf::LEAF
+        && kind != crate::bio::BIO
         && !crate::laserrelay::is_relay(&kind)
     {
         return NO_MACHINE.to_owned();
@@ -3271,6 +3277,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     }
     if kind == crate::leaf::LEAF {
         return crate::leaf::line(host, level, pos, t);
+    }
+    if kind == crate::bio::BIO {
+        return crate::bio::line(host, level, pos, t);
     }
     if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
     {

@@ -1724,6 +1724,40 @@ def main() -> int:
         ],
     )
 
+    # Slice 79 (0.2.79): the Bio Reactor, `EIE/ESE/EIE` (E = `empowered_enori_crystal` in the
+    # four corners and the two side middles, I = `iron_casing` top and bottom, S =
+    # `#minecraft:saplings` as an oak sapling in the centre). All shipped, so it unlocks and
+    # crafts; the control puts a stick in the sapling cell.
+    bio_unlock = run("command", "recipe give @s actuallyadditions:bio_reactor")
+    say(f"  recipe give actuallyadditions:bio_reactor -> {json.dumps(bio_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(bio_unlock.get("chat", [])):
+        failures.append("actuallyadditions:bio_reactor is not in the recipe book")
+    craft(
+        "bio reactor ( E I E / E S E / E I E )",
+        [("actuallyadditions:empowered_enori_crystal", 6), ("actuallyadditions:iron_casing", 2),
+         ("minecraft:oak_sapling", 1)],
+        [
+            ("actuallyadditions:empowered_enori_crystal",
+             [GRID["tl"], GRID["tr"], GRID["ml"], GRID["mr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:iron_casing", [GRID["tm"], GRID["bm"]]),
+            ("minecraft:oak_sapling", [GRID["mm"]]),
+        ],
+        {"actuallyadditions:empowered_enori_crystal": 0, "actuallyadditions:iron_casing": 0,
+         "minecraft:oak_sapling": 0, "actuallyadditions:bio_reactor": 1},
+        result_item="actuallyadditions:bio_reactor",
+    )
+    empty_control(
+        "control: a stick where the sapling goes in the bio reactor grid",
+        [("actuallyadditions:empowered_enori_crystal", 6), ("actuallyadditions:iron_casing", 2),
+         ("minecraft:stick", 1)],
+        [
+            ("actuallyadditions:empowered_enori_crystal",
+             [GRID["tl"], GRID["tr"], GRID["ml"], GRID["mr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:iron_casing", [GRID["tm"], GRID["bm"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+        ],
+    )
+
     # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
     # control runs first (its own setup clears the inventory); the seeds craft is
     # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
@@ -1788,7 +1822,9 @@ def main() -> int:
           "consumed; a stick in the enori cell stays empty); and the Leaf Generator crafts from "
           "four Enori Crystals, one Iron Casing, two Empowered Restonia Crystal Blocks, one oak "
           "leaf (#minecraft:leaves) and one Advanced Coil (all consumed; a stick in the leaf "
-          "cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
+          "cell stays empty); and the Bio Reactor crafts from six Empowered Enori Crystals, "
+          "two Iron Casings and one oak sapling (#minecraft:saplings) (all consumed; a stick "
+          "in the sapling cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
           "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
           "and the three machines whose recipes named the chain items craft - the Canola "
           "Press from six cobblestone, one enori crystal, one canola and one Advanced Coil, "

@@ -49,6 +49,7 @@
     "actuallyadditions:laser_relay_fluids",
     "actuallyadditions:shock_suppressor",
     "actuallyadditions:heat_collector",
-    "actuallyadditions:leaf_generator"
+    "actuallyadditions:leaf_generator",
+    "actuallyadditions:bio_reactor"
   ]
 }

@@ -15630,8 +15630,202 @@ Visual: screenshots read-open 29 frame(s), sha256 7c7bac977737e3b02d04e05fcf21b3
 
 CI: backend=github (ROUTE_DECISION backend=github kind=full run=53229320947 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; manual gh workflow run with selftest_name=leaf-generator after the prepare push-triggered twin 53229317867 was cancelled by the dispatch concurrency group); single backend: no other backend tried
 
-CF: not-applicable (pre-publish gate run: Cloudflare release validation runs after publish)
+CF: post-publish release validation PASS (`cf-slice.sh validate-release actuallyadditions 0.2.78`; evidence `ports/_shared/cloudflare/evidence/release-validation/actuallyadditions-0.2.78/3b625714-fdd6-46e3-941e-6cd1f383ed86/`; PR #4784 `Update actuallyadditions 0.2.78`, OPEN):
+```
+ROUTE_DECISION backend=cloudflare kind=release_validation_result mod=actuallyadditions version=0.2.78 build=3b625714-fdd6-46e3-941e-6cd1f383ed86 trigger=push_event outcome=success version_id=33fa16ed-9eb8-4923-8e41-b13227a725a5 sha256=3ea50618f2f913848f6638f372b6c23a327f804c21e51322054e021ea62c5e23 size=853397
+BUILD_UUID=3b625714-fdd6-46e3-941e-6cd1f383ed86
+VERSION_ID=33fa16ed-9eb8-4923-8e41-b13227a725a5
+LIVE_VALIDATION=PASS mod=actuallyadditions version=0.2.78 sha256=3ea50618f2f913848f6638f372b6c23a327f804c21e51322054e021ea62c5e23 size_bytes=853397
+EXIT:0
+```
 
 **Changelog (0.2.78):**
 
 **0.2.78 — the Leaf Generator.** The next machine of the jar's generation list ships: a horizontal-facing block entity with a 35,000 FE buffer (nothing in, 450 FE a call out), no slots, a 5-tick cooldown (five idle ticks, so one leaf every sixth tick), 300 FE a leaf and the documented 7x7x7 harvesting cube (the port fixes upstream's raw `pos.offset(-range..=range)` scan, which would be 15x15x15 at the default 7, to `pos +/- area/2` = ±3). While no neighbour signal powers it, every cycle tick it picks one leaf block in the cube (`#minecraft:leaves`), plays the block-break effect, sets it to air and adds 300 FE when the buffer has room for a whole leaf (the cycle tick still resets the counter when the room gate fails); it shares a sixth of its buffer to all six neighbours every tick (capped by the 450 FE extract a call), and a broken one keeps its FE on its item (`minecraft:block_entity_data`, upstream's `dropKeepEnergy`). In game: rig A (six oak leaves, no sink) read `1800/35000 FE` (6 x 300) with `leaves 0` and all six cells air; rig B (a redstone block beside it) froze at `0/35000 FE`, `leaves 3`, `cooldown 0/5` and resumed at `900/35000 FE` once removed; rig C (six leaves + a Crusher above) left the generator at `0/35000 FE` and the Crusher holding the whole `1800/60000 FE`; rig D (five leaves only at offsets ±4, inside the buggy ±7 scan) and rig E (a stone-only box) made 0 FE with every block standing; rig F (a 195-leaf cube) stopped at `34800/35000 FE` with 79 leaves left because 300 FE no longer fits under the cap (unchanged 40 ticks later); rig G mined a 600 FE generator in survival and it came back with `600 FE` when placed again while a fresh one read 0. Its own craft (`CIC/ELE/CAC`: four Enori Crystals, one Iron Casing, two Empowered Restonia Crystal Blocks, one oak leaf and one Advanced Coil) crafts in a vanilla table. Hosted green run 53229320947 (GitHub ubuntu-24.04, focused SELFTEST=leaf-generator): 310 tests, fmt/clippy EXIT:0, package built twice byte-identical 853,397 B sha256 `3ea50618f2f913848f6638f372b6c23a327f804c21e51322054e021ea62c5e23`, CHECK/FITS EXIT:0 (0632bb9 made for, game 26.4.1), default e2e 77 phases PASS EXIT:0, inverted SELFTEST=leaf-generator EXIT:1, SHOT_GATE=PASS with 29 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-53229320947/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.
+## Slice 79 (0.2.79, 2027-01-02) — the Bio Reactor
+
+**Family:** the Bio Reactor (`actuallyadditions:bio_reactor`), the next machine in
+`FINDINGS.md` "The rest of the mod" generation list after the Leaf Generator (Furnace Solar is
+commented out upstream at `cd9d9c63` and not registered in `ActuallyBlocks`): a horizontal-facing
+block entity with eight slots (`TileEntityBioReactor extends TileEntityInventoryBase`,
+`super(..., 8)`) and a 200,000 FE buffer (`CustomEnergyStorage(200000, 0, 800)`: nothing in,
+800 FE a call out), `ISharingEnergyProvider` (all six sides) and comparator
+`floor(FE / 200000 * 15)`. While `burnTime <= 0`, unpowered and below the cap, it takes one item
+from each occupied slot holding a valid organic fuel type (`Food` component, or a `BlockItem` of a
+`SpecialPlantable`/`BonemealableBlock`) not already counted, counts the distinct types `amount`,
+sets `producePerTick = (amount * 2)^2` and `maxBurnTime = 200 - (int) Math.pow(1.8, amount)`
+(1 type: 4 FE/t for 199 ticks; 3 distinct: 36 FE/t for 195 ticks), then burns down adding
+`producePerTick` FE. Its own craft `EIE/ESE/EIE` (6 `empowered_enori_crystal`, 2 `iron_casing`,
+1 `#minecraft:saplings`) crafts in a vanilla table. Pin **0632bb9** + mixins `4b21053b`, launcher
+0.2.182, game 26.4.1 (manifest re-verified, version bumped 0.2.78 -> 0.2.79).
+
+### What changed
+
+- `src/bio.rs` (new): the block entity Part (`block_entity` empty compound, ticks on, eight slots,
+  the pure refuel/burn rule, `share_energy` at `level_tick_post`), the 200,000/0/800
+  `ModEnergyBuffer` capability, the eight-slot `ModContainer` (all faces reach all eight, all
+  eight are automation inputs, none is an automation output — upstream's `getRemover` refuses
+  automation), the `/actuallyadditions info` line
+  `Bio Reactor at x,y,z: N/200000 FE (comparator C, burning B/M, produce P/t, slots s0 | ... | s7, t=…)`,
+  the right-click insert (organic fuel into the first empty/stackable slot; non-fuel refused with
+  an action bar line; the click is claimed) and the comparator hooks
+  (`has_analog_output`/`analog_output` over the tick's mirror).
+- `src/runtime.rs`: `BIO_CAPACITY = 200_000`, `BIO_MAX_INSERT = 0`, `BIO_MAX_EXTRACT = 800`,
+  `BIO_SLOTS = 8`, `BIO_BURN_BASE = 200`, `BioReactor { energy, burn, burn_max, produce }`,
+  `bio_produce_per_tick`, `bio_max_burn_time`, `bio_valid_fuel`, `bio_tick`,
+  `bio_share_amount`; `bio_tests` (7 tests); `ComparatorMachine::BioReactor` (from_block
+  `actuallyadditions:bio_reactor`, `comparator_strength(energy, BIO_CAPACITY)`).
+- `src/lib.rs`: `bio::declare`, `pub mod bio`.
+- `src/support.rs`: `Bio Reactor` in the `info` allowlist and dispatch, the `BIO` arm of the
+  `level_tick_post` push queue (`bio::share_energy`), the `publish_analog` arm for the Bio Reactor,
+  and `insert_from_hand` made `pub(crate)` for the shared click path.
+- `tools/assemble_content.py`: the Bio Reactor's carried blockstate (furnace template, both `lit`
+  values bound per horizontal facing)/items/models/textures (`bioreactor_front.png`,
+  `bioreactor_side.png`, `bioreactor_top_animation.png` + `.mcmeta`)/loot/recipe, its
+  `horizon/block/bio_reactor.json` declaration (furnace template, hardness 2.0, resistance 10,
+  metal sound, `requires_tool: true` as `ofFullCopy(STONE)` sets it), the pickaxe tag and the
+  creative tab. `tools/check_recipe_keys.py`: `42 recipe(s), 83 craftable, 0 blocked, 0 failure(s)`
+  exit 0.
+- `tools/craft_check.py`: the Bio Reactor recipe leg (unlocks, crafts one from six Empowered Enori
+  Crystals, two Iron Casings and one oak sapling, all consumed, grid empty; a stick in the sapling
+  cell stays empty).
+- `tools/e2e.sh`: `bio_reactor_phase` (rig A: bread/carrot/apple 2 each loaded beside a redstone
+  block then freed -> `36 * (195 - burn)` FE invariant, each stack shrunk by one, the window delta
+  `36 * (t2 - t1)`, both charges to 14,040 FE and a wired comparator reading 1; rig B: one bread ->
+  4 FE/t for 199 ticks, 796 FE; rig C: redstone freeze 0 FE with the foods standing, resume once
+  removed; rig D: refused stone click + seeded stone and stick -> 0 FE, nothing taken; rig E:
+  three foods + Crusher above -> reactor 0, Crusher 7,020 FE), the `bio-reactor` SELFTEST early
+  block, the `Bio Reactor` info/energy parsers, `bio-reactor.png` screenshot, the closing PASS
+  clause.
+- `horizon-mod.toml` / `Cargo.toml` 0.2.79 (+ description/README/FINDINGS note).
+
+### TDD and hosted runs (Tier G primary, GitHub Actions)
+
+Branch `test/github-actions-actuallyadditions`, repo `AdLf0208/actually_additions`.
+
+| Run | Result | Detail |
+|---|---|---|
+| `53241261499` | ladder FAIL (fmt) | one rustfmt diff on an `assert_eq!` line in `src/runtime.rs`; fixed |
+| `53241851788` | ladder FAIL (**TDD red**) | fmt `EXIT:0`; `running 321 tests` / `311 passed; 7 failed` — the new `runtime::bio_tests` at `todo!()` (`bio_produce_per_tick`, `bio_max_burn_time`, `bio_valid_fuel`, `bio_tick` ×4, `bio_share_amount`); `EXIT:101`, e2e skipped |
+| `53244136766` | ladder FAIL (fmt) | one rustfmt import-wrapping diff in `src/bio.rs`; fixed |
+| `53244586501` | ladder FAIL (unit test) | fmt `EXIT:0`; `running 321 tests` / `320 passed; 1 failed` — the new powered-reactor test expected `BioReactor::default()` (energy 0) while upstream leaves the buffer alone; the test now asserts the burn state zeroes and the buffer stays 100 |
+| `53252648753` | **GREEN** | workflow_dispatch with `selftest_name=bio-reactor`: ladder + default e2e success + focused inverted `SELFTEST=bio-reactor` failure; the evidence run recorded below |
+
+### Hosted evidence (run 53252648753)
+
+Head `8785a05a990f5adfb60249399d382217b97f2bf8`; mirror
+`ports/_shared/evidence/github-actions-probes/actuallyadditions/run-53252648753/`.
+
+- Ladder: `fmt.log EXIT:0`; `unit.log` `running 321 tests` / `test result: ok. 321 passed;
+  0 failed; 0 ignored; 0 measured; 0 filtered out` (doc-tests 0 passed), `EXIT:0`; `clippy.log
+  EXIT:0`, 0 warnings; `package-manifest.txt`: `PACKAGE_SIZE=867749`,
+  `BUILD1_SHA256=BUILD2_SHA256=4d29d2aa0345c86957346f4c10df1aa686f17a44e4ec9581a04939460b4d2b55`,
+  `BUILD_CMP=identical`, `SDK_PIN=0632bb989214233e82dcd837950a521c15d97d02`, `CHECK_EXIT=0`,
+  `FITS_EXIT=0`; `package-check.log`: `actuallyadditions 0.2.79 (native-mod, format
+  native-1/0632bb989214233e82dcd837950a521c15d97d02/4b21053b491513f3991272cca1898e39889de06c, for
+  26.4.1)`, `867749 bytes, SHA-256 4d29d2aa0345c86957346f4c10df1aa686f17a44e4ec9581a04939460b4d2b55, unsigned`, `EXIT:0`; `package-fits.log`: `Actually
+  Additions:` / `0632bb9  made for`, `EXIT:0`.
+- Default e2e `e2e-human.log`: **78** `== … ==` phases (77 -> 78), `PASS:` at line 3212 and
+  `EXIT:0` at line 3213.
+- Inverted leg `e2e-selftest.log` (`SELFTEST=bio-reactor`): `FAIL: SELFTEST bio-reactor:
+  the three-food Bio Reactor made 1008 FE and burned 28 ticks at 36 FE/t (the real assertion: 36 FE/t for 195 ticks); the flipped assertion 'it makes no FE' fails, so the real one can fail (selftest: must fail)` + `EXIT:1`.
+- Screenshots: `SHOT_GATE=PASS frames=30`; `screenshot-gate.log`: `screenshot gate:
+  30 PNG frame(s) captured in the default e2e leg`; all 30 frames read-open with the
+  native image reader against the parsed assertions, hashes + per-frame verdicts in
+  `ports/_shared/evidence/actuallyadditions/shots-53252648753/VISUAL-VERDICT.txt`, PNGs deleted;
+  0 residual PNGs from this slice.
+- Official texture review on the final package (`texture_review.py`, 867749 B):
+  `No matching Minecraft textures found.` exit 0.
+
+### New phase transcript (run 53252648753, `e2e-human.log` lines 3124-3201)
+
+```
+== the Bio Reactor: three distinct foods make 36 FE/t for 195 ticks, 200,000 FE buffer, redstone freeze, sharing, comparator, recipe (0.2.79) ==
+  block(20,100,-580) = actuallyadditions:bio_reactor[facing=north,lit=false]
+  rig A, powered and loaded: Bio Reactor at 20,100,-580: 0/200000 FE (comparator 0, burning 0/0, produce 0/t, slots minecraft:bread x2 | minecraft:carrot x2 | minecraft:apple x2 | empty | empty | empty | empty | empty, t=82182)
+  rig A, burning: Bio Reactor at 20,100,-580: 864/200000 FE (comparator 0, burning 171/195, produce 36/t, slots minecraft:bread x1 | minecraft:carrot x1 | minecraft:apple x1 | empty | empty | empty | empty | empty, t=82214)
+  rig A, window: [Bio Reactor at 20,100,-580: 864/200000 FE (comparator 0, burning 171/195, produce 36/t, slots minecraft:bread x1 | minecraft:carrot x1 | minecraft:apple x1 | empty | empty | empty | empty | empty, t=82214)] -> [Bio Reactor at 20,100,-580: 2304/200000 FE (comparator 0, burning 131/195, produce 36/t, slots minecraft:bread x1 | minecraft:carrot x1 | minecraft:apple x1 | empty | empty | empty | empty | empty, t=82254)]
+  rig A, burned out: Bio Reactor at 20,100,-580: 14040/200000 FE (comparator 1, burning 0/0, produce 0/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=82591)
+  rig A, comparator: info [Bio Reactor at 20,100,-580: 14040/200000 FE (comparator 1, burning 0/0, produce 0/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=82621)] wire power 1
+  screenshot: bio-reactor.png (read-open by the agent, never committed)
+  rig B, one bread: Bio Reactor at 20,100,-600: 56/200000 FE (comparator 0, burning 185/199, produce 4/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=82757)
+  rig B, window: [Bio Reactor at 20,100,-600: 56/200000 FE (comparator 0, burning 185/199, produce 4/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=82757)] -> [Bio Reactor at 20,100,-600: 216/200000 FE (comparator 0, burning 145/199, produce 4/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=82797)]
+  rig B, burned out: Bio Reactor at 20,100,-600: 796/200000 FE (comparator 0, burning 0/0, produce 0/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=82967)
+  rig C, powered 40 ticks: Bio Reactor at 20,100,-620: 0/200000 FE (comparator 0, burning 0/0, produce 0/t, slots minecraft:bread x1 | minecraft:carrot x1 | minecraft:apple x1 | empty | empty | empty | empty | empty, t=83202)
+  rig C, unpowered: Bio Reactor at 20,100,-620: 504/200000 FE (comparator 0, burning 181/195, produce 36/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=83225)
+  block(20,100,-640) = actuallyadditions:bio_reactor[facing=north,lit=false]
+  rig D (stone and stick): Bio Reactor at 20,100,-640: 0/200000 FE (comparator 0, burning 0/0, produce 0/t, slots minecraft:stone x1 | minecraft:stick x1 | empty | empty | empty | empty | empty | empty, t=83366)
+  block(20,100,-660) = actuallyadditions:bio_reactor[facing=north,lit=false]
+  block(20,101,-660) = actuallyadditions:crusher[facing=north,lit=false]
+  rig E, reactor: Bio Reactor at 20,100,-660: 0/200000 FE (comparator 0, burning 0/0, produce 0/t, slots empty | empty | empty | empty | empty | empty | empty | empty, t=83646)
+  rig E, crusher above: Crusher at 20,101,-660: 7020/60000 FE (comparator 1, progress 0/100, input empty, out0 empty, out1 empty, crushing into nothing, bonus none, t=83654)
+  the Bio Reactor (0.2.79): three distinct foods made exactly 36 FE/tick over its t= window (36 * (195 - burn) at every tick) with each stack shrunk by one, two charges burned to 14,040 FE with comparator 1, one bread made 4 FE/t for 199 ticks (796 FE), a redstone block froze it at 0 FE with the foods standing and it resumed once removed, stone and stick made 0 FE and were never taken, and a Crusher above received the whole 7,020 FE while the reactor drained to 0
+```
+
+### Coverage (slice 79)
+
+| Family | State |
+|---|---|
+| `actuallyadditions:bio_reactor` block, item, model, textures (`bioreactor_front.png`, `bioreactor_side.png`, `bioreactor_top_animation.png` + `.mcmeta`), loot table, pickaxe tag, creative tab | **tested** — placed at 20,100,-580..-660 and read back; official texture review: no matching Minecraft textures |
+| own craft `EIE/ESE/EIE` (6 `actuallyadditions:empowered_enori_crystal`, 2 `actuallyadditions:iron_casing`, 1 `#minecraft:saplings` as `minecraft:oak_sapling`) | **tested** — `craft_check.py` leg: unlocks and crafts one, all consumed, empty grid; a stick in the sapling cell stays empty; `check_recipe_keys.py` 42 recipes / 83 craftable / 0 blocked |
+| 200,000 FE buffer, insert 0, extract 800 | **tested** — unit test on `ModEnergyBuffer`; in game the three-food rig fills to 14,040 FE over two charges and shares to a Crusher |
+| refuel: while `burnTime <= 0`, unpowered and below the cap, one item from each occupied slot holding a valid organic fuel type not already counted, types compared by item id in slot order; `producePerTick = (amount * 2)^2`, `maxBurnTime = 200 - (int) 1.8^amount` | **tested in game** — rig A (bread, carrot, apple; 2 each) read `produce 36/t`, `burning B/195`, each stack shrunk by one, and held `36 * (195 - burn)` FE at every read with the window delta `36 * (t2 - t1)`; rig B (one bread) read `produce 4/t`, `burning B/199` and burned to 796 FE; unit tests cover all eight formula values, the distinct-type slot order (duplicate/invalid skipped), the ignition tick producing nothing, and the cap clamp |
+| burn: `burnTime--` and `receiveEnergyInternal(producePerTick)` while burning; redstone only gates refuelling | **tested in game** — rig A burned two charges to 14,040 FE (2 × 36 × 195) then zeroed its burn state; rig C (redstone block beside the loaded reactor) read 0 FE / `burning 0/0` with the three foods standing for 40 ticks and resumed (36/t, foods consumed) once the block was removed; unit test |
+| fuel test: `Food` component or a `BlockItem` of a bonemealable block (`SpecialPlantable` has no pin equivalent) | **tested in game** — rig A/B/C foods are accepted; rig D's stone click is refused (not placed, not inserted) and a seeded stone and stick stay in slots 0 and 1 with 0 FE and `burning 0/0`; unit test on `bio_valid_fuel` |
+| sharing (`ISharingEnergyProvider`): sixth of the buffer (or whole under 6) to all six neighbours each tick, capped by the 800 FE extract and the neighbour's insert limit | **tested in game** — rig E (three foods + a Crusher above) ended with the reactor at `0/200000 FE` and the Crusher holding the whole `7,020/60000 FE` (36 × 195, energy conserved); unit test on `bio_share_amount` |
+| comparator `floor(FE / 200000 * 15)` | **tested in game** — rig A's 14,040 FE reactor reported `comparator 1` in the info line and drove a wired comparator to power 1 (`comparator_power 22 100 -580`), with the 0 step read before ignition |
+| `SELFTEST=bio-reactor` inversion | **tested** — hosted inverted leg failed as required: `FAIL: SELFTEST bio-reactor: …` + `EXIT:1` |
+| all earlier families (0.2.5–0.2.78) | **re-proved green in the same run** (78 phases, `EXIT:0`) |
+| GUI / HUD / particles, invisibility upgrade render, interface provider gap | **unchanged** — `blocked(no-single-player-mod-screen)` / not carried |
+
+### Deviations and gaps this slice adds
+
+1. **NeoForge's `SpecialPlantable` has no equivalent at this pin.** Upstream's fuel test is
+   `stack.has(DataComponents.FOOD)` or a `BlockItem` whose block is `SpecialPlantable` or
+   `BonemealableBlock`. No vanilla block implements `SpecialPlantable` (it is a NeoForge
+   interface for modded crops); the port tests the `minecraft:food` component (stack patch or item
+   default) and `BlockStates::is_bonemealable` (wheat, oak saplings and grass yes; stone no), so
+   every vanilla food, crop and sapling is accepted and stone/stick/dirt are refused.
+2. **The recipe's `E` cell count is six, not four.** The brief's "4 empowered_enori_crystal" is a
+   misreading of `EIE/ESE/EIE`: `E` sits in the four corners and the two side middles, so the craft
+   consumes 6 Empowered Enori Crystals, 2 Iron Casings and 1 `#minecraft:saplings`. The jar recipe
+   is the authority and `craft_check.py` crafts with six.
+3. **The eight-slot container declares all eight slots as automation inputs and none as outputs**
+   (upstream's `getAcceptor` accepts any slot holding organic fuel; `getRemover` answers
+   `!automation`). The pin's `ModContainer` has no per-item slot predicate, so the organic-fuel
+   filter is enforced by the click and the tick, not by the container declaration; a hopper could
+   still insert a non-fuel item into a slot, where the tick ignores it (it is never consumed).
+4. **No GUI** (`blocked(no-single-player-mod-screen)`): a right click inserts organic fuel into the
+   first empty/stackable slot, a non-fuel click is refused with an action-bar line, and an
+   empty-hand click / `/actuallyadditions info` reads the status.
+5. **The ignition tick sets the burn without producing** (upstream's `if (burnTime <= 0) { … } else
+   { burnTime--; receive }` structure): a charge produces `maxBurnTime` ticks of FE starting the
+   tick after the fuel is taken, and a redstone signal does not interrupt an active burn.
+6. **No break-state carry** (upstream's `AABlockItem` is plain and `LootTableGenerator.dropSelf`
+   copies nothing): a broken Bio Reactor drops itself and loses its buffer, unlike the Leaf
+   Generator's `dropKeepEnergy`.
+7. **The block is declared with `requires_tool: true`** (`defaultPickProps(2.0F, 10.0F)` is
+   `ofFullCopy(Blocks.STONE)` with metal sound, so it keeps stone's `requiresCorrectToolForDrops`;
+   it is in `mineable/pickaxe`), hardness 2.0 / resistance 10 / metal sound on the furnace template
+   with the jar's blockstate patched to bind both `lit` values per horizontal facing (the template
+   carries `lit`; upstream's state has none and the port never sets it).
+8. **R12 manifest diff vs main 0.2.78:** version and description only; `[native] horizon = 0632bb9…`,
+   `mixins = 4b21053b…` and `game = "26.4.1"` are unchanged.
+
+### Upstream defects fixed
+
+None: `TileEntityBioReactor`, `BlockBioReactor`, `TileEntityBase.serverTick` and
+`ISharingEnergyProvider` match the artefact (the formulas, the distinct-item refuel, the
+ignition-tick structure, the comparator and the share are the jar's own).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 30 frame(s), sha256 93c44fc03167e043417e6579cb53fa49fce69591d50600334b82a34f76df4733 (bio-reactor, NEW 0.2.79) plus the other 29 run-53252648753 frames recorded in ports/_shared/evidence/actuallyadditions/shots-53252648753/VISUAL-VERDICT.txt (all 30 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=53252648753 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; manual gh workflow run with selftest_name=bio-reactor after the prepare push-triggered twin was cancelled by the dispatch concurrency group); single backend: no other backend tried
+
+CF: @@CF_LINE@@
+
+**Changelog (0.2.79):**
+
+@@CHANGELOG@@
