@@ -304,3 +304,26 @@ Read from the artefact at `cd9d9c63` (`TileEntityHeatCollector.java`,
 | own craft | `IRI/AEA/ICI`: `I` = `minecraft:iron_bars` (4), `R` = `minecraft:repeater` (1), `A` = `actuallyadditions:advanced_coil` (2), `E` = `actuallyadditions:enori_crystal` (1), `C` = `actuallyadditions:iron_casing` (1) | `data/.../recipe/heat_collector.json`; all keys ship in this package, so it crafts in a vanilla table |
 
 The brief's "five non-down neighbour cells" is a misreading: `getDirectionBySidesInOrder(1..=5)` returns DOWN, NORTH, EAST, SOUTH, WEST, so the cell above (side 0, UP) is the one excluded. The port follows the artefact.
+
+## Leaf Generator (`actuallyadditions:leaf_generator`, slice 78 / 0.2.78)
+
+Read from the artefact at `cd9d9c63` (`TileEntityLeafGenerator.java`,
+`BlockLeafGenerator.java`, `TileEntityBase.serverTick`, `ISharingEnergyProvider.java`,
+`ActuallyBlocks.LEAF_GENERATOR`, `CommonConfig.Machines.LEAF_GENERATOR_*`,
+`ConfigIntValues.LEAF_GENERATOR_*`, `LootTableGenerator.dropKeepEnergy`, the jar's
+blockstate/model/textures/loot/recipe/advancement):
+
+| Item | Upstream | Notes / source |
+|---|---|---|
+| block | `BlockLeafGenerator extends DirectionalBlock.Container` | `Properties.of().mapColor(METAL).strength(5.0F, 10.0F).sound(METAL)`: hardness 5, resistance 10, metal sound, `HORIZONTAL_FACING` only (no `lit`, no `requiresCorrectToolForDrops`), in `minecraft:mineable/pickaxe`; blockstate binds four horizontal facings to one model; textures `leaf_gen_front.png` and the animated `leaf_gen_animated.png` + `.mcmeta`; full-cube Blockbench frame model |
+| block entity | `TileEntityLeafGenerator extends TileEntityBase implements ISharingEnergyProvider, IEnergyDisplay` | no slots, no tank, `getEnergyStorage(facing)` returns the storage on every face |
+| energy | `CustomEnergyStorage(35000, 0, 450)` | 35,000 FE capacity, takes nothing in, gives 450 FE a call out |
+| cooldown | `nextUseCounter` (int, not saved upstream), `LEAF_GENERATOR_COOLDOWN` default 5 | `serverTick`: while `!isRedstonePowered`, if `nextUseCounter >= cooldown` it resets to 0 and runs a cycle, else `nextUseCounter++` — five idle ticks, so one leaf every sixth tick at the default 5; a redstone signal skips both branches and freezes the counter |
+| production | `LEAF_GENERATOR_CF_PER_LEAF` default 300 | the cycle only runs when `energyProduced > 0 && energyProduced <= 35000 - stored` (room for the whole leaf; the cycle tick still resets the counter when the room gate fails) |
+| area | `LEAF_GENERATOR_AREA` default 7, documented "The size of the Leaf Generator's harvesting area. Default is 7x7x7, must be an odd number." | **upstream defect**: `TileEntityLeafGenerator` scans `pos.offset(-range, -range, -range)` .. `pos.offset(range, range, range)` with `range = LEAF_GENERATOR_AREA`, i.e. 15x15x15 at the default 7, contradicting the config's own 7x7x7 odd-side comment (oddness only matters for a side length). The port harvests the documented `pos +/- area/2` (7x7x7, +/-3), records the fix in `notes.md`, and proves a leaf at offset 4 is never taken |
+| leaf pick | `BlockPos.betweenClosedStream(...)`, filtered by `state.getBlock() instanceof LeavesBlock || state.is(BlockTags.LEAVES)`, `Collections.shuffle`, take the first | the port scans the cube in fixed x/y/z order, tests `host.block_in_tag(key, "minecraft:leaves")`, and draws `nextInt(candidates)` (uniform) |
+| break | `level.levelEvent(2001, coord, Block.getId(state))` then `level.setBlockAndUpdate(coord, Blocks.AIR)`, then `receiveEnergyInternal(300, false)` | the port plays `level.block_break_effect` (level event 2001) for the leaf state, `set_block(AIR, CLIENTS)` and adds 300 FE; leaves drop nothing in vanilla |
+| sharing | `ISharingEnergyProvider`: `getEnergyToSplitShare() = storage.getEnergyStored()`, `doesShareEnergy() = true`, `getEnergyShareSides() = Direction.values()`, `canShareTo = true` | in `TileEntityBase.serverTick` before the subclass tick: `amount = total / 6`, or `total` when that is 0; each neighbour block entity receives `doEnergyInteraction(..., amount)` (extract capped by the 450 FE a call, insert into the neighbour's handler on the opposite face) |
+| comparator | none | `TileEntityLeafGenerator` does not override `getComparatorStrength` (base default 0) |
+| break carry | `AABlockItem.BlockEntityEnergyItem` + `dropKeepEnergy(LEAF_GENERATOR)`: loot copies the `actuallyadditions:energy` component | the port strips the unregistered component from the carried loot table and carries the saved compound (`energy` only) as vanilla `minecraft:block_entity_data` through `block_drops`, clamped on placement by the item Part |
+| own craft | `CIC/ELE/CAC`: `C` = `actuallyadditions:enori_crystal` (4), `I` = `actuallyadditions:iron_casing` (1), `E` = `actuallyadditions:empowered_restonia_crystal_block` (2), `L` = `#minecraft:leaves` (1), `A` = `actuallyadditions:advanced_coil` (1) | `data/.../recipe/leaf_generator.json`; all keys ship in this package, so it crafts in a vanilla table; the `craft_leaf_generator` advancement (parent `craft_coal_generator`) is carried too |

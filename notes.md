@@ -15380,7 +15380,14 @@ Visual: screenshots read-open 28 frame(s), sha256 325a13fff5bc55cdbd321ab06fed94
 
 CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend run=53190516724 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; manual gh workflow run with selftest_name=heat-collector after the push-triggered twin 53181179413 ran the generic SELFTEST=1 leg); single backend: no other backend tried
 
-CF: __CF_PLACEHOLDER__
+CF: post-publish release validation PASS (`cf-slice.sh validate-release actuallyadditions 0.2.77`; evidence `ports/_shared/cloudflare/evidence/release-validation/actuallyadditions-0.2.77/c5d89a97-05e2-45f6-b7ed-4cb29e08020a/`; PR #4770 `Update actuallyadditions 0.2.77`, OPEN):
+```
+ROUTE_DECISION backend=cloudflare kind=release_validation_result mod=actuallyadditions version=0.2.77 build=c5d89a97-05e2-45f6-b7ed-4cb29e08020a trigger=push_event outcome=success version_id=d7721a4e-9e1b-421e-a649-2a3251da202e sha256=a2ef019fb91dba3542bd96b2d908bfa32512e3a2fe9bb3ac66fa0685612e55c2 size=840182
+BUILD_UUID=c5d89a97-05e2-45f6-b7ed-4cb29e08020a
+VERSION_ID=d7721a4e-9e1b-421e-a649-2a3251da202e
+LIVE_VALIDATION=PASS mod=actuallyadditions version=0.2.77 sha256=a2ef019fb91dba3542bd96b2d908bfa32512e3a2fe9bb3ac66fa0685612e55c2 size_bytes=840182
+EXIT:0
+```
 
 **Changelog (0.2.77):**
 
@@ -15409,3 +15416,222 @@ share; a redstone block beside the generator freezes it (leaves stay, 0 FE), and
 only stone makes 0 FE; `SELFTEST=leaf-generator` inverts the leaf-consumed/FE assertion to
 `EXIT:1`. Out of scope: the GUI (`blocked(no-single-player-mod-screen)`), the laser particles
 (client-only), the remaining invisibility upgrade render, the interface provider gap.
+
+## Slice 78 (0.2.78, 2027-01-02) — the Leaf Generator
+
+**Family:** the Leaf Generator (`actuallyadditions:leaf_generator`), the next machine in
+`FINDINGS.md` "The rest of the mod" generation list: a horizontal-facing block entity with a
+35,000 FE buffer (`CustomEnergyStorage(35000, 0, 450)`), no slots, a 5-tick cooldown
+(`LEAF_GENERATOR_COOLDOWN` default 5: five idle ticks, one leaf every sixth tick), 300 FE a leaf
+(`LEAF_GENERATOR_CF_PER_LEAF` default 300) and the documented 7x7x7 harvesting cube
+(`LEAF_GENERATOR_AREA` default 7, ±3; upstream's raw `pos.offset(-range..=range)` would scan
+15x15x15 — fixed and recorded below). While not redstone-powered it picks one leaf block
+(`#minecraft:leaves`) in the cube, plays the block-break effect, sets it to air and adds 300 FE
+when the buffer has room for a whole leaf, and shares a sixth of its buffer to all six neighbours
+every tick (the base class's `ISharingEnergyProvider`, capped by the 450 FE extract a call). Its
+own craft `CIC/ELE/CAC` (4 `enori_crystal`, 1 `iron_casing`, 2
+`empowered_restonia_crystal_block`, 1 `#minecraft:leaves`, 1 `advanced_coil`) crafts in a vanilla
+table; a broken one keeps its FE on its item (upstream's `dropKeepEnergy`). Pin **0632bb9** +
+mixins `4b21053b`, launcher 0.2.182, game 26.4.1 (manifest re-verified, version bumped 0.2.77 ->
+0.2.78).
+
+### What changed
+
+- `src/leaf.rs` (new): the block entity Part (`block_entity` empty compound, ticks on, freezes on
+  a neighbour signal, scans the `minecraft:leaves` tag in the ±3 cube, `block_break_effect` +
+  `set_block(AIR)`, queues the share at `level_tick_post`), the 35,000/0/450 `ModEnergyBuffer`
+  capability, the `/actuallyadditions info` line
+  `Leaf Generator at x,y,z: N/35000 FE (leaves K, cooldown C/5, t=…)`, the share at
+  `level_tick_post` (`leaf_share_amount(total)` per side through `move_energy`), and the
+  `LeafItemPart` placed-clamp.
+- `src/runtime.rs`: `LEAF_CAPACITY = 35_000`, `LEAF_MAX_INSERT = 0`, `LEAF_MAX_EXTRACT = 450`,
+  `LEAF_ENERGY_PER_LEAF = 300`, `LEAF_COOLDOWN = 5`, `LEAF_AREA = 7`, `LeafGenerator { energy,
+  cooldown }`, `leaf_half`, `leaf_in_area`, `leaf_can_produce`, `leaf_tick`, `leaf_share_amount`,
+  `restored_leaf_energy`; `leaf_tests` (7 tests).
+- `src/lib.rs`: `leaf::declare`, `pub mod leaf`.
+- `src/support.rs`: `Leaf Generator` in the `info` allowlist and dispatch, the `LEAF` arm of the
+  `level_tick_post` push queue (`leaf::share_energy`), and the break-state carry
+  (`LEAF_TYPE_ID`, `LEAF_STATE_KEYS = ["energy"]`, `LEAF_ITEM`, `note_leaf_item`, the
+  `machine_item` and `on_block_drops` arms).
+- `tools/assemble_content.py`: the Leaf Generator's carried blockstate (furnace template, both
+  `lit` values bound per horizontal facing)/items/models/textures (`leaf_gen_front.png`,
+  `leaf_gen_animated.png` + `.mcmeta`)/loot (the unregistered `actuallyadditions:energy`
+  `copy_components` modifier stripped)/recipe/advancement (`craft_leaf_generator`), its
+  `horizon/block/leaf_generator.json` declaration (furnace template, hardness 5.0, resistance 10,
+  metal sound, `requires_tool: false` as upstream's `Properties.of()` does not require a tool),
+  the pickaxe tag and the creative tab. `tools/check_recipe_keys.py`: `41 recipe(s), 82 craftable,
+  0 blocked, 0 failure(s)` exit 0.
+- `tools/craft_check.py`: the Leaf Generator recipe leg (unlocks, crafts one from four Enori
+  Crystals, one Iron Casing, two Empowered Restonia Crystal Blocks, one oak leaf
+  (`#minecraft:leaves`) and one Advanced Coil, all consumed, grid empty; a stick in the leaf cell
+  stays empty).
+- `tools/e2e.sh`: `leaf_generator_phase` (rig A six leaves -> 1800/35000 FE and the leaves gone;
+  rig B redstone block -> frozen 0 FE / leaves standing / cooldown 0, then resumes at 900 FE;
+  rig C six leaves + Crusher above -> generator 0, Crusher 1800 (conservation); rig D five leaves
+  at ±4 -> 0 FE and all standing (the 7x7x7 defect fix); rig E stone-only box -> 0 FE; rig F full
+  leaf cube -> stops at 34,800 FE with 79/195 leaves left; rig G survival break -> the item
+  carries 600 FE back and a fresh one reads 0), the `leaf-generator` SELFTEST early block, the
+  `Leaf Generator` info/energy regex entries, the `leaf-generator.png` screenshot, the closing
+  PASS clause; plus `stand_at` for Rig G's stances after a raw `ctl tp` across the generator cell
+  tripped the moved-wrongly collision check and pulled the player back (run 53216820122),
+  and cleared the two line-of-sight cells before the canola/coffee/flax break and planting
+  stances after a feature-planted crop blocked the flax look-at (run 53226206506).
+- `horizon-mod.toml` / `Cargo.toml` 0.2.78 (+ description/README/FINDINGS note).
+
+### TDD and hosted runs (Tier G primary, GitHub Actions)
+
+Branch `test/github-actions-actuallyadditions`, repo `AdLf0208/actually_additions`.
+
+| Run | Result | Detail |
+|---|---|---|
+| `53204186797` | ladder FAIL (fmt) | fmt diff on one `assert!` line in `runtime.rs`; fixed |
+| `53204808168` | ladder FAIL (**TDD red**) | fmt `EXIT:0`; `running 308 tests` / `302 passed; 6 failed` — the new `runtime::leaf_tests` at `todo!()` (`leaf_half`, `leaf_in_area`, `leaf_can_produce`, `leaf_tick`, `leaf_share_amount`, `restored_leaf_energy`); `EXIT:101`, e2e skipped |
+| `53206568552` | ladder FAIL (fmt) | one rustfmt diff in `src/leaf.rs` (`read_leaf` chain); fixed |
+| `53207168828` | ladder FAIL (compile) | `E0599` `next_int_bound` needed `RandomSource` in scope; unused `ItemKey` import; fixed |
+| `53207833712` | ladder success, e2e FAIL (harness) | 310 tests, fmt/clippy EXIT:0, package 853,397 B sha `3ea50618…`, CHECK/FITS EXIT:0; e2e ran all 76 earlier phases + the recipe leg (the Leaf Generator craft PASSED) and leaf rigs A-D green, then `ctl failed (1): look-at-block 20 100 -500 up` — the screenshot stance was 5.66 blocks away (out of reach); moved to the heat rig's 5-block stance |
+| `53216820122` | ladder success, e2e FAIL (harness) | 310 tests, fmt/clippy EXIT:0, package 853,397 B sha `3ea50618…`, CHECK/FITS EXIT:0; rigs A-F green (rig F `34800/35000 FE`, 79 leaves), then Rig G's `ctl break` failed: a raw `ctl tp` 13 blocks across the generator cell tripped the moved-wrongly check and pulled the player back (`Player28880 moved wrongly!`); switched Rig G to `stand_at` (server `/tp` + stance assertion) and `--timeout 60` |
+| `53226206506` | ladder success, e2e FAIL (harness flake) | 310 tests, fmt/clippy EXIT:0, package 853,397 B sha `3ea50618…`, CHECK/FITS EXIT:0; the default e2e died 25 min in at the flax phase's `ctl look-at-block 16 99 -8 up` — a random feature-planted crop stood in the line of sight (the flax leg's same feature placed 5 crops); cleared the two line-of-sight cells before the break and planting stances of the canola, coffee and flax legs (harness only) |
+| `53229320947` | **GREEN** | workflow_dispatch with `selftest_name=leaf-generator`: ladder + default e2e success + focused inverted `SELFTEST=leaf-generator` failure; the evidence run recorded below |
+
+### Hosted evidence (run 53229320947)
+
+Head `77185f13cbdc42decb3094310d4fc7310faca4fd`; mirror
+`ports/_shared/evidence/github-actions-probes/actuallyadditions/run-53229320947/`.
+
+- Ladder: `fmt.log EXIT:0`; `unit.log` `running 310 tests` / `test result: ok. 310 passed;
+  0 failed; 0 ignored; 0 measured; 0 filtered out` (doc-tests 0 passed), `EXIT:0`; `clippy.log
+  EXIT:0`, 0 warnings; `package-manifest.txt`: `PACKAGE_SIZE=853397`,
+  `BUILD1_SHA256=BUILD2_SHA256=3ea50618f2f913848f6638f372b6c23a327f804c21e51322054e021ea62c5e23`,
+  `BUILD_CMP=identical`, `SDK_PIN=0632bb989214233e82dcd837950a521c15d97d02`, `CHECK_EXIT=0`,
+  `FITS_EXIT=0`; `package-check.log`: `actuallyadditions 0.2.78 (native-mod, format
+  native-1/0632bb989214233e82dcd837950a521c15d97d02/4b21053b491513f3991272cca1898e39889de06c, for
+  26.4.1)`, `853397 bytes, SHA-256 3ea50618…, unsigned`, `EXIT:0`; `package-fits.log`: `Actually
+  Additions:` / `0632bb9  made for`, `EXIT:0`.
+- Default e2e `e2e-human.log`: **77** `== … ==` phases (76 -> 77), `PASS:` at line 3125 and
+  `EXIT:0` at line 3126.
+- Inverted leg `e2e-selftest.log` (`SELFTEST=leaf-generator`): `FAIL: SELFTEST leaf-generator:
+  the Leaf Generator consumed 6 leaves and made 1800 FE (the real assertion: 300 FE per leaf);
+  the flipped assertion 'it consumes no leaves and makes no FE' fails, so the real one can fail
+  (selftest: must fail)` + `EXIT:1`.
+- Screenshots: `SHOT_GATE=PASS frames=29`; `screenshot-gate.log`: `screenshot gate:
+  29 PNG frame(s) captured in the default e2e leg`; all 29 frames read-open with the
+  native image reader against the parsed assertions, hashes + per-frame verdicts in
+  `ports/_shared/evidence/actuallyadditions/shots-53229320947/VISUAL-VERDICT.txt`, PNGs deleted;
+  0 residual PNGs from this slice.
+- Official texture review on the final package (`texture_review.py`, 853,397 B):
+  `No matching Minecraft textures found.` exit 0.
+
+### New phase transcript (run 53229320947, `e2e-human.log` lines 3040-3114)
+
+```
+== the Leaf Generator: 300 FE per leaf from a 7x7x7 cube, 35,000 FE cap, redstone freeze, sharing, recipe (0.2.78) ==
+  block(20,100,-440) = actuallyadditions:leaf_generator[facing=north,lit=false]
+  rig A, start: Leaf Generator at 20,100,-440: 300/35000 FE (leaves 5, cooldown 3/5, t=76770)
+  rig A, after six leaves: Leaf Generator at 20,100,-440: 1800/35000 FE (leaves 0, cooldown 5/5, t=76808)
+  block(17,100,-440) = air
+  block(23,100,-440) = air
+  block(20,100,-443) = air
+  block(20,100,-437) = air
+  block(20,103,-440) = air
+  block(17,103,-443) = air
+  block(20,100,-460) = actuallyadditions:leaf_generator[facing=north,lit=false]
+  rig B, powered 40 ticks: Leaf Generator at 20,100,-460: 0/35000 FE (leaves 3, cooldown 0/5, t=76886)
+  block(17,100,-460) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  block(23,100,-460) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  block(20,100,-463) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  rig B, unpowered: Leaf Generator at 20,100,-460: 900/35000 FE (leaves 0, cooldown 1/5, t=76913)
+  block(20,100,-480) = actuallyadditions:leaf_generator[facing=north,lit=false]
+  block(20,101,-480) = actuallyadditions:crusher[facing=north,lit=false]
+  rig C, generator: Leaf Generator at 20,100,-480: 0/35000 FE (leaves 0, cooldown 4/5, t=77016)
+  rig C, crusher above: Crusher at 20,101,-480: 1800/60000 FE (comparator 0, progress 0/100, input empty, out0 empty, out1 empty, crushing into nothing, bonus none, t=77024)
+  rig D (leaves only at +/-4): Leaf Generator at 20,100,-500: 0/35000 FE (leaves 0, cooldown 0/5, t=77109)
+  block(20,100,-504) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  block(20,100,-496) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  block(16,100,-500) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  block(24,100,-500) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  block(20,104,-500) = minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]
+  screenshot: leaf-generator.png (read-open by the agent, never committed)
+  rig E (stone-only box): Leaf Generator at 20,100,-520: 0/35000 FE (leaves 0, cooldown 1/5, t=77217)
+  block(17,100,-520) = minecraft:stone
+  block(23,103,-517) = minecraft:stone
+  rig F, at the room gate: Leaf Generator at 20,100,-540: 34800/35000 FE (leaves 79, cooldown 5/5, t=77948)
+  rig F, 40 ticks later: Leaf Generator at 20,100,-540: 34800/35000 FE (leaves 79, cooldown 0/5, t=77997)
+  rig G, before the break: Leaf Generator at 20,100,-560: 600/35000 FE (leaves 0, cooldown 2/5, t=78043)
+  stance 20.5,100,-562.5 (squared distance 0)
+  break: {"drops":{"actuallyadditions:leaf_generator":1},"picked_up":{},"items_left_on_ground":1}
+  stance 20.5,100,-559.5 (squared distance 0)
+  held after the walk: actuallyadditions:leaf_generator
+  stance 20.5,100,-557.5 (squared distance 0)
+  block(20,100,-560) = actuallyadditions:leaf_generator[facing=north,lit=false]
+  rig G, after placing it again: 600 FE (was 600)
+  the Leaf Generator (0.2.78): six leaves in the 7x7x7 cube made 1800/35000 FE and are gone, a redstone block froze it at 0 FE and it resumed at 900 FE once removed, a Crusher above received the whole 1800 FE while the generator drained to 0, five leaves at +/-4 and a stone-only box made 0 FE with every block standing, the full cube stopped at 34,800 FE with 79 leaves left, and a broken generator kept its 600 FE on its item
+```
+
+### Coverage (slice 78)
+
+| Family | State |
+|---|---|
+| `actuallyadditions:leaf_generator` block, item, model, textures (`leaf_gen_front.png`, `leaf_gen_animated.png` + `.mcmeta`), loot table, pickaxe tag, creative tab, `craft_leaf_generator` advancement | **tested** — placed at 20,100,-440..-560 and read back; official texture review: no matching Minecraft textures |
+| own craft `CIC/ELE/CAC` (4 `actuallyadditions:enori_crystal`, 1 `actuallyadditions:iron_casing`, 2 `actuallyadditions:empowered_restonia_crystal_block`, 1 `#minecraft:leaves` as `minecraft:oak_leaves`, 1 `actuallyadditions:advanced_coil`) | **tested** — `craft_check.py` leg: unlocks and crafts one, all consumed, empty grid; a stick in the leaf cell stays empty; `check_recipe_keys.py` 41 recipes / 82 craftable / 0 blocked |
+| 35,000 FE buffer, insert 0, extract 450 | **tested** — unit test on `ModEnergyBuffer`; in game the six-leaf rig holds `1800/35000 FE` and the full leaf cube stops at `34,800/35000 FE` (200 FE room < 300) |
+| harvest: every sixth tick (cooldown 5) while unpowered, one `#minecraft:leaves` block in the 7x7x7 cube picked uniformly, block-break effect + set to air, +300 FE when the buffer has room for the whole leaf | **tested in game** — rig A (six oak leaves, no sink) read `1800/35000 FE` (6 × 300) with `leaves 0` and all six cells air; rig F (195 leaves) consumed exactly 116 leaves to `34,800 FE` and stopped with 79 left, unchanged 40 ticks later; unit tests cover the 6-tick cadence, the uniform `nextInt(candidates)` draw, the room gate at 34,700/34,701/35,000 and the empty cube |
+| redstone freeze | **tested in game** — rig B (redstone block beside the generator) read `0/35000 FE`, `leaves 3`, `cooldown 0/5` after 40 ticks with all three leaves standing; removing the block resumed at `900/35000 FE` with the leaves gone; unit test |
+| 7x7x7 harvesting cube (`LEAF_GENERATOR_AREA` default 7, ±3; upstream's raw ±range defect fixed) | **tested in game** — rig D (five oak leaves only at offsets ±4, inside the buggy ±7 scan) made 0 FE with all five standing; rig A's corner leaf at (-3, +3, -3) was harvested; unit tests on `leaf_half`/`leaf_in_area` (3 in, 4 out, area 1 and 9) |
+| sharing (`ISharingEnergyProvider`): sixth of the buffer (or whole under 6) to all six neighbours each tick, capped by the 450 FE extract and the neighbour's insert limit | **tested in game** — rig C (six leaves + a Crusher above) drained the generator to `0/35000 FE` and the Crusher held the whole `1800/60000 FE` (energy conserved); unit test on `leaf_share_amount` |
+| break carry: a broken Leaf Generator keeps its FE on its item (upstream `dropKeepEnergy`, `actuallyadditions:energy`) | **tested in game** — rig G: a 600 FE generator mined in survival dropped itself and came back with `600/35000 FE` when placed again; a fresh generator read `0/35000 FE`; unit test on `restored_leaf_energy` clamp |
+| `SELFTEST=leaf-generator` inversion | **tested** — hosted inverted leg failed as required: `FAIL: SELFTEST leaf-generator: …` + `EXIT:1` |
+| all earlier families (0.2.5–0.2.77) | **re-proved green in the same run** (77 phases, `EXIT:0`) |
+| GUI / HUD / particles (the laser particle packet is client-only), invisibility upgrade render, interface provider gap | **unchanged** — `blocked(no-single-player-mod-screen)` / not carried |
+
+### Deviations and gaps this slice adds
+
+1. **The harvesting cube is the documented 7x7x7 (±3), not upstream's raw ±range.** See "Upstream
+   defects fixed" below; proved by rig D (leaves only at ±4 stand, 0 FE).
+2. **The default cadence is one leaf every sixth tick**, not every fifth: upstream compares
+   `nextUseCounter >= cooldown` and resets on the cycle tick, so the default 5 leaves five idle
+   ticks between cycles (30 ticks = 5 leaves; six leaves need 36 ticks). The brief's "every 5th
+   tick / six leaves in 30 ticks" was an approximation; the port follows the artefact and the e2e
+   waits for the six leaves rather than a fixed 30-tick window.
+3. **The leaf test is the `#minecraft:leaves` block tag** (upstream `instanceof LeavesBlock ||
+   is(BlockTags.LEAVES)`); equivalent for vanilla's leaves (every vanilla leaf block is in the
+   tag) and it also covers modded leaves tagged `minecraft:leaves`.
+4. **The cooldown counter is saved in the block entity compound** (upstream keeps `nextUseCounter`
+   only in memory); the broken-item carry copies only `energy` (upstream's `dropKeepEnergy`
+   component), so a replaced generator restarts its cooldown at 0.
+5. **No GUI** (`blocked(no-single-player-mod-screen)`): an empty-hand click reads the status;
+   `/actuallyadditions info` is the readout. No comparator (upstream does not override
+   `getComparatorStrength`).
+6. **No laser particle packet** (`PacketHelperServer.spawnLaserWithTimeServer` is client-only);
+   the block-break effect (level event 2001) is played as upstream does.
+7. **The block is declared with `requires_tool: false`** (upstream `Properties.of()` does not set
+   `requiresCorrectToolForDrops`, though it is in `mineable/pickaxe`), hardness 5 / resistance 10
+   / metal sound on the furnace template with the jar's blockstate patched to bind both `lit`
+   values per horizontal facing (the template carries `lit`; upstream's state has none and the
+   port never sets it).
+8. **R12 manifest diff vs main 0.2.77:** version and description only; `[native] horizon = 0632bb9…`,
+   `mixins = 4b21053b…` and `game = "26.4.1"` are unchanged.
+
+### Upstream defects fixed
+
+**The harvesting cube was 15x15x15 instead of the documented 7x7x7.**
+`TileEntityLeafGenerator.java:76-82` reads `int range = CommonConfig.Machines.LEAF_GENERATOR_AREA.get();`
+and scans `BlockPos.betweenClosedStream(pos.offset(-range, -range, -range), pos.offset(range, range, range))`,
+i.e. ±`LEAF_GENERATOR_AREA` on each axis — 15x15x15 at the default 7. Both config definitions say the
+value is the side of an odd cube: `CommonConfig.java:60` — *"The size of the Leaf Generator's
+harvesting area.  Default is 7x7x7, must be an odd number."* — and `ConfigIntValues.java:94-101`
+the same; "must be an odd number" only makes sense for a side length, not a radius. The port scans
+`pos ± area/2` (`leaf_half(7) == 3`, a 7x7x7 cube); a user notices that a leaf four blocks away is
+no longer eaten. Proved in game by rig D (five leaves only at offsets ±4: 0 FE, all five standing)
+and unit tests on `leaf_half`/`leaf_in_area`.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 29 frame(s), sha256 7c7bac977737e3b02d04e05fcf21b3213b514aa6a7abc59cd07f76f26977d945 (leaf-generator, NEW 0.2.78) plus the other 28 run-53229320947 frames recorded in ports/_shared/evidence/actuallyadditions/shots-53229320947/VISUAL-VERDICT.txt (all 29 hashes and per-frame verdicts there), verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full run=53229320947 runner_label=ubuntu-24.04; GitHub-hosted ubuntu-24.04; manual gh workflow run with selftest_name=leaf-generator after the prepare push-triggered twin 53229317867 was cancelled by the dispatch concurrency group); single backend: no other backend tried
+
+CF: not-applicable (pre-publish gate run: Cloudflare release validation runs after publish)
+
+**Changelog (0.2.78):**
+
+**0.2.78 — the Leaf Generator.** The next machine of the jar's generation list ships: a horizontal-facing block entity with a 35,000 FE buffer (nothing in, 450 FE a call out), no slots, a 5-tick cooldown (five idle ticks, so one leaf every sixth tick), 300 FE a leaf and the documented 7x7x7 harvesting cube (the port fixes upstream's raw `pos.offset(-range..=range)` scan, which would be 15x15x15 at the default 7, to `pos +/- area/2` = ±3). While no neighbour signal powers it, every cycle tick it picks one leaf block in the cube (`#minecraft:leaves`), plays the block-break effect, sets it to air and adds 300 FE when the buffer has room for a whole leaf (the cycle tick still resets the counter when the room gate fails); it shares a sixth of its buffer to all six neighbours every tick (capped by the 450 FE extract a call), and a broken one keeps its FE on its item (`minecraft:block_entity_data`, upstream's `dropKeepEnergy`). In game: rig A (six oak leaves, no sink) read `1800/35000 FE` (6 x 300) with `leaves 0` and all six cells air; rig B (a redstone block beside it) froze at `0/35000 FE`, `leaves 3`, `cooldown 0/5` and resumed at `900/35000 FE` once removed; rig C (six leaves + a Crusher above) left the generator at `0/35000 FE` and the Crusher holding the whole `1800/60000 FE`; rig D (five leaves only at offsets ±4, inside the buggy ±7 scan) and rig E (a stone-only box) made 0 FE with every block standing; rig F (a 195-leaf cube) stopped at `34800/35000 FE` with 79 leaves left because 300 FE no longer fits under the cap (unchanged 40 ticks later); rig G mined a 600 FE generator in survival and it came back with `600 FE` when placed again while a fresh one read 0. Its own craft (`CIC/ELE/CAC`: four Enori Crystals, one Iron Casing, two Empowered Restonia Crystal Blocks, one oak leaf and one Advanced Coil) crafts in a vanilla table. Hosted green run 53229320947 (GitHub ubuntu-24.04, focused SELFTEST=leaf-generator): 310 tests, fmt/clippy EXIT:0, package built twice byte-identical 853,397 B sha256 `3ea50618f2f913848f6638f372b6c23a327f804c21e51322054e021ea62c5e23`, CHECK/FITS EXIT:0 (0632bb9 made for, game 26.4.1), default e2e 77 phases PASS EXIT:0, inverted SELFTEST=leaf-generator EXIT:1, SHOT_GATE=PASS with 29 frames read-open against the parsed assertions, sha256 hashes and verdict recorded in `shots-53229320947/VISUAL-VERDICT.txt`, PNGs deleted; official texture_review: No matching Minecraft textures found.

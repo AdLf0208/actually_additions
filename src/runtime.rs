@@ -10872,3 +10872,281 @@ mod heat_tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Slice 78 (0.2.78): the Leaf Generator (`TileEntityLeafGenerator`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// The Leaf Generator's block buffer: upstream `new CustomEnergyStorage(35000, 0, 450)`.
+pub const LEAF_CAPACITY: i32 = 35_000;
+
+/// What one insert into the Leaf Generator's buffer may take (`CustomEnergyStorage`'s max
+/// receive): nothing; its tick adds 300 FE internally (`receiveEnergyInternal`).
+pub const LEAF_MAX_INSERT: i32 = 0;
+
+/// What one extract from the Leaf Generator's buffer may give (`CustomEnergyStorage`'s max
+/// extract): 450 FE a call, which caps each side's share.
+pub const LEAF_MAX_EXTRACT: i32 = 450;
+
+/// FE one harvested leaf adds (`LEAF_GENERATOR_CF_PER_LEAF` default 300).
+pub const LEAF_ENERGY_PER_LEAF: i32 = 300;
+
+/// Idle ticks between two harvest cycles (`LEAF_GENERATOR_COOLDOWN` default 5): the counter
+/// compares `>=` and resets on the cycle tick, so the default cadence is one leaf every sixth
+/// tick.
+pub const LEAF_COOLDOWN: u32 = 5;
+
+/// The Leaf Generator's harvesting area side (`LEAF_GENERATOR_AREA` default 7, documented as a
+/// 7x7x7 odd cube): the harvested box is `pos +/- LEAF_AREA / 2` (3), a 7x7x7 cube.
+pub const LEAF_AREA: i32 = 7;
+
+/// The Leaf Generator's saved state: the FE buffer and the harvest cooldown counter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeafGenerator {
+    /// The buffer's FE (`CustomEnergyStorage(35000, 0, 450)`).
+    pub energy: i32,
+    /// `nextUseCounter`: ticks banked toward the next harvest cycle.
+    pub cooldown: u32,
+}
+
+/// The half-width of the harvesting cube for a side `area`: `area / 2` for the odd side
+/// upstream's config documents (7 -> 3, a 7x7x7 cube). Upstream's `TileEntityLeafGenerator`
+/// offsets its scan by the raw config value on each side (`pos.offset(-range..=range)`), which
+/// for the default 7 is a 15x15x15 cube that contradicts the config's own "7x7x7, must be an
+/// odd number" comment; the port follows the documented 7x7x7 cube and records the defect in
+/// `notes.md`.
+#[must_use]
+pub fn leaf_half(area: i32) -> i32 {
+    area.max(1) / 2
+}
+
+/// Whether an offset from the generator lies inside its harvesting cube of side `area`.
+#[must_use]
+pub fn leaf_in_area(offset: [i32; 3], area: i32) -> bool {
+    let half = leaf_half(area);
+    offset.iter().all(|d| d.abs() <= half)
+}
+
+/// Whether the buffer has room for a whole leaf's FE (`TileEntityLeafGenerator.serverTick`'s
+/// `energyProduced > 0 && energyProduced <= maxEnergyStored - energyStored`).
+#[must_use]
+pub fn leaf_can_produce(state: &LeafGenerator) -> bool {
+    LEAF_ENERGY_PER_LEAF > 0 && LEAF_ENERGY_PER_LEAF <= LEAF_CAPACITY - state.energy
+}
+
+/// One server tick (`TileEntityLeafGenerator.serverTick`): a redstone signal freezes the counter
+/// and harvests nothing; otherwise the counter climbs to `LEAF_COOLDOWN` (5 idle ticks) and on
+/// the cycle tick resets to 0, checks the buffer has room for 300 FE and, when `leaves` candidates
+/// stand in the cube, draws `next_int(leaves)` to pick one and adds 300 FE, returning the picked
+/// index. `next_int` is called only when a harvest happens.
+pub fn leaf_tick(
+    state: &mut LeafGenerator,
+    powered: bool,
+    leaves: usize,
+    mut next_int: impl FnMut(u32) -> u32,
+) -> Option<usize> {
+    if powered {
+        return None;
+    }
+    if state.cooldown < LEAF_COOLDOWN {
+        state.cooldown += 1;
+        return None;
+    }
+    state.cooldown = 0;
+    if !leaf_can_produce(state) || leaves == 0 {
+        return None;
+    }
+    let bound = u32::try_from(leaves).unwrap_or(u32::MAX);
+    let pick = next_int(bound);
+    let index = usize::try_from(pick).unwrap_or(0).min(leaves - 1);
+    state.energy += LEAF_ENERGY_PER_LEAF;
+    Some(index)
+}
+
+/// How much the Leaf Generator offers each of its six sides per tick (`TileEntityBase.serverTick`
+/// over `ISharingEnergyProvider`): a sixth of the buffer, or the whole buffer when that rounds to
+/// zero; the buffer's 450 FE extract cap still bounds each move.
+#[must_use]
+pub fn leaf_share_amount(total: i32) -> i32 {
+    if total <= 0 {
+        return 0;
+    }
+    let share = total / 6;
+    if share > 0 { share } else { total }
+}
+
+/// The buffer a broken Leaf Generator's item restores (`AABlockItem.BlockEntityEnergyItem`,
+/// upstream's `dropKeepEnergy`): clamped into `0..=35000`.
+#[must_use]
+pub fn restored_leaf_energy(saved: i32) -> i32 {
+    clamp_energy(saved, LEAF_CAPACITY)
+}
+
+#[cfg(test)]
+mod leaf_tests {
+    use super::*;
+
+    #[test]
+    fn the_leaf_generator_constants_are_upstreams() {
+        assert_eq!(LEAF_CAPACITY, 35_000);
+        assert_eq!(LEAF_MAX_INSERT, 0);
+        assert_eq!(LEAF_MAX_EXTRACT, 450);
+        assert_eq!(LEAF_ENERGY_PER_LEAF, 300);
+        assert_eq!(LEAF_COOLDOWN, 5);
+        assert_eq!(LEAF_AREA, 7);
+    }
+
+    #[test]
+    fn the_leaf_generator_harvests_one_leaf_every_sixth_tick_and_adds_300_fe() {
+        let mut state = LeafGenerator::default();
+        for tick in 1..=5 {
+            let picked = leaf_tick(&mut state, false, 10, |_| 0);
+            assert_eq!(picked, None, "no harvest before the cycle tick {tick}");
+            assert_eq!(state.cooldown, tick);
+            assert_eq!(state.energy, 0);
+        }
+        let picked = leaf_tick(&mut state, false, 10, |bound| bound - 1);
+        assert_eq!(picked, Some(9), "the pick is an index into the candidates");
+        assert_eq!(state.energy, 300);
+        assert_eq!(state.cooldown, 0);
+        let mut state = LeafGenerator::default();
+        let mut picks = 0;
+        for _ in 0..30 {
+            if leaf_tick(&mut state, false, 4, |_| 0).is_some() {
+                picks += 1;
+            }
+        }
+        assert_eq!(picks, 5, "cooldown 5 is one leaf every sixth tick");
+        assert_eq!(state.energy, 1_500);
+        let mut empty = LeafGenerator {
+            energy: 600,
+            cooldown: 5,
+        };
+        let picked = leaf_tick(&mut empty, false, 0, |_| 0);
+        assert_eq!(picked, None, "an empty cube harvests nothing");
+        assert_eq!(empty.energy, 600);
+        assert_eq!(empty.cooldown, 0, "the cycle tick resets the counter");
+    }
+
+    #[test]
+    fn a_redstone_signal_freezes_the_leaf_generator() {
+        let mut state = LeafGenerator {
+            energy: 0,
+            cooldown: 3,
+        };
+        for _ in 0..10 {
+            let picked = leaf_tick(&mut state, true, 5, |_| 0);
+            assert_eq!(picked, None, "a powered generator harvests nothing");
+        }
+        assert_eq!(state.energy, 0);
+        assert_eq!(state.cooldown, 3, "powered ticks leave the counter alone");
+        let picked = leaf_tick(&mut state, false, 5, |_| 0);
+        assert_eq!(picked, None);
+        assert_eq!(state.cooldown, 4);
+        let picked = leaf_tick(&mut state, false, 5, |_| 0);
+        assert_eq!(picked, None);
+        assert_eq!(state.cooldown, 5);
+        let picked = leaf_tick(&mut state, false, 5, |_| 2);
+        assert_eq!(picked, Some(2));
+        assert_eq!(state.energy, 300);
+    }
+
+    #[test]
+    fn the_leaf_generator_only_harvests_when_300_fe_fits() {
+        let almost_full = LeafGenerator {
+            energy: 34_701,
+            cooldown: 0,
+        };
+        assert!(
+            !leaf_can_produce(&almost_full),
+            "299 FE of room is not enough"
+        );
+        let exact_room = LeafGenerator {
+            energy: 34_700,
+            cooldown: 0,
+        };
+        assert!(leaf_can_produce(&exact_room), "exactly 300 FE of room fits");
+        let full = LeafGenerator {
+            energy: 35_000,
+            cooldown: 0,
+        };
+        assert!(!leaf_can_produce(&full));
+        let mut almost = LeafGenerator {
+            energy: 34_701,
+            cooldown: 5,
+        };
+        let picked = leaf_tick(&mut almost, false, 5, |_| 0);
+        assert_eq!(picked, None, "no leaf is taken without room");
+        assert_eq!(almost.energy, 34_701);
+        assert_eq!(almost.cooldown, 0, "the cycle tick resets the counter");
+        let mut exact = LeafGenerator {
+            energy: 34_700,
+            cooldown: 5,
+        };
+        let picked = leaf_tick(&mut exact, false, 5, |_| 1);
+        assert_eq!(picked, Some(1));
+        assert_eq!(exact.energy, 35_000);
+        let mut full = LeafGenerator {
+            energy: 35_000,
+            cooldown: 5,
+        };
+        let picked = leaf_tick(&mut full, false, 5, |_| 0);
+        assert_eq!(picked, None, "no leaf is taken at the cap");
+        assert_eq!(full.energy, 35_000);
+    }
+
+    #[test]
+    fn the_leaf_generator_harvests_a_seven_by_seven_by_seven_cube() {
+        assert_eq!(leaf_half(LEAF_AREA), 3, "area 7 is a 7x7x7 cube, +/-3");
+        let inside = [
+            [0, 0, 0],
+            [3, 0, 0],
+            [-3, 0, 0],
+            [0, 3, 0],
+            [0, -3, 0],
+            [0, 0, 3],
+            [0, 0, -3],
+            [3, -3, 3],
+            [-3, 3, -3],
+        ];
+        for offset in inside {
+            assert!(leaf_in_area(offset, LEAF_AREA), "{offset:?} is inside");
+        }
+        let outside = [
+            [4, 0, 0],
+            [-4, 0, 0],
+            [0, 4, 0],
+            [0, -4, 0],
+            [0, 0, 4],
+            [0, 0, -4],
+            [3, 3, 4],
+        ];
+        for offset in outside {
+            assert!(!leaf_in_area(offset, LEAF_AREA), "{offset:?} is outside");
+        }
+        assert_eq!(leaf_half(1), 0, "area 1 is the generator's own cell");
+        assert!(leaf_in_area([0, 0, 0], 1));
+        assert!(!leaf_in_area([1, 0, 0], 1));
+        assert_eq!(leaf_half(9), 4);
+    }
+
+    #[test]
+    fn the_leaf_generator_shares_a_sixth_or_the_whole_under_six() {
+        assert_eq!(leaf_share_amount(0), 0);
+        assert_eq!(leaf_share_amount(-40), 0);
+        assert_eq!(leaf_share_amount(5), 5, "under 6: the whole buffer");
+        assert_eq!(leaf_share_amount(6), 1);
+        assert_eq!(leaf_share_amount(300), 50);
+        assert_eq!(leaf_share_amount(450), 75);
+        assert_eq!(leaf_share_amount(35_000), 5_833);
+    }
+
+    #[test]
+    fn a_restored_leaf_generator_clamps_its_energy() {
+        assert_eq!(restored_leaf_energy(-5), 0);
+        assert_eq!(restored_leaf_energy(0), 0);
+        assert_eq!(restored_leaf_energy(1_800), 1_800);
+        assert_eq!(restored_leaf_energy(35_000), 35_000);
+        assert_eq!(restored_leaf_energy(40_000), 35_000);
+    }
+}

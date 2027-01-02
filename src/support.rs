@@ -2137,6 +2137,10 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
             // all six neighbours (upstream's `ISharingEnergyProvider`).
             crate::heat::publish_shape(host, level, generator);
             crate::heat::share_energy(host, level, generator);
+        } else if kind.as_deref() == Some(crate::leaf::LEAF) {
+            // The Leaf Generator shares its FE to all six neighbours (upstream's
+            // `ISharingEnergyProvider`).
+            crate::leaf::share_energy(host, level, generator);
         }
     }
     if !later.is_empty() {
@@ -2496,6 +2500,7 @@ const RECONSTRUCTOR_TYPE_ID: &str = "actuallyadditions:atomic_reconstructor_bloc
 const POWERED_FURNACE_TYPE_ID: &str = "actuallyadditions:furnace_block_entity";
 const FARMER_TYPE_ID: &str = "actuallyadditions:farmer_block_entity";
 const DISPLAY_STAND_TYPE_ID: &str = "actuallyadditions:display_stand_block_entity";
+const LEAF_TYPE_ID: &str = "actuallyadditions:leaf_generator_block_entity";
 
 /// A compound's key for `name`. [`Compound`]'s key type is not exported, so the key is taken
 /// from a string tag's own payload: the same conversion a mod's NBT string uses.
@@ -2537,6 +2542,9 @@ const FARMER_STATE_KEYS: [&str; 1] = ["energy"];
 /// The display stand's item carries only its buffer: upstream's loot copies the
 /// `actuallyadditions:energy` component (the slot's item spills as usual).
 const DISPLAY_STAND_STATE_KEYS: [&str; 1] = ["energy"];
+/// The Leaf Generator's item carries only its buffer: upstream's loot copies its
+/// `actuallyadditions:energy` component and nothing else (the cooldown is not saved upstream).
+const LEAF_STATE_KEYS: [&str; 1] = ["energy"];
 
 /// The machines' own items, resolved once at registration. `block_drops` runs with a read-only
 /// [`LevelHost`], which cannot name an item, so the drop is matched against the key registration
@@ -2548,6 +2556,7 @@ static RECONSTRUCTOR_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static POWERED_FURNACE_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static FARMER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static DISPLAY_STAND_ITEM: OnceLock<ItemKey> = OnceLock::new();
+static LEAF_ITEM: OnceLock<ItemKey> = OnceLock::new();
 
 /// Record the farmer item's key for `block_drops` (its `declare` resolves it, as the
 /// digger's pickaxe key is resolved in its own module).
@@ -2560,6 +2569,11 @@ pub(crate) fn note_display_stand_item(item: ItemKey) {
     let _ = DISPLAY_STAND_ITEM.set(item);
 }
 
+/// Record the Leaf Generator item's key for `block_drops` (`leaf::declare` resolves it).
+pub(crate) fn note_leaf_item(item: ItemKey) {
+    let _ = LEAF_ITEM.set(item);
+}
+
 /// The item key of the machine `block` names, once registration has resolved it.
 fn machine_item(block: &str) -> Option<ItemKey> {
     match block {
@@ -2570,6 +2584,7 @@ fn machine_item(block: &str) -> Option<ItemKey> {
         POWERED_FURNACE => POWERED_FURNACE_ITEM.get().copied(),
         crate::farmer::FARMER => FARMER_ITEM.get().copied(),
         crate::displaystand::DISPLAY_STAND => DISPLAY_STAND_ITEM.get().copied(),
+        crate::leaf::LEAF => LEAF_ITEM.get().copied(),
         _ => None,
     }
 }
@@ -2615,6 +2630,7 @@ pub(crate) fn on_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<
         crate::displaystand::DISPLAY_STAND => {
             Some((DISPLAY_STAND_TYPE_ID, DISPLAY_STAND_STATE_KEYS.as_slice()))
         }
+        crate::leaf::LEAF => Some((LEAF_TYPE_ID, LEAF_STATE_KEYS.as_slice())),
         _ => None,
     }) else {
         return Flow::Continue;
@@ -2944,6 +2960,7 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         && kind != crate::batterybox::BATTERY_BOX
         && kind != crate::shock::SHOCK
         && kind != crate::heat::HEAT
+        && kind != crate::leaf::LEAF
         && !crate::laserrelay::is_relay(&kind)
     {
         return NO_MACHINE.to_owned();
@@ -3251,6 +3268,9 @@ pub(crate) fn status_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
     }
     if kind == crate::heat::HEAT {
         return crate::heat::line(host, level, pos, t);
+    }
+    if kind == crate::leaf::LEAF {
+        return crate::leaf::line(host, level, pos, t);
     }
     if kind == crate::phantomworker::PHANTOM_PLACER || kind == crate::phantomworker::PHANTOM_BREAKER
     {

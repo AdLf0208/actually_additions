@@ -53,6 +53,7 @@ pub mod heat;
 pub mod iteminterface;
 pub mod laserrelay;
 pub mod lavafactory;
+pub mod leaf;
 pub mod liquiface;
 pub mod longbreaker;
 pub mod oil;
@@ -194,6 +195,10 @@ impl Hooks for Mod {
         // Slice 77 (0.2.77): the Heat Collector — a 30,000 FE buffer (nothing in / 80 a call
         // out) making 40 FE a tick from four lava/magma neighbours and sharing to all six sides.
         heat::declare(registrar);
+        // Slice 78 (0.2.78): the Leaf Generator — a 35,000 FE buffer (nothing in / 450 a call
+        // out) harvesting one leaf in its 7x7x7 cube every sixth tick for 300 FE while unpowered
+        // and sharing to all six sides.
+        leaf::declare(registrar);
     }
 
     /// The components this package registers before content loads: the battery's

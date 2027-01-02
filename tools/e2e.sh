@@ -361,6 +361,17 @@
 #    its own craft (four iron bars, a repeater, two
 #    Advanced Coils, an Enori Crystal and an Iron Casing) crafts in a vanilla table;
 #    SELFTEST=heat-collector inverts the four-lava FE assertion to `EXIT:1`;
+#  - (0.2.78) the Leaf Generator: a 35,000 FE buffer (nothing in, 450 a call out) that
+#    harvests one oak leaf in its 7x7x7 cube every sixth tick for 300 FE while unpowered and
+#    shares a sixth of its buffer to all six neighbours each tick. Rig A (six leaves, no
+#    sink) reads 1800/35000 FE with the leaves gone; rig B (a redstone block beside it)
+#    freezes at 0 FE with the leaves standing and resumes at 900 FE once removed; rig C
+#    (six leaves and a Crusher above) leaves the generator at 0 and the Crusher holding the
+#    whole 1800 FE; rig D (leaves only at +/-4) and rig E (a stone-only box) make 0 FE with
+#    every block standing; rig F (a full leaf cube) stops at 34,800 FE with 79 leaves left
+#    because 300 FE no longer fits under the cap; rig G (a survival break) proves the item
+#    carries its FE back; SELFTEST=leaf-generator inverts the leaf-consumed/FE assertion to
+#    `EXIT:1`;
 #  - with CONTROL_GAME set, an unmodded game on the same scratch home knows neither id
 #    (`setblock` answers `Unknown block type`), so the ids are the package's.
 #
@@ -437,7 +448,7 @@
 # the pre-0.2.4 state, so it must fail on this package.
 #
 #   GAME=<launcher-built horizon-client> [CTL=<horizon-ctl>] [CONTROL_GAME=<unmodded game>] \
-#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface|liquiface|energyface|phantomplacer|phantomworker|redstoneface|oregen|cropgen|coffee-crop|flaxgen|ricegen|riceprod|ricepaper|empower|crush|restonia|palis|diamatine|void|emeradic|enori|cluster|restonia-cluster|palis-cluster|diamatine-cluster|void-cluster|emeradic-cluster|energizer|battery-box|laser-range|laser-item|screen|shape|shock|heat-collector] [NEGATIVE=1] tools/e2e.sh
+#       [SELFTEST=1|drops|ore|laser|item|pulse|lens|lens-effect|detonation|killer|disenchant|comparator|double|furnace|press|coffee|ferment|coffee-ingredient|oil-generator|fluid-collector|lava-factory|xp-solidifier|breaker-placer|long-range-breaker|ranged-collector|vertical-digger|dropper|farmer|feeder|item-interface|player-interface|phantomface|liquiface|energyface|phantomplacer|phantomworker|redstoneface|oregen|cropgen|coffee-crop|flaxgen|ricegen|riceprod|ricepaper|empower|crush|restonia|palis|diamatine|void|emeradic|enori|cluster|restonia-cluster|palis-cluster|diamatine-cluster|void-cluster|emeradic-cluster|energizer|battery-box|laser-range|laser-item|screen|shape|shock|heat-collector|leaf-generator] [NEGATIVE=1] tools/e2e.sh
 set -euo pipefail
 export LC_ALL=C
 
@@ -589,12 +600,12 @@ info() { # info X Y Z: this machine's status line, after a fresh reply arrives
     local out line before
     # No earlier reply for this position is not an error: `grep` exits 1 when it finds none, and
     # `pipefail` would make the assignment fatal.
-    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Display Stand|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface|Phantom Placer|Phantom Breaker|Phantom Redstoneface|Energizer|Enervator|Battery Box|Shock Suppressor|Heat Collector|Energy Laser Relay|Item Laser Relay|Fluid Laser Relay) at $1,$2,$3:" | head -1 || true)
+    before=$(ctl messages 20 | jq -r '.chat[]' | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Display Stand|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface|Phantom Placer|Phantom Breaker|Phantom Redstoneface|Energizer|Enervator|Battery Box|Shock Suppressor|Heat Collector|Leaf Generator|Energy Laser Relay|Item Laser Relay|Fluid Laser Relay) at $1,$2,$3:" | head -1 || true)
     say "actuallyadditions info $1 $2 $3"
     for _ in $(seq 1 25); do
         ctl wait 4 >/dev/null
         out=$(ctl messages 20)
-        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Display Stand|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface|Phantom Placer|Phantom Breaker|Phantom Redstoneface|Energizer|Enervator|Battery Box|Shock Suppressor|Heat Collector|Energy Laser Relay|Item Laser Relay|Fluid Laser Relay) at $1,$2,$3:|No Actually Additions machine" | head -1)
+        line=$(jq -r '.chat[]' <<<"$out" | grep -E "(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Empowerer|Display Stand|Fermenting Barrel|Oil Generator|Fluid Collector|Fluid Placer|Experience Solidifier|Auto-Breaker|Auto-Placer|Long-Range Breaker|Ranged Collector|Vertical Digger|Automatic Precision Dropper|Farmer|Feeder|Item Interface|Hopping Item Interface|Phantom Itemface|Phantom Liquiface|Phantom Energyface|Phantom Placer|Phantom Breaker|Phantom Redstoneface|Energizer|Enervator|Battery Box|Shock Suppressor|Heat Collector|Leaf Generator|Energy Laser Relay|Item Laser Relay|Fluid Laser Relay) at $1,$2,$3:|No Actually Additions machine" | head -1)
         if [ -n "$line" ] && [ "$line" != "$before" ]; then
             echo "$line"
             return
@@ -613,10 +624,12 @@ expect_info() { # expect_info X Y Z SUBSTRING
 }
 
 # The energy in an info line: the number before "/60000" or "/300000".
-energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Display Stand|Oil Generator|Lava Factory Controller|Energizer|Enervator|Battery Box|Shock Suppressor|Heat Collector) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
+energy_of() { sed -nE 's/.*(Coal Generator|Crusher|Atomic Reconstructor|Powered Furnace|Canola Press|Coffee Machine|Display Stand|Oil Generator|Lava Factory Controller|Energizer|Enervator|Battery Box|Shock Suppressor|Heat Collector|Leaf Generator) at [-0-9]+,[-0-9]+,[-0-9]+: ([0-9]+)\/[0-9]+ (FE|CF).*/\2/p' <<<"$1"; }
 heat_counted_of() { sed -nE 's/.*counted ([0-9]+)\/5,.*/\1/p' <<<"$1"; }
 heat_timer_of() { sed -nE 's/.*timer ([0-9]+)\/1000,.*/\1/p' <<<"$1"; }
 heat_t_of() { sed -nE 's/.*t=([0-9]+).*/\1/p' <<<"$1"; }
+leaf_leaves_of() { sed -nE 's/.*leaves ([0-9]+),.*/\1/p' <<<"$1"; }
+leaf_cooldown_of() { sed -nE 's/.*cooldown ([0-9]+)\/[0-9]+,.*/\1/p' <<<"$1"; }
 burning_of() { sed -nE 's/.*burning ([0-9]+)\/([0-9]+).*/\1/p' <<<"$1"; }
 burn_max_of() { sed -nE 's/.*burning [0-9]+\/([0-9]+).*/\1/p' <<<"$1"; }
 progress_of() { sed -nE 's/.*progress ([0-9]+)\/[0-9]+.*/\1/p' <<<"$1"; }
@@ -2621,6 +2634,247 @@ heat_collector_phase() { # [ROW]: the rig's base z row (default HTCZ; the early 
     echo "  screenshot: heat-collector.png (read-open by the agent, never committed)"
 }
 
+# The Leaf Generator (0.2.78): `TileEntityLeafGenerator` (`cd9d9c63`): a 35,000 FE buffer
+# (`CustomEnergyStorage(35000, 0, 450)`), no slots, `LEAF_GENERATOR_COOLDOWN = 5` (five idle
+# ticks, one leaf every sixth tick), `LEAF_GENERATOR_CF_PER_LEAF = 300`, `LEAF_GENERATOR_AREA =
+# 7` (the documented 7x7x7 cube, +/-3; upstream's raw `pos.offset(-range..=range)` would be
+# 15x15x15), the `#minecraft:leaves` pick and break to air, and the base class's
+# `ISharingEnergyProvider` (a sixth of the buffer to all six neighbours each tick, capped by the
+# 450 FE extract a call).
+# Rig A: six oak leaves in the cube, no sink -> 1800/35000 FE (6 x 300) and the leaves gone.
+# Rig B: a redstone block beside it freezes the counter and the leaves; removing it resumes.
+# Rig C: six leaves and a Crusher above -> the generator drains to 0 and the Crusher holds 1800.
+# Rig D: five leaves at +/-4 (outside the 7x7x7 cube, inside upstream's buggy +/-7 scan) stay.
+# Rig E: a stone-only 7x7x7 box makes 0 FE.
+# Rig F: a full leaf cube stops at 34,800 FE (116 leaves; 300 FE no longer fits) with 79 left.
+# Rig G: a broken generator keeps its FE on its item and comes back with it.
+LGZ=-440
+leaf_prepare_row() { # leaf_prepare_row ROW: load the chunk, stone floor, clear air, stand on it
+    local row=$1
+    ctl command "tp @s 20.5 110 $(centre "$((row + 10))")" >/dev/null
+    ctl wait 6
+    ctl command "fill 10 99 $((row - 10)) 30 99 $((row + 10)) minecraft:stone" >/dev/null
+    ctl command "fill 10 100 $((row - 10)) 30 108 $((row + 10)) minecraft:air" >/dev/null
+    ctl command "tp @s 20.5 100 $(centre "$((row + 10))")" >/dev/null
+    ctl wait 6
+}
+leaf_generator_phase() { # [ROW]: the rig's base z row (default LGZ; the early SELFTEST run uses a free arena row)
+    local row=${1:-$LGZ}
+    local rb=$((row - 20)) rc=$((row - 40)) rd=$((row - 60))
+    local re=$((row - 80)) rf=$((row - 100)) rg=$((row - 120))
+    local line line2 e leaves before after placed drop held
+    ctl command "gamemode creative @s" >/dev/null
+    ctl command "kill @e[type=!minecraft:player]" >/dev/null
+    ctl wait 4
+
+    # Rig A: six oak leaves inside the 7x7x7 cube, no energy sink.
+    leaf_prepare_row "$row"
+    for at in "17 100 $row" "23 100 $row" "20 100 $((row - 3))" "20 100 $((row + 3))" "20 103 $row" "17 103 $((row - 3))"; do
+        set -- $at
+        ctl command "setblock $1 $2 $3 minecraft:oak_leaves[persistent=true]" >/dev/null
+    done
+    ctl command "setblock 20 100 $row actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 6
+    expect_block 20 100 "$row" actuallyadditions:leaf_generator
+    line=$(info 20 100 "$row")
+    echo "  rig A, start: $line"
+    for _ in $(seq 1 30); do
+        line=$(info 20 100 "$row")
+        [ "$(leaf_leaves_of "$line")" = 0 ] && break
+        ctl wait 8 >/dev/null
+    done
+    leaves=$(leaf_leaves_of "$line")
+    e=$(energy_of "$line")
+    echo "  rig A, after six leaves: $line"
+    if [ "$SELFTEST" = leaf-generator ]; then
+        [ "$e" = 0 ] && [ "$leaves" = 6 ] || fail "SELFTEST leaf-generator: the Leaf Generator consumed $((6 - leaves)) leaves and made $e FE (the real assertion: 300 FE per leaf); the flipped assertion 'it consumes no leaves and makes no FE' fails, so the real one can fail (selftest: must fail)"
+        fail "SELFTEST leaf-generator: the flipped assertion passed (no leaves consumed, 0 FE), so it proves nothing"
+    fi
+    [ "$leaves" = 0 ] || fail "rig A's six leaves were not all harvested: $line"
+    [ "$e" = 1800 ] || fail "rig A should hold 1800/35000 FE (six leaves x 300): $line"
+    for at in "17 100 $row" "23 100 $row" "20 100 $((row - 3))" "20 100 $((row + 3))" "20 103 $row" "17 103 $((row - 3))"; do
+        set -- $at
+        expect_air "$1" "$2" "$3"
+    done
+
+    # Rig B: a redstone block beside the generator freezes it; removing it resumes.
+    leaf_prepare_row "$rb"
+    for at in "17 100 $rb" "23 100 $rb" "20 100 $((rb - 3))"; do
+        set -- $at
+        ctl command "setblock $1 $2 $3 minecraft:oak_leaves[persistent=true]" >/dev/null
+    done
+    ctl command "setblock 19 100 $rb minecraft:redstone_block" >/dev/null
+    ctl command "setblock 20 100 $rb actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 40
+    expect_block 20 100 "$rb" actuallyadditions:leaf_generator
+    line=$(info 20 100 "$rb")
+    echo "  rig B, powered 40 ticks: $line"
+    [ "$(energy_of "$line")" = 0 ] || fail "a redstone-powered Leaf Generator made FE: $line"
+    [ "$(leaf_leaves_of "$line")" = 3 ] || fail "a redstone-powered Leaf Generator took a leaf: $line"
+    [ "$(leaf_cooldown_of "$line")" = 0 ] || fail "a redstone-powered Leaf Generator advanced its counter: $line"
+    for at in "17 100 $rb" "23 100 $rb" "20 100 $((rb - 3))"; do
+        set -- $at
+        expect_block "$1" "$2" "$3" minecraft:oak_leaves
+    done
+    ctl command "setblock 19 100 $rb minecraft:air" >/dev/null
+    for _ in $(seq 1 30); do
+        line=$(info 20 100 "$rb")
+        [ "$(leaf_leaves_of "$line")" = 0 ] && break
+        ctl wait 8 >/dev/null
+    done
+    echo "  rig B, unpowered: $line"
+    [ "$(leaf_leaves_of "$line")" = 0 ] || fail "the unpowered Leaf Generator did not resume harvesting: $line"
+    [ "$(energy_of "$line")" = 900 ] || fail "rig B should hold 900/35000 FE (three leaves x 300): $line"
+
+    # Rig C: six leaves and a Crusher above: the generator shares its FE away and the Crusher
+    # holds the whole 1800 FE (conservation).
+    leaf_prepare_row "$rc"
+    for at in "17 100 $rc" "23 100 $rc" "20 100 $((rc - 3))" "20 100 $((rc + 3))" "17 103 $rc" "23 103 $rc"; do
+        set -- $at
+        ctl command "setblock $1 $2 $3 minecraft:oak_leaves[persistent=true]" >/dev/null
+    done
+    ctl command "setblock 20 101 $rc actuallyadditions:crusher" >/dev/null
+    ctl command "setblock 20 100 $rc actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 6
+    expect_block 20 100 "$rc" actuallyadditions:leaf_generator
+    expect_block 20 101 "$rc" actuallyadditions:crusher
+    for _ in $(seq 1 30); do
+        line=$(info 20 100 "$rc")
+        [ "$(leaf_leaves_of "$line")" = 0 ] && break
+        ctl wait 8 >/dev/null
+    done
+    [ "$(leaf_leaves_of "$line")" = 0 ] || fail "rig C's six leaves were not all harvested: $line"
+    for _ in $(seq 1 20); do
+        line=$(info 20 100 "$rc")
+        [ "$(energy_of "$line")" = 0 ] && break
+        ctl wait 8 >/dev/null
+    done
+    line2=$(info 20 101 "$rc")
+    echo "  rig C, generator: $line"
+    echo "  rig C, crusher above: $line2"
+    [ "$(energy_of "$line")" = 0 ] || fail "the sharing Leaf Generator should drain its buffer into the Crusher: $line"
+    [ "$(energy_of "$line2")" = 1800 ] || fail "the Crusher above the Leaf Generator should hold the whole 1800 FE (six leaves x 300): $line2"
+
+    # Rig D: five leaves at +/-4 (outside the documented 7x7x7 cube, inside upstream's raw +/-7
+    # scan): none is taken and the buffer stays 0 (the defect fix).
+    leaf_prepare_row "$rd"
+    for at in "20 100 $((rd - 4))" "20 100 $((rd + 4))" "16 100 $rd" "24 100 $rd" "20 104 $rd"; do
+        set -- $at
+        ctl command "setblock $1 $2 $3 minecraft:oak_leaves[persistent=true]" >/dev/null
+    done
+    ctl command "setblock 20 100 $rd actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 50
+    line=$(info 20 100 "$rd")
+    echo "  rig D (leaves only at +/-4): $line"
+    [ "$(energy_of "$line")" = 0 ] || fail "the Leaf Generator harvested a leaf outside its 7x7x7 cube: $line"
+    [ "$(leaf_leaves_of "$line")" = 0 ] || fail "rig D's info should count no leaves inside the cube: $line"
+    for at in "20 100 $((rd - 4))" "20 100 $((rd + 4))" "16 100 $rd" "24 100 $rd" "20 104 $rd"; do
+        set -- $at
+        expect_block "$1" "$2" "$3" minecraft:oak_leaves
+    done
+    # One frame of rig D from the side: the generator standing among the five untouched leaves
+    # at +/-4 (the 7x7x7 boundary that keeps them). Same 5-block stance as the heat rig
+    # (look-at-block fails beyond reach: 16.5,100,row+3.5 worked in run 53190516724).
+    ctl command "tp @s 16.5 100 $(centre "$((rd + 3))")" >/dev/null
+    ctl wait 10
+    ctl look-at-block 20 100 "$rd" up >/dev/null
+    ctl wait 4
+    ctl screenshot "$SHOT_DIR/leaf-generator.png" >/dev/null 2>&1 || true
+    echo "  screenshot: leaf-generator.png (read-open by the agent, never committed)"
+
+    # Rig E: a stone-only 7x7x7 box makes 0 FE and loses no stone.
+    leaf_prepare_row "$re"
+    ctl command "fill 17 100 $((re - 3)) 23 103 $((re + 3)) minecraft:stone" >/dev/null
+    ctl command "setblock 20 100 $re actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 50
+    line=$(info 20 100 "$re")
+    echo "  rig E (stone-only box): $line"
+    [ "$(energy_of "$line")" = 0 ] || fail "a Leaf Generator in a stone-only box made FE: $line"
+    expect_block 17 100 "$re" minecraft:stone
+    expect_block 23 103 "$((re + 3))" minecraft:stone
+
+    # Rig F: a full leaf cube stops at 34,800 FE: 116 leaves x 300 fit under the 35,000 cap
+    # (300 more would pass it), so 79 of the 195 leaves stay and the buffer stops growing.
+    leaf_prepare_row "$rf"
+    ctl command "fill 17 100 $((rf - 3)) 23 103 $((rf + 3)) minecraft:oak_leaves[persistent=true]" >/dev/null
+    ctl command "setblock 20 100 $rf actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 6
+    line=""
+    for _ in $(seq 1 90); do
+        line=$(info 20 100 "$rf")
+        [ "$(energy_of "$line")" = 34800 ] && break
+        ctl wait 12 >/dev/null
+    done
+    echo "  rig F, at the room gate: $line"
+    [ "$(energy_of "$line")" = 34800 ] || fail "the full leaf cube should stop at 34,800 FE (116 leaves; 300 more would pass the 35,000 cap): $line"
+    [ "$(leaf_leaves_of "$line")" = 79 ] || fail "rig F should have 79 of 195 leaves left (116 x 300 = 34,800 FE): $line"
+    ctl wait 40
+    line2=$(info 20 100 "$rf")
+    echo "  rig F, 40 ticks later: $line2"
+    [ "$(energy_of "$line2")" = 34800 ] || fail "the Leaf Generator passed its room gate (34,800 FE, 200 room < 300): $line2"
+    [ "$(leaf_leaves_of "$line2")" = 79 ] || fail "the Leaf Generator took a leaf with only 200 FE of room: $line2"
+
+    # Rig G: a broken Leaf Generator keeps its FE on its item (upstream's dropKeepEnergy) and
+    # comes back with it when placed again; a fresh machine reads 0.
+    leaf_prepare_row "$rg"
+    ctl command "setblock 17 100 $rg minecraft:oak_leaves[persistent=true]" >/dev/null
+    ctl command "setblock 23 100 $rg minecraft:oak_leaves[persistent=true]" >/dev/null
+    ctl command "setblock 20 100 $rg actuallyadditions:leaf_generator" >/dev/null
+    for _ in $(seq 1 30); do
+        line=$(info 20 100 "$rg")
+        [ "$(leaf_leaves_of "$line")" = 0 ] && break
+        ctl wait 8 >/dev/null
+    done
+    echo "  rig G, before the break: $line"
+    before=$(energy_of "$line")
+    [ "$before" = 600 ] || fail "rig G should hold 600/35000 FE before the break (two leaves): $line"
+    # A raw `ctl tp` across the generator cell trips the server's moved-wrongly collision
+    # check and pulls the player back (run 53216820122); stand_at uses the server /tp and
+    # asserts the stance. The inventory is cleared so the pickup lands in the hotbar.
+    ctl command "clear @s" >/dev/null
+    ctl command "gamemode survival @s" >/dev/null
+    ctl command "item replace entity @s hotbar.0 with minecraft:iron_pickaxe 1" >/dev/null
+    ctl wait 4
+    ctl select 1 >/dev/null
+    ctl wait 3
+    stand_at 20.5 100 "$(centre "$((rg - 3))")"
+    BREAK=$(ctl break 20 100 "$rg" --timeout 60) || fail "the charged Leaf Generator did not break"
+    echo "  break: $(jq -c '{drops, picked_up, items_left_on_ground}' <<<"$BREAK")"
+    ctl wait 30
+    GONE=$(block_state_of 20 100 "$rg")
+    [ "$GONE" = "minecraft:air" ] || fail "the Leaf Generator was not broken ($GONE)"
+    jq -e '((.drops["actuallyadditions:leaf_generator"] // 0) + (.picked_up["actuallyadditions:leaf_generator"] // 0)) >= 1' \
+        <<<"$BREAK" >/dev/null || fail "the broken Leaf Generator did not drop itself: $BREAK"
+    ctl command "gamemode creative @s" >/dev/null
+    ctl wait 4
+    stand_at 20.5 100 "$(centre "$rg")"
+    ctl wait 40
+    for _ in 1 2 3; do
+        ctl select actuallyadditions:leaf_generator >/dev/null 2>&1 && break
+        drop=$(ctl entities 12 item | jq -r '[.entities[] | select(.item.item == "actuallyadditions:leaf_generator") | .position] | first // empty | @csv')
+        [ -n "$drop" ] || break
+        echo "  the drop lies at $drop"
+        IFS=, read -r dx dy dz <<<"$drop"
+        ctl tp "$dx" "$dy" "$dz" >/dev/null
+        ctl wait 20
+    done
+    held=$(ctl inventory | jq -r '.held.item // empty')
+    echo "  held after the walk: ${held:-none}"
+    [ "$held" = "actuallyadditions:leaf_generator" ] || fail "the broken Leaf Generator was not picked up: $(ctl inventory | jq -c '.counts')"
+    stand_at 20.5 100 "$(centre "$((rg + 2))")"
+    ctl place 20 100 "$rg" >/dev/null || fail "the Leaf Generator could not be placed again"
+    ctl wait 10
+    expect_block 20 100 "$rg" actuallyadditions:leaf_generator
+    after=$(energy_of "$(info 20 100 "$rg")")
+    echo "  rig G, after placing it again: $after FE (was $before)"
+    [ "$after" = "$before" ] || fail "the broken Leaf Generator lost its FE on its item ($before -> $after)"
+    ctl command "setblock 22 100 $rg actuallyadditions:leaf_generator" >/dev/null
+    ctl wait 8
+    line=$(info 22 100 "$rg")
+    [ "$(energy_of "$line")" = 0 ] || fail "a fresh Leaf Generator has FE: $line"
+    echo "  the Leaf Generator (0.2.78): six leaves in the 7x7x7 cube made 1800/35000 FE and are gone, a redstone block froze it at 0 FE and it resumed at 900 FE once removed, a Crusher above received the whole 1800 FE while the generator drained to 0, five leaves at +/-4 and a stone-only box made 0 FE with every block standing, the full cube stopped at 34,800 FE with 79 leaves left, and a broken generator kept its 600 FE on its item"
+}
+
 cleanup() {
     ctl quit >/dev/null 2>&1 || true
     sleep 1
@@ -2802,6 +3056,12 @@ if [ "$SELFTEST" = heat-collector ]; then
     echo "== SELFTEST heat-collector: the Heat Collector rig, early (the inversion only) =="
     heat_collector_phase 40
     fail "SELFTEST heat-collector: the focused leg returned without its inversion"
+fi
+# The Leaf Generator's inversion (row 40 is a free arena row; the phase loads its own rows).
+if [ "$SELFTEST" = leaf-generator ]; then
+    echo "== SELFTEST leaf-generator: the Leaf Generator rig, early (the inversion only) =="
+    leaf_generator_phase 40
+    fail "SELFTEST leaf-generator: the focused leg returned without its inversion"
 fi
 
 echo "== place the generator (alone at first) and a far crusher =="
@@ -4032,6 +4292,9 @@ ctl wait 6
 CROP_AT=$(ctl block 14 100 -8 | jq -r '.name // .block // empty')
 echo "  block(14,100,-8) = $CROP_AT"
 [ "$CROP_AT" = "actuallyadditions:canola" ] || fail "the mature canola crop did not place: $CROP_AT"
+# A feature-planted crop in the line of sight would block the break aim (run
+# 53226206506 hit exactly that in the flax leg): clear the two cells between.
+ctl command "fill 14 100 -7 14 100 -6 minecraft:air" >/dev/null
 ctl command "gamemode survival @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 4
@@ -4060,6 +4323,7 @@ ctl wait 2
 # wraps it with a parsed-position assertion and one retry, because under load the
 # tp once landed late and the next look-at-block failed with no FAIL line
 # (0.2.67's hosted run 50627264105, the coffee leg).
+ctl command "fill 16 100 -7 16 100 -6 minecraft:air" >/dev/null
 stand_at 16.5 100 -5.5
 ctl look-at-block 16 99 -8 up >/dev/null || fail "cannot look at the canola farmland"
 echo "  at $(ctl state | jq -c '.player.position') before planting canola"
@@ -4105,6 +4369,7 @@ ctl wait 6
 COFFEE_AT=$(ctl block 14 100 -8 | jq -r '.name // .block // empty')
 echo "  block(14,100,-8) = $COFFEE_AT"
 [ "$COFFEE_AT" = "actuallyadditions:coffee" ] || fail "the mature coffee crop did not place: $COFFEE_AT"
+ctl command "fill 14 100 -7 14 100 -6 minecraft:air" >/dev/null
 ctl command "gamemode survival @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 4
@@ -4130,6 +4395,7 @@ ctl give actuallyadditions:coffee_beans 2 >/dev/null || fail "cannot give coffee
 ctl wait 4
 ctl select actuallyadditions:coffee_beans >/dev/null || fail "cannot select coffee beans"
 ctl wait 2
+ctl command "fill 16 100 -7 16 100 -6 minecraft:air" >/dev/null
 stand_at 16.5 100 -5.5
 ctl look-at-block 16 99 -8 up >/dev/null || fail "cannot look at the coffee farmland"
 echo "  at $(ctl state | jq -c '.player.position') before planting coffee"
@@ -4171,6 +4437,7 @@ ctl wait 6
 FLAX_AT=$(ctl block 14 100 -8 | jq -r '.name // .block // empty')
 echo "  block(14,100,-8) = $FLAX_AT"
 [ "$FLAX_AT" = "actuallyadditions:flax" ] || fail "the mature flax crop did not place: $FLAX_AT"
+ctl command "fill 14 100 -7 14 100 -6 minecraft:air" >/dev/null
 ctl command "gamemode survival @s" >/dev/null
 ctl command "clear @s" >/dev/null
 ctl wait 4
@@ -4196,6 +4463,7 @@ ctl select actuallyadditions:flax_seeds >/dev/null || fail "cannot select flax s
 ctl wait 2
 # The stance is asserted and retried (stand_at): a raw tp under load once left
 # the player where they were and the next look-at-block failed with no FAIL line.
+ctl command "fill 16 100 -7 16 100 -6 minecraft:air" >/dev/null
 stand_at 16.5 100 -5.5
 ctl look-at-block 16 99 -8 up >/dev/null || { ctl wait 6; ctl look-at-block 16 99 -8 up >/dev/null; }
 ctl interact 16 99 -8 >/dev/null || fail "planting flax seeds failed"
@@ -8664,10 +8932,12 @@ echo "== the Shock Suppressor: 300 FE per in-range explosion position/entity, 22
 shock_suppressor_phase
 echo "== the Heat Collector: 40 FE/t from four lava neighbours, 30,000 FE cap, 38-box shape, sharing, recipe (0.2.77) =="
 heat_collector_phase
+echo "== the Leaf Generator: 300 FE per leaf from a 7x7x7 cube, 35,000 FE cap, redstone freeze, sharing, recipe (0.2.78) =="
+leaf_generator_phase
 
 ctl command "tp @s 0.5 100 3.5" >/dev/null
 ctl wait 6
 
 control
 
-echo "PASS: the rice crop block generated from its configured feature over water-adjacent farmland (place feature + find-block, mature crop breaking to the jar loot envelope: rice x1-3 plus rice_seeds, or the seeds fallback, seeds planting on farmland), the flax crop block generated from its configured feature (place feature + find-block, mature crop breaking to the jar loot envelope: string x2-6 plus flax_seeds, or the seeds fallback, seeds planting on farmland), the coffee crop block generated from its configured feature (place feature + find-block, mature crop breaking to coffee_beans at/above the jar floor, beans planting on farmland), the canola crop block generated from its configured feature (place feature + find-block, mature crop breaking to canola>=2 + seeds>=1, seeds planting on farmland), the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's configured feature registers under the 26.3 worldgen/feature folder and /place feature generates black quartz ore that drops black_quartz x1 when mined (stone differential drops cobblestone), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed, and the Phantom Liquiface sharing its adjacent collector's 1000 mB into its connector-bound placer tank whole (source empty, bound x1000 parsed at both ends, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed, and the Phantom Energyface draining its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filling a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran, and the Phantom Placer placing its fed stone above its connector-bound cell at range 3 on its 30-tick cycle (spent, bound cell air) while an unbound placer held its stone, and the Phantom Breaker breaking its bound stone and collecting cobblestone x1 (taken x1, comparator 1) while an unbound breaker left its stone standing, and the Phantom Redstoneface mirroring its connector-bound wire cell's power 5 per facing (strong all zero, the wire beside the face powered at exactly 5) while an unbound redstoneface provided zero on every facing, and the rice products crafted in a table (three rice into two dough with three consumed, the two slimeball crosses from four dough around a water bucket or a potion with the bucket returning empty, and a two-rice and a stick-in-a-dough-cell control staying empty), smelted dough into bread in a furnace, and crushed one rice into 2 sugar in the Crusher with the input consumed and an undeclared id refused, and the 46-row crushing sweep made every carried crushing recipe's declared output (chance bonuses bounded by their roll) with the input consumed and the 4,000 FE spent, while a stick fed to a charged Crusher made nothing and spent nothing, and the Empowerer made its Restonia and Enori crystals from four charged Display Stands (the Enori ring a gray dye, a snowball, a stone button and a cobblestone tag member) with every stand drained and its modifier consumed, while a wrong ring item kept all four modifiers, advanced no timer and made no output, and the Empowerer made its Diamatine and Palis crystals the same way (the Palis row the first with one modifier in three slots: three prismarine shards, every stand drained; two shards plus a stick kept the modifiers, advanced no timer and made no output), and the Restonia crystal block family ladders in a table (nine shards into one crystal, nine crystals into the crystal block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and both crystal blocks placed, read back and dropped themselves from their carried loot tables when mined in survival, and the Palis family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Diamatine family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Void family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Emeradic family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Enori family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Enori crystal cluster placed and read back facing up, then broke in survival into 2-8 Enori Crystal Shards from its own loot table (silk touch took the cluster block instead), the control cell above staying air, and the Restonia crystal cluster did the same (its own 2-8 Restonia Crystal Shards, then the block under silk touch, the control cell above staying air), and so did the Palis one (its own 2-8 Palis Crystal Shards, then the block under silk touch, the control cell above staying air), and the Diamatine one the same (its own 2-8 Diamatine Crystal Shards, then the block under silk touch, the control cell above staying air), and the Void one the same (its own 2-8 Void Crystal Shards, then the block under silk touch, the control cell above staying air), and the Energizer charged the battery in its slot from its 4,000 FE buffer (the taken battery's own components read exactly 4,000), while a stick in the same slot left the buffer full and the output empty, and the Enervator drained that battery into the Crusher beside it, the battery handed to its output slot empty and all 4,000 FE arriving in the Crusher, and a Coal Generator charged a second Energizer through its energy capability until the stable buffer was taken whole by another battery, and the Battery Box pushed its charged enabled battery into the disabled one beside it until the source emptied (the two taken components proving the target gained exactly what the source lost) while a stick in the source slot moved nothing and a lone box kept its charge, and the Energy Laser Relay network moved a 100 FE charge over two linked relays into the crusher at the far end as exactly 95 FE (the basic tier's 5% loss) and kept it at 100 with the link cleared while the crusher stayed empty, the advanced tier delivered 92 (8%) and the extreme 90 (10%), the three tiers held exactly 1,000 / 10,000 / 100,000 FE, and a fuelled generator fed a linked relay network whose far crusher stayed empty until the Laser Wrench linked it, and the relay's range upgrade slotted by a click was read in its info line, one upgraded relay still refused a 20-block link (the shorter reach is the limit), both upgraded linked it, a 100 FE charge crossed it as exactly 95 FE, and taking the upgrade out pruned the link (both ends read links 0) so a second 100 FE charge stayed in the relay, and the Item Laser Relay network carried a coal through the interface into the chest beside the far relay (the interface left empty, bound to the near relay) while the same feed stayed in the interface with the link cleared, the advanced relay's +10 priority was served before the basic relay's chest, and the wrench refused to link an item relay to an energy relay, and the Double Crusher's mod screen opened from the harness command (ctl screen read mod) and its auto-split button flipped the flag exactly as the command does (a second press flipped it back), while the Laser Relay's block entity published the jar's exact 23-box union (the collision read 472 voxels for facing up and north, the north box set turned away from up) instead of the 16-box declaration's 464, and the Fluid Laser Relay drained a water cauldron beside an input-mode relay through a linked pair into the cauldron beside the far relay (the source left empty, the far one filled) and held both tanks after the unlink, while a dropped energy relay in the beam became a fluid relay for the 2,000 CF laser conversion plus the gate, and the Item Laser Relay's own laser recipe converted a dropped fluid relay into a basic item relay for the 2,000 CF conversion plus the 1,000 CF gate (40 left of 3,040) while a dropped stick in the same beam stayed a stick and left 2,040 CF, and the Black Quartz Ore and Oil Generator placed and read back with the own transparent-ore-over-stone model and own oil top animation, and the Shock Suppressor published the jar's exact 22-box union (1,596 voxels), kept all 56 stone blocks of its cube and its in-range cow standing when charged to 30,000 FE while paying 300 FE per in-range listed position and entity, while an uncharged and a redstone-powered suppressor lost blocks and spent nothing, TNT 14 blocks away was never protected, and 600 FE paid for exactly two positions before the cube lost blocks, and the Heat Collector published the jar's exact 38-box shape (the host's 34-box canonical union, 1,400 voxels, box sum 108.500), made exactly 40 FE/tick from four lava neighbours to its 30,000 FE cap while a three-lava control made 0 FE with timer 0, shared a sixth of its buffer per tick into an adjacent Crusher above it (collector held near 200 FE while the crusher gained exactly 40 FE/tick), and its own craft crafts from four iron bars, a repeater, two Advanced Coils, an Enori Crystal and an Iron Casing"
+echo "PASS: the rice crop block generated from its configured feature over water-adjacent farmland (place feature + find-block, mature crop breaking to the jar loot envelope: rice x1-3 plus rice_seeds, or the seeds fallback, seeds planting on farmland), the flax crop block generated from its configured feature (place feature + find-block, mature crop breaking to the jar loot envelope: string x2-6 plus flax_seeds, or the seeds fallback, seeds planting on farmland), the coffee crop block generated from its configured feature (place feature + find-block, mature crop breaking to coffee_beans at/above the jar floor, beans planting on farmland), the canola crop block generated from its configured feature (place feature + find-block, mature crop breaking to canola>=2 + seeds>=1, seeds planting on farmland), the adjacent crusher took it and crushed coal ore into 3 coal, an unfuelled generator made nothing, a crusher without FE crushed nothing, stone was refused by both, a broken generator kept its FE and burn on its item and came back with them when placed again (a fresh machine did not), a broken loaded crusher kept its FE and progress without carrying its stacks and came back with an empty container (an empty one came back empty), the machines survived a relaunch, the Coal Generator's own recipe unlocked and crafted one machine from six cobblestone (all c:cobblestones tag members), two iron casings and a coal with every ingredient consumed (iron ingots in the casing cells and stone in the cobblestone cells stayed empty), the Iron Casing's own recipe crafted one from #c:ingots/iron, #c:rods/wooden and one Black Quartz with every item consumed (gold ingots and coal in the tag cells stayed empty), the Black Quartz Ore placed and dropped Black Quartz from its own loot table (stone the same way dropped cobblestone, silk touch dropped the ore block instead), the ore smelted and blasted into one Black Quartz each and crushed into two, the ore's configured feature registers under the 26.3 worldgen/feature folder and /place feature generates black quartz ore that drops black_quartz x1 when mined (stone differential drops cobblestone), the Atomic Reconstructor faced away from the player who placed it, a generator beside it charged its 300,000 CF buffer, one 1,040 CF shot turned the redstone wire in its beam into a restonia crystal drop and left the block gone and the buffer empty (a stone block at the same distance stayed and the shot still spent its 1,000 CF; 1,039 CF converted nothing; the beam reached a block ten away and not one eleven away; two convertible blocks in one plane were both converted by 1,120 CF and only one by 1,040; a redstone block froze its cycle; a broken one kept its buffer on its item), the beam's item half converted a dropped redstone into one Restonia Crystal with its count conserved and its output marked aa_cnv (the same item two blocks across the beam stayed redstone while the shot spent only its 1,000 CF gate; a stack of three converted exactly one and left two, unmarked; a west-facing beam converted its item too), the two item-only laser recipes converted at their own energy (rotten flesh into leather at 20,000 CF and quartz into a prismarine shard at 30,000 CF, each leaving an empty buffer), the reconstructor's redstone mode started off and a stick left it there while a click holding a redstone torch switched it to pulse mode without placing the torch, pulse mode neither ran its cycle nor fired without a signal, a redstone block beside the machine fired exactly one 1,040 CF shot on each of two rising edges (two crystals, a 2,080 CF buffer emptied, the cycle untouched) while the same machine without the toggle stayed frozen on the same signal and spent nothing, and the Crusher's recipe — uncraftable until this slice — now crafts from two restonia crystals, proving the chain closed; the lens (eight glass and a Black Quartz, all nine consumed) crafted and right-clicked into the reconstructor's empty slot (info read lens actuallyadditions:lens x1), a second lens was refused by the occupied slot and a stick was refused by the slot, and a dropped lens in the beam became lens_of_color for the 1,000 CF gate plus the 5,000 CF ring conversion (40 CF left) while a dropped stick stayed and spent only its gate, and the harness-given miner lens in the slot made a 61,000 CF shot swap the sighted stone for one of the nine mining-lens ores (the block read back with ctl block) while a fresh default-lens machine kept its stone and spent only its gate, and the harness-given detonator lens in the slot made a 251,000 CF shot set off the artefact's sourceless radius-10 fiery blast — spending 250,000 CF and lighting fire in the arena while **keeping** the sighted stone, because upstream's ExplosionInteraction.NONE keeps blocks at this pin — whereas a fresh default-lens machine kept its 250,000 CF, started no fire and kept its stone, and the harness-given killer lens made a 3,500 CF shot hurt a NoAI cow in the sighted air cell for 20 damage from a fake player's player_attack at 2,500 CF (the cow's health 0, the buffer 0, the readout naming killer @ 2500 CF at a solid sight) while the default-lens differential kept its cow and spent only the 1,000 CF gate, the harness-given disenchanting lens made a 251,000 CF shot move sharpness from a dropped diamond sword onto a dropped book in the sighted cell (the book's stored_enchantments named sharpness, the sword lost it, the buffer 0, the readout naming disenchanting @ 250000 CF) while the default-lens differential left both items untouched and spent only the 1,000 CF gate, and the three machines drove vanilla comparators whose signals were read as the power of redstone wires in front of them (a coal-charged 32,000 FE generator read 8, a 30,000 FE crusher read 7, a 40,000 CF reconstructor read 2 with a frozen cycle) while plain stone and a fresh uncharged generator read 0, and the Double Crusher took two coal ore inputs into two separate tracks, made 3 coal in each of its two output slots and spent all 12,000 FE across two 150-tick operations while a single crusher with one input made one output and spent 4,000, and its auto-split button halved a stack of eight between the two input slots, and the Powered Furnace turned two raw-iron inputs into two ingots from one shared 30,000 FE buffer (4,000 FE spent across two 80-tick tracks) while a second furnace with one input made one ingot and spent 2,000, and its button halved a stack of eight between slots 0 and 2, and the Canola Press turned two canola inputs into 160 mB of oil from one 40,000 FE buffer while a one-input press made 80 mB and an uncharged one made none, and the Coffee Machine brewed one cup from beans, 1,000 mB of water and 75,000 FE under a neighbour redstone signal (500 mB and all FE spent) while no-water, lava-filled, fresh and fully-fed-but-unpowered machines stayed empty and spent nothing, and the Fermenting Barrel turned 80 mB of canola oil into 80 mB of refined canola oil in 100 ticks (input spent) while an unseeded barrel and a water-filled one stayed inert, and a fermented-spider-eye coffee cup carried invisibility 25 s amp0 in its custom_data (the take readout, the eye spent by the brew) with drinking it in survival applying invisibility for 25x20 ticks by ctl effects, while a no-ingredient cup carried none and applied nothing, and the Oil Generator burned one 50 mB canola charge into exactly 4000 FE at 40 FE/t and one refined canola charge into 9600 FE at 80 FE/t (both charges spent) while an unseeded generator, a water-filled one, one with 49 mB (less than a charge) and one beside a redstone block made nothing and kept their fuel, and the Fluid Collector took exactly one 1000 mB bucket from the water source it faced (the cell left air, the tank read minecraft:water x1000) and one bucket from the full water cauldron beside its twin (the cauldron left standing empty) while collectors facing air or flowing water stayed empty and a redstone-powered collector froze with its source untouched, its drain-only tank refused a harness fill, and the Fluid Placer spent its seeded 1000 mB placing a water source in its faced cell (read back with ctl block, tank empty) while an empty placer placed nothing - neither machine declares an FE buffer upstream, so FE spent is exactly none, and the Lava Factory Controller spent exactly 150,000 FE at the 200th tick of each of two cycles to set one lava block above itself (none spent before firing) while a three-casing rig, a 149,000 FE rig and a rig with lava already above kept every FE with no work banked and no lava made, and the XP Solidifier banked a 3-point orb as points only and a crossing 13-point orb as exactly two Solidified Experience items in its output slot (taken x2, comparator 1 then 0), granted exactly 8 points for one used item with the creative stack kept, left an orb eight blocks outside its ±5 box untouched through every leg, absorbed nothing while redstone-powered and banked the waiting orb (x2) once unpowered, refused a stick at its melt slot and melted three fed items into three outputs (taken x3), and the Auto-Breaker collected its faced stone's cobblestone drop into slot 0 in level mode (taken x1) while a powered breaker and a west-facing one kept their stones, fired once per rising edge in pulse mode merging its drops to x2 in slot 0, and the Auto-Placer set its one fed stone block in the faced cell and spent it while an occupied placer kept its fed dirt, and the Long-Range Breaker charged to 100 FE broke five stones past a bedrock and an air gap for exactly 25 FE (cobblestone x5@0, comparator 1, the bedrock standing) while a 39 FE pulse rig fired nothing, its rising edge at exactly 40 FE broke three stones for 15 FE, cell 8 broke while cell 9 stood, and the Ranged Collector's fresh empty whitelist left its in-box drop standing until the harness filter whitelisted cobblestone, collected it whole to slot 0 with the entity gone (taken x1, comparator 1 then 0) while unwhitelisted dirt, an outside-box cobblestone and a pickup-delayed x2 stack waited untouched (the delayed stack landing x2@0 once its delay cleared), a powered collector swept nothing until unpowered, and a pulse collector swept once on its rising edge, and the Automatic Precision Dropper dropped its fed count-1 cobblestone whole at the faced cell in level mode and emptied slot 0 (comparator 0) while a powered rig held its stack until unpowered, and in pulse mode dropped exactly one dirt per rising edge from its first filled slot (x3 to x2 to x1, the held signal inert, then the dirt ahead of the cobblestone behind it and finally the cobblestone), and the Farmer harvested exactly its mature wheat x1@6 for 250 FE and replants one seed from slot 0 for 350 FE in the same visit (950 -> 350 FE, immature and out-of-area wheat standing) while an uncharged rig held, a dirt rig tilled and planted for exactly 700 FE, a powered rig froze at 600 FE and harvested once unpowered without replanting below the plant gate (600 -> 350 FE), and a compass click shrank its walk to the single 1x1 centre cell, and the Feeder fed exactly one of two in-box cows into love for exactly one wheat (x4 -> x3, animals 2, comparator 1) with every parsed health unchanged at 4 HP (feedAnimal sets love, it does not heal) and the out-of-box cow untouched at InLove 0 while a single-animal rig held its stack at animals 1 and a thirty-animal rig held its stack at animals 30 (comparator 15), and the Item Interface forwarded exactly four coal into its bound chest (x2 -> x6 parsed in the chest, the pass-through slot empty, bound 1,100,-110) while an unbound interface and a two-chest interface held their x4 with neither chest touched, and the Hopping Item Interface collected its dropped coal x3 into its bound chest with the entity gone, and the Player Interface forwarding its hopper-fed coal x4 into the placing player's inventory (parsed ctl inventory rise, slot empty, bound named) once the player returned in range while holding all four untouched at its slot while the player stood 40 blocks away and while unbound, and the Phantom Itemface forwarding its hopper-fed coal x4 into its connector-bound chest (parsed chest rise, slot empty, bound named, its comparator mirroring the chest signal 1) while an unbound itemface held its x4 with its chest untouched and comparator 0 and a far itemface held its x4 out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the four crossed, and the Phantom Liquiface sharing its adjacent collector's 1000 mB into its connector-bound placer tank whole (source empty, bound x1000 parsed at both ends, comparator mirroring signal 1) while an unbound liquiface held its source at x1000 with the bound tank empty and a far liquiface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same 1000 mB crossed, and the Phantom Energyface draining its connector-bound generator into the adjacent crusher at the gated 80 FE/tick (both ends parsed exact against their t= windows, generation accounted, comparator mirroring) and filling a bound crusher from an adjacent generator at the same gated share, while an unbound energyface held its generator exact with the sink at 0 and a far energyface held out-of-range at 20 blocks until a Phantom Booster above it doubled the reach to 32 and the same gated transfer ran, and the Phantom Placer placing its fed stone above its connector-bound cell at range 3 on its 30-tick cycle (spent, bound cell air) while an unbound placer held its stone, and the Phantom Breaker breaking its bound stone and collecting cobblestone x1 (taken x1, comparator 1) while an unbound breaker left its stone standing, and the Phantom Redstoneface mirroring its connector-bound wire cell's power 5 per facing (strong all zero, the wire beside the face powered at exactly 5) while an unbound redstoneface provided zero on every facing, and the rice products crafted in a table (three rice into two dough with three consumed, the two slimeball crosses from four dough around a water bucket or a potion with the bucket returning empty, and a two-rice and a stick-in-a-dough-cell control staying empty), smelted dough into bread in a furnace, and crushed one rice into 2 sugar in the Crusher with the input consumed and an undeclared id refused, and the 46-row crushing sweep made every carried crushing recipe's declared output (chance bonuses bounded by their roll) with the input consumed and the 4,000 FE spent, while a stick fed to a charged Crusher made nothing and spent nothing, and the Empowerer made its Restonia and Enori crystals from four charged Display Stands (the Enori ring a gray dye, a snowball, a stone button and a cobblestone tag member) with every stand drained and its modifier consumed, while a wrong ring item kept all four modifiers, advanced no timer and made no output, and the Empowerer made its Diamatine and Palis crystals the same way (the Palis row the first with one modifier in three slots: three prismarine shards, every stand drained; two shards plus a stick kept the modifiers, advanced no timer and made no output), and the Restonia crystal block family ladders in a table (nine shards into one crystal, nine crystals into the crystal block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and both crystal blocks placed, read back and dropped themselves from their carried loot tables when mined in survival, and the Palis family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Diamatine family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Void family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Emeradic family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Enori family did the same (its two blocks placed, read back and dropped themselves) and its ladder crafted (nine shards into one crystal, nine crystals into the block, a block back into nine crystals, the empowered block the same pair and a crystal into nine shards, every ingredient consumed and the grid empty, while eight shards and a stick in the ninth shard cell each left the result empty), and the Enori crystal cluster placed and read back facing up, then broke in survival into 2-8 Enori Crystal Shards from its own loot table (silk touch took the cluster block instead), the control cell above staying air, and the Restonia crystal cluster did the same (its own 2-8 Restonia Crystal Shards, then the block under silk touch, the control cell above staying air), and so did the Palis one (its own 2-8 Palis Crystal Shards, then the block under silk touch, the control cell above staying air), and the Diamatine one the same (its own 2-8 Diamatine Crystal Shards, then the block under silk touch, the control cell above staying air), and the Void one the same (its own 2-8 Void Crystal Shards, then the block under silk touch, the control cell above staying air), and the Energizer charged the battery in its slot from its 4,000 FE buffer (the taken battery's own components read exactly 4,000), while a stick in the same slot left the buffer full and the output empty, and the Enervator drained that battery into the Crusher beside it, the battery handed to its output slot empty and all 4,000 FE arriving in the Crusher, and a Coal Generator charged a second Energizer through its energy capability until the stable buffer was taken whole by another battery, and the Battery Box pushed its charged enabled battery into the disabled one beside it until the source emptied (the two taken components proving the target gained exactly what the source lost) while a stick in the source slot moved nothing and a lone box kept its charge, and the Energy Laser Relay network moved a 100 FE charge over two linked relays into the crusher at the far end as exactly 95 FE (the basic tier's 5% loss) and kept it at 100 with the link cleared while the crusher stayed empty, the advanced tier delivered 92 (8%) and the extreme 90 (10%), the three tiers held exactly 1,000 / 10,000 / 100,000 FE, and a fuelled generator fed a linked relay network whose far crusher stayed empty until the Laser Wrench linked it, and the relay's range upgrade slotted by a click was read in its info line, one upgraded relay still refused a 20-block link (the shorter reach is the limit), both upgraded linked it, a 100 FE charge crossed it as exactly 95 FE, and taking the upgrade out pruned the link (both ends read links 0) so a second 100 FE charge stayed in the relay, and the Item Laser Relay network carried a coal through the interface into the chest beside the far relay (the interface left empty, bound to the near relay) while the same feed stayed in the interface with the link cleared, the advanced relay's +10 priority was served before the basic relay's chest, and the wrench refused to link an item relay to an energy relay, and the Double Crusher's mod screen opened from the harness command (ctl screen read mod) and its auto-split button flipped the flag exactly as the command does (a second press flipped it back), while the Laser Relay's block entity published the jar's exact 23-box union (the collision read 472 voxels for facing up and north, the north box set turned away from up) instead of the 16-box declaration's 464, and the Fluid Laser Relay drained a water cauldron beside an input-mode relay through a linked pair into the cauldron beside the far relay (the source left empty, the far one filled) and held both tanks after the unlink, while a dropped energy relay in the beam became a fluid relay for the 2,000 CF laser conversion plus the gate, and the Item Laser Relay's own laser recipe converted a dropped fluid relay into a basic item relay for the 2,000 CF conversion plus the 1,000 CF gate (40 left of 3,040) while a dropped stick in the same beam stayed a stick and left 2,040 CF, and the Black Quartz Ore and Oil Generator placed and read back with the own transparent-ore-over-stone model and own oil top animation, and the Shock Suppressor published the jar's exact 22-box union (1,596 voxels), kept all 56 stone blocks of its cube and its in-range cow standing when charged to 30,000 FE while paying 300 FE per in-range listed position and entity, while an uncharged and a redstone-powered suppressor lost blocks and spent nothing, TNT 14 blocks away was never protected, and 600 FE paid for exactly two positions before the cube lost blocks, and the Heat Collector published the jar's exact 38-box shape (the host's 34-box canonical union, 1,400 voxels, box sum 108.500), made exactly 40 FE/tick from four lava neighbours to its 30,000 FE cap while a three-lava control made 0 FE with timer 0, shared a sixth of its buffer per tick into an adjacent Crusher above it (collector held near 200 FE while the crusher gained exactly 40 FE/tick), and its own craft crafts from four iron bars, a repeater, two Advanced Coils, an Enori Crystal and an Iron Casing, and the Leaf Generator harvested six oak leaves in its 7x7x7 cube for 1800/35000 FE with the leaves gone while a redstone block beside it froze it at 0 FE with the leaves standing and it resumed at 900 FE once the block was removed, a Crusher above it received the whole 1800 FE while the generator drained to 0, five leaves at +/-4 outside the cube and a stone-only box made 0 FE with every block standing, a full leaf cube stopped at 34,800 FE with 79 of 195 leaves left because 300 FE no longer fit under the 35,000 cap, a broken generator kept its 600 FE on its item and came back with it when placed again (a fresh one read 0), and its own craft crafts from four Enori Crystals, one Iron Casing, two Empowered Restonia Crystal Blocks, one oak leaf and one Advanced Coil"

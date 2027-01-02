@@ -1680,6 +1680,50 @@ def main() -> int:
         ],
     )
 
+    # Slice 78 (0.2.78): the Leaf Generator, `CIC/ELE/CAC` (C = `enori_crystal`,
+    # I = `iron_casing`, E = `empowered_restonia_crystal_block`, L = `#minecraft:leaves`
+    # as an oak leaf, A = `advanced_coil`). All shipped, so it unlocks and crafts; the
+    # control puts a stick in the leaf cell.
+    leaf_unlock = run("command", "recipe give @s actuallyadditions:leaf_generator")
+    say(f"  recipe give actuallyadditions:leaf_generator -> {json.dumps(leaf_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(leaf_unlock.get("chat", [])):
+        failures.append("actuallyadditions:leaf_generator is not in the recipe book")
+    craft(
+        "leaf generator ( C I C / E L E / C A C )",
+        [("actuallyadditions:enori_crystal", 4), ("actuallyadditions:iron_casing", 1),
+         ("actuallyadditions:empowered_restonia_crystal_block", 2),
+         ("minecraft:oak_leaves", 1), ("actuallyadditions:advanced_coil", 1)],
+        [
+            ("actuallyadditions:enori_crystal",
+             [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:iron_casing", [GRID["tm"]]),
+            ("actuallyadditions:empowered_restonia_crystal_block",
+             [GRID["ml"], GRID["mr"]]),
+            ("minecraft:oak_leaves", [GRID["mm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["bm"]]),
+        ],
+        {"actuallyadditions:enori_crystal": 0, "actuallyadditions:iron_casing": 0,
+         "actuallyadditions:empowered_restonia_crystal_block": 0,
+         "minecraft:oak_leaves": 0, "actuallyadditions:advanced_coil": 0,
+         "actuallyadditions:leaf_generator": 1},
+        result_item="actuallyadditions:leaf_generator",
+    )
+    empty_control(
+        "control: a stick where the leaf goes in the leaf generator grid",
+        [("actuallyadditions:enori_crystal", 4), ("actuallyadditions:iron_casing", 1),
+         ("actuallyadditions:empowered_restonia_crystal_block", 2),
+         ("minecraft:stick", 1), ("actuallyadditions:advanced_coil", 1)],
+        [
+            ("actuallyadditions:enori_crystal",
+             [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:iron_casing", [GRID["tm"]]),
+            ("actuallyadditions:empowered_restonia_crystal_block",
+             [GRID["ml"], GRID["mr"]]),
+            ("minecraft:stick", [GRID["mm"]]),
+            ("actuallyadditions:advanced_coil", [GRID["bm"]]),
+        ],
+    )
+
     # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
     # control runs first (its own setup clears the inventory); the seeds craft is
     # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
@@ -1741,7 +1785,10 @@ def main() -> int:
           "(#c:obsidians), four Empowered Void Crystals and one Advanced Coil (all consumed; "
           "a stick in the coil cell stays empty); and the Heat Collector crafts from four iron "
           "bars, one repeater, two Advanced Coils, one Enori Crystal and one Iron Casing (all "
-          "consumed; a stick in the enori cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
+          "consumed; a stick in the enori cell stays empty); and the Leaf Generator crafts from "
+          "four Enori Crystals, one Iron Casing, two Empowered Restonia Crystal Blocks, one oak "
+          "leaf (#minecraft:leaves) and one Advanced Coil (all consumed; a stick in the leaf "
+          "cell stays empty); and the Empowerer chain: the Advanced Coil crafts from eight "
           "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
           "and the three machines whose recipes named the chain items craft - the Canola "
           "Press from six cobblestone, one enori crystal, one canola and one Advanced Coil, "

@@ -386,6 +386,12 @@ HEAT_DECL_SHAPE_PX = (
     (1, 0, 1, 15, 15, 2),
     (1, 0, 14, 15, 15, 15),
 )
+# Slice 78 (0.2.78): the Leaf Generator (`BlockLeafGenerator`, `TileEntityLeafGenerator`):
+# a horizontal-facing block entity with a 35,000 FE buffer (nothing in, 450 a call out), no
+# slots, a 5-tick cooldown, 300 FE a leaf and a 7x7x7 harvesting cube. Its craft
+# (`CIC/ELE/CAC`: 4 enori_crystal, 1 iron_casing, 2 empowered_restonia_crystal_block,
+# 1 `#minecraft:leaves`, 1 advanced_coil) resolves from ids this package ships.
+LEAF_GENERATOR = "leaf_generator"
 # Slice 69 (0.2.69): the Energy Laser Relay network. `BlockLaserRelay` is one class for the
 # three energy tiers (`defaultPickProps()`: stone copy 1.5/10, stone sound, pickaxe) with the
 # `VoxelShapes.LaserRelayShapes` union and a block entity; the tiers differ only in their
@@ -2195,6 +2201,7 @@ def main() -> None:
                         LASER_RELAY_FLUIDS,
                         SHOCK_SUPPRESSOR,
                         HEAT_COLLECTOR,
+                        LEAF_GENERATOR,
                     )
                 ]
             },
@@ -3894,6 +3901,73 @@ def main() -> None:
         + "\n",
     )
 
+    # Slice 78 (0.2.78): the Leaf Generator. `BlockLeafGenerator` is
+    # `Properties.of().mapColor(METAL).strength(5.0F, 10.0F).sound(METAL)` with
+    # HORIZONTAL_FACING only (no `lit`, no requiresCorrectToolForDrops; it is in
+    # `mineable/pickaxe`), so it is declared on the furnace template with the jar's
+    # blockstate patched to bind both `lit` values per facing, as for the Vertical Digger.
+    # Its loot copies the unregistered `actuallyadditions:energy` component upstream; the port
+    # carries the buffer on the dropped item in code (`support::on_block_drops`), so the
+    # modifier is stripped. Its craft (`CIC/ELE/CAC`) resolves from ids this package ships.
+    for source, target in (
+        (f"assets/actuallyadditions/blockstates/{LEAF_GENERATOR}.json", assets / f"blockstates/{LEAF_GENERATOR}.json"),
+        (f"assets/actuallyadditions/items/{LEAF_GENERATOR}.json", assets / f"items/{LEAF_GENERATOR}.json"),
+        (f"assets/actuallyadditions/models/block/{LEAF_GENERATOR}.json", assets / f"models/block/{LEAF_GENERATOR}.json"),
+        (f"assets/actuallyadditions/models/item/{LEAF_GENERATOR}.json", assets / f"models/item/{LEAF_GENERATOR}.json"),
+        ("assets/actuallyadditions/textures/block/leaf_gen_front.png", assets / "textures/block/leaf_gen_front.png"),
+        ("assets/actuallyadditions/textures/block/leaf_gen_animated.png", assets / "textures/block/leaf_gen_animated.png"),
+        ("assets/actuallyadditions/textures/block/leaf_gen_animated.png.mcmeta", assets / "textures/block/leaf_gen_animated.png.mcmeta"),
+        (f"data/actuallyadditions/recipe/{LEAF_GENERATOR}.json", data / f"recipe/{LEAF_GENERATOR}.json"),
+        (f"data/actuallyadditions/advancement/craft_{LEAF_GENERATOR}.json", data / f"advancement/craft_{LEAF_GENERATOR}.json"),
+    ):
+        copy(CARRY / source, target)
+    table = json.loads(
+        (CARRY / f"data/actuallyadditions/loot_table/blocks/{LEAF_GENERATOR}.json").read_text()
+    )
+    for pool in table.get("pools", []):
+        pool.pop("modifier", None)
+        for entry in pool.get("entries", []):
+            functions = [
+                fn
+                for fn in entry.get("functions", [])
+                if fn.get("function") != "minecraft:copy_components"
+            ]
+            if functions:
+                entry["functions"] = functions
+            else:
+                entry.pop("functions", None)
+    write(
+        data / f"loot_table/blocks/{LEAF_GENERATOR}.json",
+        json.dumps(table, indent=2) + "\n",
+    )
+    write(
+        data / f"horizon/block/{LEAF_GENERATOR}.json",
+        json.dumps(
+            {
+                "template": "minecraft:furnace",
+                "properties": {
+                    "hardness": 5.0,
+                    "explosion_resistance": 10.0,
+                    "sounds": "minecraft:iron_block",
+                    "requires_tool": False,
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    leaf_blockstate = json.loads((assets / f"blockstates/{LEAF_GENERATOR}.json").read_text())
+    leaf_variants = leaf_blockstate["variants"]
+    for facing, model in list(leaf_variants.items()):
+        leaf_variants[f"{facing},lit=false"] = model
+        leaf_variants[f"{facing},lit=true"] = model
+        del leaf_variants[facing]
+    write(
+        assets / f"blockstates/{LEAF_GENERATOR}.json",
+        json.dumps(leaf_blockstate, indent=2) + "\n",
+    )
+
     # Slice 69 (0.2.69): the Energy Laser Relay network. The three energy tiers share one
     # block class and one model/texture; the raw carry guessed `minecraft:carved_pumpkin`
     # (horizontal facing only), so each declaration is the end rod template (six facings,
@@ -4045,6 +4119,7 @@ def main() -> None:
             f"actuallyadditions:{LASER_UPGRADE_RANGE}",
             f"actuallyadditions:{SHOCK_SUPPRESSOR}",
             f"actuallyadditions:{HEAT_COLLECTOR}",
+            f"actuallyadditions:{LEAF_GENERATOR}",
         ]
     )
     write(tab_path, json.dumps(tab, indent=2) + "\n")
