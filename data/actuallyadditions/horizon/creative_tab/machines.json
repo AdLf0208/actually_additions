@@ -104,6 +104,23 @@
     "actuallyadditions:heat_collector",
     "actuallyadditions:leaf_generator",
     "actuallyadditions:bio_reactor",
-    "actuallyadditions:firework_box"
+    "actuallyadditions:firework_box",
+    "actuallyadditions:lamp_controller",
+    "actuallyadditions:lamp_white",
+    "actuallyadditions:lamp_orange",
+    "actuallyadditions:lamp_magenta",
+    "actuallyadditions:lamp_light_blue",
+    "actuallyadditions:lamp_yellow",
+    "actuallyadditions:lamp_lime",
+    "actuallyadditions:lamp_pink",
+    "actuallyadditions:lamp_gray",
+    "actuallyadditions:lamp_light_gray",
+    "actuallyadditions:lamp_cyan",
+    "actuallyadditions:lamp_purple",
+    "actuallyadditions:lamp_blue",
+    "actuallyadditions:lamp_brown",
+    "actuallyadditions:lamp_green",
+    "actuallyadditions:lamp_red",
+    "actuallyadditions:lamp_black"
   ]
 }

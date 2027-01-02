@@ -1796,6 +1796,73 @@ def main() -> int:
         ],
     )
 
+    # Slice 81 (0.2.81): the sixteen colored lamps, `GCG/DBD/GCG` (G = glowstone in the four
+    # corners, C = palis_crystal top and bottom middle, D = the colour's dye left and right
+    # middle, B = black_quartz centre), each unlocks and crafts 6 of its own lamp with all nine
+    # consumed; and the Lamp Controller, `RRR/RLR/RRR` (R = restonia_crystal in the eight ring
+    # cells, L = a lamp from the `#actuallyadditions:lamps` tag in the centre), unlocks and crafts
+    # 4. Controls: a stick in the white lamp's dye cell and a stick in the controller's centre
+    # cell stay empty.
+    for color in ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+                  "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"):
+        lamp = f"actuallyadditions:lamp_{color}"
+        lamp_unlock = run("command", f"recipe give @s {lamp}")
+        if "Unlocked 1 recipe" not in " ".join(lamp_unlock.get("chat", [])):
+            failures.append(f"{lamp} is not in the recipe book: {json.dumps(lamp_unlock)}")
+        dye = f"minecraft:{color}_dye"
+        craft(
+            f"{color} lamp ( G C G / D B D / G C G )",
+            [("minecraft:glowstone", 4), ("actuallyadditions:palis_crystal", 2), (dye, 2),
+             ("actuallyadditions:black_quartz", 1)],
+            [
+                ("minecraft:glowstone", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+                ("actuallyadditions:palis_crystal", [GRID["tm"], GRID["bm"]]),
+                (dye, [GRID["ml"], GRID["mr"]]),
+                ("actuallyadditions:black_quartz", [GRID["mm"]]),
+            ],
+            {"minecraft:glowstone": 0, "actuallyadditions:palis_crystal": 0, dye: 0,
+             "actuallyadditions:black_quartz": 0, lamp: 6},
+            result_item=lamp,
+            result_count=6,
+        )
+    empty_control(
+        "control: a stick where a dye goes in the white lamp grid",
+        [("minecraft:glowstone", 4), ("actuallyadditions:palis_crystal", 2),
+         ("minecraft:white_dye", 1), ("minecraft:stick", 1),
+         ("actuallyadditions:black_quartz", 1)],
+        [
+            ("minecraft:glowstone", [GRID["tl"], GRID["tr"], GRID["bl"], GRID["br"]]),
+            ("actuallyadditions:palis_crystal", [GRID["tm"], GRID["bm"]]),
+            ("minecraft:white_dye", [GRID["ml"]]),
+            ("minecraft:stick", [GRID["mr"]]),
+            ("actuallyadditions:black_quartz", [GRID["mm"]]),
+        ],
+    )
+    controller_unlock = run("command", "recipe give @s actuallyadditions:lamp_controller")
+    say(f"  recipe give actuallyadditions:lamp_controller -> {json.dumps(controller_unlock)}")
+    if "Unlocked 1 recipe" not in " ".join(controller_unlock.get("chat", [])):
+        failures.append("actuallyadditions:lamp_controller is not in the recipe book")
+    craft(
+        "lamp controller ( R R R / R L R / R R R )",
+        [("actuallyadditions:restonia_crystal", 8), ("actuallyadditions:lamp_white", 1)],
+        [
+            ("actuallyadditions:restonia_crystal", EIGHT_CELLS),
+            ("actuallyadditions:lamp_white", [CENTRE]),
+        ],
+        {"actuallyadditions:restonia_crystal": 0, "actuallyadditions:lamp_white": 0,
+         "actuallyadditions:lamp_controller": 4},
+        result_item="actuallyadditions:lamp_controller",
+        result_count=4,
+    )
+    empty_control(
+        "control: a stick where the lamp tag goes in the lamp controller grid",
+        [("actuallyadditions:restonia_crystal", 8), ("minecraft:stick", 1)],
+        [
+            ("actuallyadditions:restonia_crystal", EIGHT_CELLS),
+            ("minecraft:stick", [CENTRE]),
+        ],
+    )
+
     # Q (0.2.48): the jar's rice_seeds, shapeless one rice -> one seed. The stick
     # control runs first (its own setup clears the inventory); the seeds craft is
     # the last phase, so the crafted seeds stay in the inventory for tools/e2e.sh.
@@ -1865,6 +1932,11 @@ def main() -> int:
           "in the sapling cell stays empty); and the Firework Box crafts from two gunpowder "
           "(#c:gunpowders), one firework rocket, two sticks (#c:rods/wooden), one Iron Casing "
           "and three Enori Crystals (all consumed; a stick in a gunpowder cell stays empty); "
+          "and the sixteen colored lamps each unlock and craft six of their own lamp from four "
+          "glowstone, two Palis Crystals, two of the colour's dye and one Black Quartz (all "
+          "consumed; a stick in a white-lamp dye cell stays empty), and the Lamp Controller "
+          "crafts four from eight Restonia Crystals around any lamp (#actuallyadditions:lamps) "
+          "(all consumed; a stick in the centre stays empty); "
           "and the Empowerer chain: the Advanced Coil crafts from eight "
           "gold nuggets around a Basic Coil (all consumed; a stick in the ring stays empty), "
           "and the three machines whose recipes named the chain items craft - the Canola "

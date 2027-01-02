@@ -427,6 +427,32 @@ FIREWORK_DECL_SHAPE_PX = (
     (7, 15, 4, 9, 16, 6),
     (10, 15, 4, 12, 16, 6),
 )
+# Slice 81 (0.2.81): the Lamp Controller (`BlockLampController`) and the sixteen colored lamps
+# (`BlockColoredLamp`). The controller is a six-facing `FullyDirectionalBlock` on
+# `ActuallyBlocks.defaultPickProps()` (stone copy 1.5/10, stone sound, pickaxe) whose faced cell
+# starts the lamp flood; each lamp is `Properties.of().mapColor(NONE).instrument(HAT).strength(0.5,
+# 3.0)` with a `lit` boolean state (light 15 when lit, 0 dark). Their crafts (lamp `GCG/DBD/GCG`,
+# controller `RRR/RLR/RRR` over `#actuallyadditions:lamps`) resolve from ids this package ships or
+# vanilla has.
+LAMP_CONTROLLER = "lamp_controller"
+LAMP_COLORS = (
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
+)
 # Slice 69 (0.2.69): the Energy Laser Relay network. `BlockLaserRelay` is one class for the
 # three energy tiers (`defaultPickProps()`: stone copy 1.5/10, stone sound, pickaxe) with the
 # `VoxelShapes.LaserRelayShapes` union and a block entity; the tiers differ only in their
@@ -2239,6 +2265,8 @@ def main() -> None:
                         LEAF_GENERATOR,
                         BIO_REACTOR,
                         FIREWORK_BOX,
+                        LAMP_CONTROLLER,
+                        *(f"lamp_{color}" for color in LAMP_COLORS),
                     )
                 ]
             },
@@ -4095,6 +4123,99 @@ def main() -> None:
         + "\n",
     )
 
+    # Slice 81 (0.2.81): the Lamp Controller and the sixteen colored lamps.
+    # `BlockColoredLamp` is `Properties.of().mapColor(MapColor.NONE).instrument(NoteBlockInstrument
+    # .HAT).strength(0.5F, 3.0F)` with one `lit` boolean (light 15 when lit, 0 dark), so each lamp
+    # is the stone template with those numbers and `state_light`/`state_properties` declared; the
+    # jar's blockstates bind `lit=false`/`lit=true` to the carried lamp / lamp_on models.
+    # `BlockLampController` is a six-facing `FullyDirectionalBlock` on `defaultPickProps()` (stone
+    # copy 1.5/10, stone sound, pickaxe), so it is the end rod template with the default facing
+    # north, a full-cube shape on every facing (upstream's `getShape` override is commented out, so
+    # the default cube stands) and `default_state`. Their loot tables drop the blocks themselves.
+    # The jar's `actuallyadditions:color_change` recipes are not carried: the package registers no
+    # such recipe type, and the right-click dye recolour is the in-world colour change.
+    for color in LAMP_COLORS:
+        lamp = f"lamp_{color}"
+        for source, target in (
+            (f"assets/actuallyadditions/blockstates/{lamp}.json", assets / f"blockstates/{lamp}.json"),
+            (f"assets/actuallyadditions/items/{lamp}.json", assets / f"items/{lamp}.json"),
+            (f"assets/actuallyadditions/models/block/{lamp}.json", assets / f"models/block/{lamp}.json"),
+            (f"assets/actuallyadditions/models/block/{lamp}_on.json", assets / f"models/block/{lamp}_on.json"),
+            (f"assets/actuallyadditions/models/item/{lamp}.json", assets / f"models/item/{lamp}.json"),
+            (f"assets/actuallyadditions/textures/block/{lamp}.png", assets / f"textures/block/{lamp}.png"),
+            (f"assets/actuallyadditions/textures/block/{lamp}_on.png", assets / f"textures/block/{lamp}_on.png"),
+            (f"data/actuallyadditions/loot_table/blocks/{lamp}.json", data / f"loot_table/blocks/{lamp}.json"),
+            (f"data/actuallyadditions/recipe/{lamp}.json", data / f"recipe/{lamp}.json"),
+        ):
+            copy(CARRY / source, target)
+        write(
+            data / f"horizon/block/{lamp}.json",
+            json.dumps(
+                {
+                    "template": "minecraft:stone",
+                    "properties": {
+                        "hardness": 0.5,
+                        "explosion_resistance": 3.0,
+                        "light": 0,
+                        "requires_tool": False,
+                        "map_color": 0,
+                        "instrument": "HAT",
+                    },
+                    "state_light": {
+                        "properties": ["lit"],
+                        "values": {"true": 15},
+                        "default": 0,
+                    },
+                    "state_properties": {"lit": {"type": "boolean"}},
+                    "default_state": {"lit": "false"},
+                    "item": True,
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+    for source, target in (
+        (f"assets/actuallyadditions/blockstates/{LAMP_CONTROLLER}.json", assets / f"blockstates/{LAMP_CONTROLLER}.json"),
+        (f"assets/actuallyadditions/items/{LAMP_CONTROLLER}.json", assets / f"items/{LAMP_CONTROLLER}.json"),
+        (f"assets/actuallyadditions/models/block/{LAMP_CONTROLLER}.json", assets / f"models/block/{LAMP_CONTROLLER}.json"),
+        (f"assets/actuallyadditions/models/item/{LAMP_CONTROLLER}.json", assets / f"models/item/{LAMP_CONTROLLER}.json"),
+        ("assets/actuallyadditions/textures/block/lamp_controller_front.png", assets / "textures/block/lamp_controller_front.png"),
+        ("assets/actuallyadditions/textures/block/lamp_controller_side.png", assets / "textures/block/lamp_controller_side.png"),
+        (f"data/actuallyadditions/loot_table/blocks/{LAMP_CONTROLLER}.json", data / f"loot_table/blocks/{LAMP_CONTROLLER}.json"),
+        (f"data/actuallyadditions/recipe/{LAMP_CONTROLLER}.json", data / f"recipe/{LAMP_CONTROLLER}.json"),
+    ):
+        copy(CARRY / source, target)
+    write(
+        data / f"horizon/block/{LAMP_CONTROLLER}.json",
+        json.dumps(
+            {
+                "template": "minecraft:end_rod",
+                "properties": {
+                    "hardness": 1.5,
+                    "explosion_resistance": 10.0,
+                    "light": 0,
+                    "requires_tool": True,
+                    "sounds": "minecraft:stone",
+                },
+                "default_state": {"facing": "north"},
+                "shapes": {
+                    "property": "facing",
+                    "values": {
+                        facing: [[0, 0, 0, 1, 1, 1]]
+                        for facing in ("down", "up", "north", "south", "west", "east")
+                    },
+                },
+                "item": True,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    copy(
+        CARRY / "data/actuallyadditions/tags/item/lamps.json",
+        data / "tags/item/lamps.json",
+    )
+
     # Slice 69 (0.2.69): the Energy Laser Relay network. The three energy tiers share one
     # block class and one model/texture; the raw carry guessed `minecraft:carved_pumpkin`
     # (horizontal facing only), so each declaration is the end rod template (six facings,
@@ -4255,6 +4376,8 @@ def main() -> None:
             f"actuallyadditions:{LEAF_GENERATOR}",
             f"actuallyadditions:{BIO_REACTOR}",
             f"actuallyadditions:{FIREWORK_BOX}",
+            f"actuallyadditions:{LAMP_CONTROLLER}",
+            *(f"actuallyadditions:lamp_{color}" for color in LAMP_COLORS),
         ]
     )
     write(tab_path, json.dumps(tab, indent=2) + "\n")

@@ -12098,3 +12098,275 @@ mod firework_tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Slice 81 (0.2.81): the Lamp Controller and the sixteen colored lamps
+// (`BlockLampController`, `BlockColoredLamp`, `WorldUtil.getDirectionByPistonRotation`, cd9d9c63)
+// ---------------------------------------------------------------------------
+
+/// `ActuallyBlocks.LAMP_CONTROLLER`'s block id.
+pub const LAMP_CONTROLLER: &str = "actuallyadditions:lamp_controller";
+
+/// The sixteen colored lamps, in `TheColoredLampColors` / `DyeColor` order.
+pub const LAMP_COLORS: [&str; 16] = [
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
+];
+
+/// The six `Direction.values()` neighbour offsets, in vanilla's order (DOWN, UP, NORTH, SOUTH,
+/// WEST, EAST): north is -z, as `Facing::offset` has it.
+pub const LAMP_SIDES: [[i32; 3]; 6] = [
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+    [-1, 0, 0],
+    [1, 0, 0],
+];
+
+/// The block id of one colored lamp: `actuallyadditions:lamp_<colour>`.
+#[must_use]
+pub fn lamp_block_id(color: &str) -> String {
+    format!("actuallyadditions:lamp_{color}")
+}
+
+/// The colour of a colored lamp's block id, or `None` for any other block.
+#[must_use]
+pub fn lamp_color_of(block_id: &str) -> Option<&'static str> {
+    let color = block_id.strip_prefix("actuallyadditions:lamp_")?;
+    LAMP_COLORS.iter().copied().find(|known| *known == color)
+}
+
+/// Whether a block id is one of the sixteen colored lamps (`instanceof BlockColoredLamp`).
+#[must_use]
+pub fn is_lamp(block_id: &str) -> bool {
+    lamp_color_of(block_id).is_some()
+}
+
+/// The lamp colour a held item dyes (`DyeItem` → `DyeColor.getColor(stack)`): a
+/// `minecraft:<colour>_dye` item, or `None` for every other item.
+#[must_use]
+pub fn dye_lamp_color(item_id: &str) -> Option<&'static str> {
+    let color = item_id.strip_prefix("minecraft:")?.strip_suffix("_dye")?;
+    LAMP_COLORS.iter().copied().find(|known| *known == color)
+}
+
+/// The lamp block a dye click turns `block_id` into (`BlockColoredLamp.useItemOn`'s
+/// `COLOR_TO_LAMP.get(color).get()`), keeping the `lit` state separately; `None` when the block
+/// is not a colored lamp or the item is not a dye.
+#[must_use]
+pub fn lamp_recolour(block_id: &str, item_id: &str) -> Option<String> {
+    if !is_lamp(block_id) {
+        return None;
+    }
+    let color = dye_lamp_color(item_id)?;
+    Some(lamp_block_id(color))
+}
+
+/// The lit state after an empty-hand click: `BlockColoredLamp` sets `LIT` to its negation.
+#[must_use]
+pub fn lamp_toggled(lit: bool) -> bool {
+    !lit
+}
+
+/// The lit state a lamp should take for a controller signal, or `None` when it already matches
+/// (`updateLampsAtPos`: only a lamp whose `lit` differs is written).
+#[must_use]
+pub fn lamp_lit_change(lit: bool, powered: bool) -> Option<bool> {
+    (lit != powered).then_some(powered)
+}
+
+/// The controller's faced cell (`pos.relative(WorldUtil.getDirectionByPistonRotation(state))`:
+/// `FACING`).
+#[must_use]
+pub fn controller_faced_cell(pos: [i32; 3], facing: Facing) -> [i32; 3] {
+    let step = facing.offset();
+    [pos[0] + step[0], pos[1] + step[1], pos[2] + step[2]]
+}
+
+/// The cells the controller flood visits from `start`: the faced cell and every lamp reachable
+/// from it through the six face-adjacent neighbours (`updateLampsAtPos`/`updateSurrounding`).
+/// Upstream's `updatedAlready.add(pos)` quirk can revisit a leaf cell, but the reachable set is
+/// exactly this connected component of lamps; a non-lamp `start` floods nothing. The returned
+/// cells are unique and sorted.
+#[must_use]
+pub fn lamp_flood(start: [i32; 3], mut is_lamp: impl FnMut([i32; 3]) -> bool) -> Vec<[i32; 3]> {
+    if !is_lamp(start) {
+        return Vec::new();
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stack = vec![start];
+    seen.insert(start);
+    while let Some(pos) = stack.pop() {
+        for step in LAMP_SIDES {
+            let next = [pos[0] + step[0], pos[1] + step[1], pos[2] + step[2]];
+            if !seen.contains(&next) && is_lamp(next) {
+                seen.insert(next);
+                stack.push(next);
+            }
+        }
+    }
+    seen.into_iter().collect()
+}
+
+#[cfg(test)]
+mod lamp_tests {
+    use super::*;
+
+    #[test]
+    fn all_sixteen_lamp_colours_map_both_ways() {
+        assert_eq!(LAMP_COLORS.len(), 16);
+        for color in LAMP_COLORS {
+            let id = lamp_block_id(color);
+            assert_eq!(id, format!("actuallyadditions:lamp_{color}"));
+            assert_eq!(lamp_color_of(&id), Some(color));
+            assert!(is_lamp(&id), "{id} is a colored lamp");
+        }
+        assert_eq!(lamp_color_of(LAMP_CONTROLLER), None);
+        assert!(!is_lamp(LAMP_CONTROLLER));
+        assert_eq!(lamp_color_of("actuallyadditions:lamp_white_on"), None);
+        assert_eq!(lamp_color_of("actuallyadditions:lamp_"), None);
+        assert_eq!(lamp_color_of("actuallyadditions:lamp_purple_extra"), None);
+        assert_eq!(lamp_color_of("minecraft:lamp_white"), None);
+        assert!(!is_lamp("minecraft:redstone_lamp"));
+    }
+
+    #[test]
+    fn a_dye_item_names_its_lamp_colour() {
+        for color in LAMP_COLORS {
+            let dye = format!("minecraft:{color}_dye");
+            assert_eq!(dye_lamp_color(&dye), Some(color), "{dye}");
+        }
+        assert_eq!(dye_lamp_color("minecraft:stick"), None);
+        assert_eq!(dye_lamp_color("minecraft:white_wool"), None);
+        assert_eq!(dye_lamp_color("minecraft:dye_white"), None);
+        assert_eq!(dye_lamp_color("actuallyadditions:white_dye"), None);
+        assert_eq!(dye_lamp_color("minecraft:redstone"), None);
+    }
+
+    #[test]
+    fn a_dye_click_recolours_a_lamp_keeping_its_identity() {
+        assert_eq!(
+            lamp_recolour("actuallyadditions:lamp_white", "minecraft:red_dye"),
+            Some("actuallyadditions:lamp_red".to_string())
+        );
+        assert_eq!(
+            lamp_recolour("actuallyadditions:lamp_red", "minecraft:red_dye"),
+            Some("actuallyadditions:lamp_red".to_string()),
+            "a same-colour dye still selects its lamp (and is spent outside creative)"
+        );
+        assert_eq!(
+            lamp_recolour("actuallyadditions:lamp_black", "minecraft:light_blue_dye"),
+            Some("actuallyadditions:lamp_light_blue".to_string())
+        );
+        assert_eq!(
+            lamp_recolour("actuallyadditions:lamp_white", "minecraft:stick"),
+            None
+        );
+        assert_eq!(
+            lamp_recolour("minecraft:redstone_lamp", "minecraft:red_dye"),
+            None,
+            "only a BlockColoredLamp recolours"
+        );
+    }
+
+    #[test]
+    fn the_lit_state_only_changes_when_the_signal_differs() {
+        assert_eq!(lamp_lit_change(false, true), Some(true));
+        assert_eq!(lamp_lit_change(true, false), Some(false));
+        assert_eq!(lamp_lit_change(true, true), None);
+        assert_eq!(lamp_lit_change(false, false), None);
+        assert!(lamp_toggled(false));
+        assert!(!lamp_toggled(true));
+    }
+
+    #[test]
+    fn the_faced_cell_is_the_controller_relative_to_its_facing() {
+        let pos = [20, 100, -760];
+        assert_eq!(controller_faced_cell(pos, Facing::North), [20, 100, -761]);
+        assert_eq!(controller_faced_cell(pos, Facing::South), [20, 100, -759]);
+        assert_eq!(controller_faced_cell(pos, Facing::East), [21, 100, -760]);
+        assert_eq!(controller_faced_cell(pos, Facing::West), [19, 100, -760]);
+        assert_eq!(controller_faced_cell(pos, Facing::Up), [20, 101, -760]);
+        assert_eq!(controller_faced_cell(pos, Facing::Down), [20, 99, -760]);
+    }
+
+    #[test]
+    fn the_controller_flood_walks_a_straight_chain() {
+        let lamps = [[20, 100, -761], [20, 100, -762], [20, 100, -763]];
+        let mut expected = lamps.to_vec();
+        expected.sort_unstable();
+        let cells = lamp_flood(lamps[0], |cell| lamps.contains(&cell));
+        assert_eq!(cells, expected);
+    }
+
+    #[test]
+    fn the_controller_flood_walks_all_six_neighbours() {
+        let centre = [20, 100, -761];
+        let mut lamps = vec![centre];
+        lamps.extend(
+            LAMP_SIDES
+                .iter()
+                .map(|s| [centre[0] + s[0], centre[1] + s[1], centre[2] + s[2]]),
+        );
+        let cells = lamp_flood(centre, |cell| lamps.contains(&cell));
+        assert_eq!(cells.len(), 7);
+        for lamp in &lamps {
+            assert!(cells.contains(lamp), "the flood reaches {lamp:?}");
+        }
+    }
+
+    #[test]
+    fn the_controller_flood_stops_at_a_gap_and_never_starts_off_a_lamp() {
+        let lamps = [[20, 100, -761], [20, 100, -763]];
+        assert_eq!(
+            lamp_flood([20, 100, -761], |cell| lamps.contains(&cell)),
+            vec![[20, 100, -761]],
+            "the air cell at -762 stops the flood"
+        );
+        let with_diagonal = lamp_flood([20, 100, -761], |cell| {
+            lamps.contains(&cell) || cell == [21, 100, -762]
+        });
+        assert_eq!(
+            with_diagonal.len(),
+            1,
+            "a diagonal lamp is not face-adjacent"
+        );
+        assert!(lamp_flood([20, 100, -760], |cell| lamps.contains(&cell)).is_empty());
+        let reached = lamp_flood([20, 100, -761], |cell| lamps.contains(&cell));
+        assert!(!reached.contains(&[20, 100, -763]));
+    }
+
+    #[test]
+    fn the_controller_flood_walks_a_loop_and_a_branch_once() {
+        let mut lamps = vec![
+            [0, 0, 0],
+            [0, 0, 1],
+            [1, 0, 1],
+            [1, 0, 0],
+            [1, 0, -1],
+            [2, 0, 0],
+        ];
+        let cells = lamp_flood([0, 0, 0], |cell| lamps.contains(&cell));
+        assert_eq!(cells.len(), lamps.len());
+        lamps.sort_unstable();
+        assert_eq!(cells, lamps);
+        let mut dedup = cells.clone();
+        dedup.dedup();
+        assert_eq!(dedup.len(), cells.len(), "each cell appears once");
+    }
+}

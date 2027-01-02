@@ -53,6 +53,7 @@ pub mod firework;
 pub mod fluid;
 pub mod heat;
 pub mod iteminterface;
+pub mod lamp;
 pub mod laserrelay;
 pub mod lavafactory;
 pub mod leaf;
@@ -209,6 +210,10 @@ impl Hooks for Mod {
         // 100-tick timer that spawns a generated firework rocket above it for 500 FE while
         // unpowered, or once per rising redstone edge in pulse mode, with the jar's 22-box shape.
         firework::declare(registrar);
+        // Slice 81 (0.2.81): the Lamp Controller and the sixteen colored lamps — the controller's
+        // faced lamp flood on placement and neighbour changes, and each lamp's empty-hand `lit`
+        // toggle and dye recolour.
+        lamp::declare(registrar);
     }
 
     /// The components this package registers before content loads: the battery's

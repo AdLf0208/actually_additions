@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "key": {
+    "B": "actuallyadditions:black_quartz",
+    "C": "actuallyadditions:palis_crystal",
+    "D": "minecraft:white_dye",
+    "G": "minecraft:glowstone"
+  },
+  "pattern": [
+    "GCG",
+    "DBD",
+    "GCG"
+  ],
+  "result": {
+    "count": 6,
+    "id": "actuallyadditions:lamp_white"
+  },
+  "type": "minecraft:crafting_shaped"
+}
